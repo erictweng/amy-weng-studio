@@ -51,10 +51,8 @@ RIVER_HALF = lambda d: 0.025 + 0.10 * min(1.0, max(0.0, d - 0.3) / 1.2)  # narro
 END_X, END_Y = 0.10, -1.14          # the viewer's spot: river's edge, ~1.15 m (115 m) from the cliff
 END_ANG, END_DIST = math.degrees(math.atan2(END_X, -END_Y)), math.hypot(END_X, END_Y)
 END_EYE_Z = WATER_Z + 0.002 + 0.016  # low bank right by the water + 1.6 m eyes
-# Eric: while the terrain generates (B6) the building opens, and the camera pulls out IN SYNC:
-# both start on the same frame and run on the same curve over the same OPEN6 frames.
-OPEN6 = 60                           # 2.5 s
-B6_POSE = (28, 1.85, 0.21)           # (angle, distance, height) the pull-out ends on
+PAN_END = 5                          # B3 clockwise pan: 35 -> 5 deg while the building opens
+SHIFT_END = 0.12                     # B5-B8: building left of centre; the right ~25% stays free for the contact bar
 AIM_END_Z = 0.09                     # end aim height: ~9 deg up from the eye
 SHIFT_R, SHIFT_L = -0.14, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
 
@@ -89,34 +87,30 @@ def camera_at(f):
     elif f <= BEATS["B2"][1]:
         ang, dist, h, sx = 35, 1.10, 0.13, SHIFT_R
     elif f <= BEATS["B3"][1]:
-        # orbit 15 deg toward the hinge side while it opens, so the gap behind the slab faces the lens
+        # Eric: pan CLOCKWISE (camera moves right -> left, angle decreases) together with the opening.
+        # Same frames and same ease curve as the hinges (keyed B2 end -> B3 end), so they move as one.
         t = ease(span(f, "B3"))
-        ang, dist, h, sx = lerp(35, 62, t), 1.10, lerp(0.13, 0.20, t), lerp(SHIFT_R, SHIFT_L, t)
+        ang, dist, h, sx = lerp(35, PAN_END, t), 1.10, lerp(0.13, 0.20, t), lerp(SHIFT_R, SHIFT_L, t)
     elif f <= BEATS["B4"][1]:
-        ang, dist, h, sx = 62, 1.10, 0.20, SHIFT_L
+        ang, dist, h, sx = PAN_END, 1.10, 0.20, SHIFT_L
     elif f <= BEATS["B5"][1]:  # B5: centre up and drift slowly so the new materials catch the light
         t = ease(span(f, "B5"))
-        ang, dist, h, sx = lerp(62, 20, t), lerp(1.10, 1.38, t), lerp(0.20, 0.13, t), lerp(SHIFT_L, 0.0, t)
-    elif f <= BEATS["B6"][1]:  # B6: pull out while the building opens; same start frame, same ease
-        t = ease((f - BEATS["B6"][0]) / OPEN6)
-        ang, dist, h, sx = lerp(20, B6_POSE[0], t), lerp(1.38, B6_POSE[1], t), lerp(0.13, B6_POSE[2], t), 0.0
+        ang, dist, h, sx = lerp(PAN_END, 20, t), lerp(1.10, 1.38, t), lerp(0.20, 0.13, t), lerp(SHIFT_L, SHIFT_END, t)
+    elif f <= BEATS["B6"][1]:  # B6: hold while the terrain appears
+        ang, dist, h, sx = 20, 1.38, 0.13, SHIFT_END
     else:  # B7-B8: down to a person on the far shore. 1:100 scale, so 1.6 m eyes = 1.6 cm above the land
         t = ease(span(min(f, BEATS["B7"][1]), "B7"))
         eye_h = END_EYE_Z - AIM.z
         # standing at the river's edge, looking straight up the river at the cliff: the river is the
         # leading line from the bottom of the frame to the cliff's foot
-        ang, dist, h, sx = lerp(B6_POSE[0], END_ANG, t), lerp(B6_POSE[1], END_DIST, t), lerp(B6_POSE[2], eye_h, t), 0.0  # 30 deg off-axis shows the curving shore
+        ang, dist, h, sx = lerp(20, END_ANG, t), lerp(1.38, END_DIST, t), lerp(0.13, eye_h, t), SHIFT_END  # 30 deg off-axis shows the curving shore
     return ang, dist, h, sx
 
 
 def hinge_keys():
-    """Closed until B3, open by end of B3, hold, closed again by end of B4. Then (Eric) it opens
-    again as the terrain generates (B6, synced to the camera pull-out) and closes during the
-    descent so the final hero view is the closed model."""
+    """Closed until B3, open by end of B3 (camera pans clockwise with it), hold, closed by end of B4."""
     keys = [(1, "closed"), (BEATS["B2"][1], "closed"), (BEATS["B3"][1], "open"),
-            (BEATS["B4"][0] + 59, "open"), (BEATS["B4"][1], "closed"),  # 2.5 s open hold, 2 s close
-            (BEATS["B6"][0], "closed"), (BEATS["B6"][0] + OPEN6, "open"),
-            (BEATS["B7"][0], "open"), (BEATS["B7"][1], "closed")]
+            (BEATS["B4"][0] + 59, "open"), (BEATS["B4"][1], "closed")]  # 2.5 s open hold, 2 s close
     for h in hinges:
         h.animation_data_clear()
     for f, st in keys:
@@ -332,14 +326,14 @@ for i in range(30):
     side, c = FACES[i % 4]
     w = random.uniform(0.03, 0.10)                     # 3-10 m wide
     p = random.uniform(0.015, 0.045)                   # sticks out 1.5-4.5 m
-    top = -random.uniform(0.003, 0.03)                 # uneven top line, never above the building's base
+    top = random.uniform(-0.025, 0.018)                # uneven top line: some rise above the edge (outside the footprint)
     if side in ("front", "back"):
-        x_ = random.uniform(-0.40, 0.40); y_ = c + (p / 2 if c > 0 else -p / 2) * 0.7
+        x_ = random.uniform(-0.40, 0.40); y_ = c + (0.012 + p * 0.5) * (1 if c > 0 else -1)
         if side == "front" and abs(x_) < 0.05:
             continue                                   # the river's source stays open
         sx, sy = w, p
     else:
-        y_ = random.uniform(-0.24, 0.24); x_ = c + (p / 2 if c > 0 else -p / 2) * 0.7
+        y_ = random.uniform(-0.24, 0.24); x_ = c + (0.012 + p * 0.5) * (1 if c > 0 else -1)
         sx, sy = p, w
     zb = GROUND_Z - 0.02
     bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
@@ -462,6 +456,23 @@ def in_camera_lane(x, y, clear=0.32):
     return corridor or sightline
 
 
+_VIEWS = [camera_at(_f) for _f in range(BEATS["B6"][0], END + 1, 6)]
+
+
+def blocks_view(x, y, half=0.42):
+    """True if a tall tree at (x, y) would stand between the camera and the building at any point
+    from the terrain reveal to the end (the cone from the camera to the building's ~0.8 m width)."""
+    for a_, d_, _h, _s in _VIEWS:
+        cx, cy = d_ * math.sin(math.radians(a_)), -d_ * math.cos(math.radians(a_))
+        L = math.hypot(cx, cy)
+        s = ((x - cx) * -cx + (y - cy) * -cy) / (L * L)      # 0 at the camera, 1 at the building
+        if 0.0 < s < 0.85:
+            perp = abs((x - cx) * -cy - (y - cy) * -cx) / L
+            if perp < half * s + 0.03:
+                return True
+    return False
+
+
 # On the cliff top, around (not under) the building and bark; along the river, framing the end shot.
 trees = [tree(f"tree_cliff_{i}", x, y, -0.001, hh, rr) for i, (x, y, hh, rr) in enumerate([
     (-0.36, 0.17, 0.18, 0.045), (-0.12, 0.21, 0.14, 0.035), (0.05, 0.22, 0.17, 0.04),
@@ -503,8 +514,8 @@ for j, (x_, y_, rr) in enumerate([(0.17, -0.95, 0.018), (0.22, -0.88, 0.022), (0
     lumpy(f"rock_nearR_{j}", bm, ROCK, rr * 0.35, 0.02)
 for j, (x_, y_, rr) in enumerate([(0.28, -0.92, 0.016), (0.24, -0.76, 0.014), (0.34, -0.80, 0.02)]):
     trees.append(bush(f"bush_nearR_{j}", x_, y_, GROUND_Z, rr))
-for j, (x_, y_, hh) in enumerate([(0.35, -0.55, 0.2), (0.6, -0.65, 0.24), (0.5, -0.42, 0.18), (0.75, -0.9, 0.22)]):
-    if not in_camera_lane(x_, y_):
+for j, (x_, y_, hh) in enumerate([(0.62, -0.35, 0.2), (0.6, -0.65, 0.24), (0.5, -0.42, 0.18), (0.75, -0.9, 0.22)]):
+    if not in_camera_lane(x_, y_) and not blocks_view(x_, y_):
         trees.append(tree(f"tree_R_{j}", x_, y_, GROUND_Z, hh, hh * 0.23))
 
 # Woods on both banks and the hills: random, but never in the river, the cliff, or the camera lane.
@@ -523,6 +534,8 @@ while n < 110:
     r_ = math.hypot(x_, y_)
     s = random.uniform(0.7, 1.3) * (1.3 if r_ > 1.4 else 1.0)
     zz = GROUND_Z + 0.07 * max(0.0, min(1.0, (r_ - 1.4) / 1.6))
+    if blocks_view(x_, y_):
+        continue
     trees.append(tree(f"tree_wood_{n}", x_, y_, zz, 0.2 * s, 0.05 * s))
     n += 1
 
@@ -548,16 +561,17 @@ fw.default_value = 1.0; fw.keyframe_insert("default_value", frame=B6a + 48)
 # Animation (Eric): the floor sinks and the cliff, river AND trees all appear together, then the
 # camera goes down. Trees grow over the same 30 frames the floor takes to sink (tiny 0-6 frame jitter
 # so they don't look stamped).
+SINK = 48  # 2 s: long enough to read as the ground falling away, not a pop
 floor = bpy.data.objects["stage_floor"]
 floor.keyframe_insert("location", frame=B6a)
 floor.location.z = -0.60
-floor.keyframe_insert("location", frame=B6a + 30)
-floor.hide_render = False; floor.keyframe_insert("hide_render", frame=B6a + 30)
-floor.hide_render = True; floor.keyframe_insert("hide_render", frame=B6a + 31)  # its edge showed as a white wedge
+floor.keyframe_insert("location", frame=B6a + SINK)
+floor.hide_render = False; floor.keyframe_insert("hide_render", frame=B6a + SINK)
+floor.hide_render = True; floor.keyframe_insert("hide_render", frame=B6a + SINK + 1)  # its edge showed as a white wedge
 for i, tr in enumerate(trees):
     s0 = B6a + (i * 7) % 7
     tr.scale = (0.001, 0.001, 0.001); tr.keyframe_insert("scale", frame=s0)
-    tr.scale = (1, 1, 1); tr.keyframe_insert("scale", frame=s0 + 30)
+    tr.scale = (1, 1, 1); tr.keyframe_insert("scale", frame=s0 + SINK)
 
 # Aim + lens for the low shot: look a bit lower (cliff + water in frame) and go wider.
 
