@@ -102,6 +102,31 @@ fac = mix.inputs["Fac"]
 fac.default_value = 0.0; fac.keyframe_insert("default_value", frame=GEN_A + 72)
 fac.default_value = 1.0; fac.keyframe_insert("default_value", frame=GEN_B)
 
+# ---- uneven build edge: a little noise on the build-line test, so the rising line reads as ground
+# being made rather than a straight render seam (shared position noise keeps world + studio floor
+# complementary). Amplitude in reveal-metric units.
+EDGE_AMP = 0.035
+for m in bpy.data.materials:
+    nt = m.node_tree
+    if nt is None or "reveal_z" not in nt.nodes or "edge_noise" in nt.nodes:
+        continue
+    val = nt.nodes["reveal_z"]
+    for lk in list(val.outputs[0].links):
+        cmp_ = lk.to_node
+        if cmp_.bl_idname != "ShaderNodeMath" or not cmp_.inputs[0].links:
+            continue
+        metric = cmp_.inputs[0].links[0].from_socket
+        geo = nt.nodes.new("ShaderNodeNewGeometry")
+        nz = nt.nodes.new("ShaderNodeTexNoise"); nz.name = "edge_noise"; nz.inputs["Scale"].default_value = 9.0
+        nz.inputs["Detail"].default_value = 3.0
+        sub = nt.nodes.new("ShaderNodeMath"); sub.operation = "MULTIPLY_ADD"
+        sub.inputs[1].default_value = EDGE_AMP * 2; sub.inputs[2].default_value = -EDGE_AMP
+        add = nt.nodes.new("ShaderNodeMath"); add.operation = "ADD"
+        nt.links.new(geo.outputs["Position"], nz.inputs["Vector"])
+        nt.links.new(nz.outputs["Fac"], sub.inputs[0])
+        nt.links.new(metric, add.inputs[0]); nt.links.new(sub.outputs[0], add.inputs[1])
+        nt.links.new(add.outputs[0], cmp_.inputs[0])
+
 # ---- render (same blocking quality as the film)
 sc.render.resolution_percentage = 75
 if hasattr(sc.eevee, "taa_render_samples"):

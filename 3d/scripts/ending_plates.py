@@ -98,6 +98,61 @@ def bounds(cat):
     return (min(zs), max(zs), sum(ps, Vector()) / len(ps)) if zs else (0, 1, Vector())
 
 
+# ---------------------------------------------------------------- horizon haze
+# Distance haze (aerial perspective): far ground fades into the horizon colour of the current time.
+# It hides the hard edge where the terrain ends and softens the far band at dusk. Installed in every
+# world material BEFORE the build reveal (so not-yet-built ground stays invisible, not hazy); the
+# colour is set per time by light_for(). Scale: 1 unit = 100 m; the building is ~1.15 units away.
+HAZE_NEAR, HAZE_FAR, HAZE_MAX = 1.6, 5.0, 0.75
+_model_mats = {s.material for o in sc.objects if o.type == "MESH" and any(c.name == "Model" for c in o.users_collection)
+               for s in o.material_slots if s.material}
+HAZE_NODES = []
+
+
+def add_haze(mat):
+    nt = mat.node_tree
+    if nt is None or "haze_col" in nt.nodes:
+        if nt is not None and "haze_col" in nt.nodes:
+            HAZE_NODES.append(nt.nodes["haze_col"])
+        return
+    out = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
+    if out is None or not out.inputs["Surface"].links:
+        return
+    top = out.inputs["Surface"].links[0]
+    # with a build reveal, the haze goes on the base shader (input 1 of the reveal mix)
+    target = top.from_node.inputs[1] if ("reveal_z" in nt.nodes and top.from_node.type == "MIX_SHADER") else out.inputs["Surface"]
+    if not target.links:
+        return
+    src = target.links[0].from_socket
+    cd = nt.nodes.new("ShaderNodeCameraData")
+    mr = nt.nodes.new("ShaderNodeMapRange"); mr.interpolation_type = "SMOOTHSTEP"; mr.clamp = True
+    mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = HAZE_NEAR, HAZE_FAR
+    mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = 0.0, HAZE_MAX
+    em = nt.nodes.new("ShaderNodeEmission"); em.name = "haze_col"
+    mx = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(cd.outputs["View Distance"], mr.inputs["Value"])
+    nt.links.new(mr.outputs["Result"], mx.inputs["Fac"])
+    nt.links.new(src, mx.inputs[1]); nt.links.new(em.outputs["Emission"], mx.inputs[2])
+    nt.links.new(mx.outputs["Shader"], target)
+    HAZE_NODES.append(em)
+
+
+for _o in sc.objects:
+    if _o.type != "MESH" or _o.name == "stage_floor" or any(c.name == "Model" for c in _o.users_collection):
+        continue
+    for _s in _o.material_slots:
+        if _s.material and _s.material not in _model_mats:
+            add_haze(_s.material)
+HAZE_NODES = list({n.as_pointer(): n for n in HAZE_NODES}.values())
+print("HAZE materials:", len(HAZE_NODES), flush=True)
+
+
+def set_haze(rgb, strength):
+    for n in HAZE_NODES:
+        n.inputs["Color"].default_value = (*rgb, 1)
+        n.inputs["Strength"].default_value = strength
+
+
 # ---------------------------------------------------------------- lighting rig
 AREAS = [o for o in sc.objects if o.type == "LIGHT" and o.data.type == "AREA"]
 AREA_E = {o.name: o.data.energy for o in AREAS}
@@ -229,6 +284,7 @@ def light_for(alt, evening=True):
     sc.view_settings.exposure = -0.6 * night + 0.4 * tw   # Eric: night mean brightness 20/255   # night/twilight camera exposure lift (like a night photo)
     stars = 1 - smooth(-14, -5, alt)                       # first stars at deep dusk, full at night
     world(hor, zen, 0.35 + 0.35 * tw + 0.4 * day, stars=stars, moon=MOON_D if alt < -9 else None)    # moon only once it's properly dark
+    set_haze(hor, 0.35 + 0.35 * tw + 0.4 * day)       # haze = the horizon as the camera sees it
 
 
 # ---------------------------------------------------------------- plates
