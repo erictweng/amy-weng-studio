@@ -28,11 +28,22 @@ for (const id of ["tree", "bush", "rock", "building"]) {
   await page.mouse.move(s.x, s.y); await page.waitForTimeout(450);
   if (id === "tree") await page.screenshot({ path: OUT + "hover_tree_mid.png" });
   await page.waitForTimeout(900);
-  results.hover[id] = await page.evaluate(() => ({
-    label: [...document.querySelectorAll("#scribe text.write")].map((t) => t.textContent).join("|"),
-    glow: document.getElementById("glow").classList.contains("on"), /* expected false now */ pointer: document.getElementById("stage").classList.contains("pointer") }));
+  await page.waitForTimeout(900);
+  results.hover[id] = await page.evaluate(() => {
+    const gs = [...document.querySelectorAll("#scribe > g[mask]")];
+    const paths = gs.flatMap((g) => [...g.querySelectorAll("path")]);
+    const undrawn = paths.filter((p) => parseFloat(p.style.strokeDashoffset) > 0.6).length;
+    return { groups: gs.length, paths: paths.length, undrawn, ink: gs[0] && gs[0].getAttribute("stroke"),
+             glowEl: !!document.getElementById("glow"), pointer: document.getElementById("stage").classList.contains("pointer") }; });
   await page.screenshot({ path: OUT + `hover_${id}.png` });
 }
+await page.mouse.move(640, 30); await page.waitForTimeout(250);
+results.erasing = await page.evaluate(() => document.querySelectorAll("#scribe > g:not([mask])").length);   // eraser visible
+await page.waitForTimeout(2200);
+results.afterErase = await page.evaluate(() => document.querySelectorAll("#scribe > g").length);
+await page.goto(BASE + "?time=23:00"); await page.waitForTimeout(1200);
+await page.mouse.move(spots.tree.x, spots.tree.y); await page.waitForTimeout(400);
+results.nightInk = await page.evaluate(() => document.querySelector("#scribe > g[mask]")?.getAttribute("stroke"));
 await page.mouse.move(spots.building.x, spots.building.y); await page.waitForTimeout(400);
 await page.mouse.click(spots.building.x, spots.building.y); await page.waitForTimeout(200);
 results.clickHash = await page.evaluate(() => location.hash);

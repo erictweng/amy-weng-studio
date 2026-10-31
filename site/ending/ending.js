@@ -15,13 +15,12 @@
 
   const $ = (id) => document.getElementById(id);
   const stage = $("stage"), plateA = $("plateA"), plateB = $("plateB");
-  const glow = $("glow"), svg = $("scribe"), clock = $("clock");
+  const svg = $("scribe"), clock = $("clock");
   const q = new URLSearchParams(location.search);
 
   let ids = null;            // Uint8Array W*H of object index (0 = none)
   const names = ["", ...Object.keys(LABELS)];
   const boxes = {};          // name -> {x0,y0,x1,y1} in render pixels
-  const glowImgs = {};       // name -> canvas with that object's glow
   let hovered = "", tapped = "";
 
   // ------------------------------------------------------------ load
@@ -29,7 +28,6 @@
     fetch(ASSETS + "plates/manifest.json").then((r) => r.json()),
     fetch(ASSETS + "passes/passes.json").then((r) => r.json()),
     loadImg(ASSETS + "passes/id.png"),
-    document.fonts.load('64px "Kalam"'),
   ]).then(([man, passes, idImg]) => {
     buildIds(idImg, passes.id_colours);
     startClock(man.plates);
@@ -73,20 +71,8 @@
       }
       mg.putImageData(md, 0, 0);
       boxes[names[k]] = { x0, y0, x1, y1 };
-      // glow = warm rim light OUTSIDE the silhouette (object keeps its own colours) + a faint warm tint
-      const gl = document.createElement("canvas"); gl.width = W; gl.height = H;
-      const gx = gl.getContext("2d");
-      gx.filter = "blur(6px)"; gx.drawImage(m, 0, 0); gx.drawImage(m, 0, 0); gx.filter = "none";
-      gx.globalCompositeOperation = "destination-out"; gx.drawImage(m, 0, 0);          // halo only outside
-      gx.globalCompositeOperation = "source-in"; gx.fillStyle = "rgba(255,226,170,0.95)"; gx.fillRect(0, 0, W, H);
-      gx.globalCompositeOperation = "source-over";
-      const tint = document.createElement("canvas"); tint.width = W; tint.height = H;
-      const tx = tint.getContext("2d"); tx.drawImage(m, 0, 0);
-      tx.globalCompositeOperation = "source-in"; tx.fillStyle = "rgba(255,200,130,0.10)"; tx.fillRect(0, 0, W, H);
-      gx.drawImage(tint, 0, 0);
-      glowImgs[names[k]] = gl;
+
     }
-    glow.width = W; glow.height = H;
   }
 
   // ------------------------------------------------------------ screen <-> render coords (object-fit: cover)
@@ -128,61 +114,156 @@
     if (id === hovered) return;
     hovered = id;
     stage.classList.toggle("pointer", !!id);
-    // Eric: no glow, the hand-written label is the only indicator
-    [...svg.querySelectorAll("text.write")].forEach((t) => { t.classList.replace("write", "erase"); setTimeout(() => t.remove(), 220); });
+    // Eric: no glow at all; the calligraphy is the only indicator
+    for (const k of [...live.keys()]) if (k !== id) erase(k);
     if (id) write(id);
   }
 
-  // scribe: outline traced (stroke dash) while a pen-wipe mask reveals left -> right, then ink fills
-  let maskN = 0;
-  function write(id) {
-    const b = boxes[id], label = LABELS[id].text;
-    const size = 0.75 * Math.max(34, Math.min(62, (b.x1 - b.x0) * 0.42));   // Eric: 25% smaller
-    let cx = (b.x0 + b.x1) / 2;
-    // y is the text BASELINE: lift it by the descender (the "j" in Projects) + the slant so the gap is real
-    let y = b.y0 - 30 - size * 0.32;
-    let anchor = "middle";
-    if (y - size < 8) {
-      // no room above (the building's spire nearly reaches the frame top): write it BESIDE the top of
-      // the object instead, starting just right of the silhouette at that height
-      y = b.y0 + size * 1.1;
-      let edge = b.x0;
-      for (let yy = Math.max(0, Math.floor(y - size)); yy < Math.min(H, y + 4); yy++)
-        for (let x = b.x1; x >= b.x0; x--) if (ids[yy * W + x] === names.indexOf(id)) { edge = Math.max(edge, x); break; }
-      cx = edge + 22; anchor = "start";
+  // ------------------------------------------------------------ calligraphy (written on, then erased)
+  // Single-line pen strokes come from a Vara-format script font (Satisfy). Each stroke is drawn
+  // several times along a 45-degree offset -> a broad-nib look: thick down-strokes, hairline cross-strokes.
+  // Strokes are revealed in writing order, at a hand's pace; erasing scrubs an eraser across the words.
+  const NS = "http://www.w3.org/2000/svg";
+  let FONT = null;
+  fetch("vendor/SatisfySL.json").then((r) => r.json()).then((f) => (FONT = f));
+  const NIB = { copies: 6, width: 1.25, angle: -45, stroke: 0.42 };   // in font units
+  const SPEED = 95;                                                   // font units per second of pen travel
+  const live = new Map();                                             // id -> {g, mask, alive}
+  let uid = 0;
+
+  function inkFor(x0, y0, x1, y1) {
+    // dark sepia on light backgrounds, warm cream on dark (night) ones; sampled from the plates on screen
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(plateA, 0, 0, W, H);
+    g.globalAlpha = +plateB.style.opacity || 0; g.drawImage(plateB, 0, 0, W, H);
+    const d = g.getImageData(Math.max(0, x0 | 0), Math.max(0, y0 | 0), Math.max(1, (x1 - x0) | 0), Math.max(1, (y1 - y0) | 0)).data;
+    let L = 0; for (let i = 0; i < d.length; i += 4) L += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    return L / (d.length / 4) > 105 ? "#3b2414" : "#f4e7cf";
+  }
+
+  function layoutText(text) {
+    // returns [{d, x, y}] in font units with baseline at y = 0, plus total width
+    const out = []; let x = 0;
+    for (const ch of text) {
+      if (ch === " ") { x += FONT.p.space; continue; }
+      const g = FONT.c[ch.charCodeAt(0)]; if (!g) continue;
+      for (const p of g.paths) out.push({ d: p.d, x: x + p.mx, y: -p.my });
+      x += g.w + 1.2;
     }
-    const ns = "http://www.w3.org/2000/svg";
-    const mid = "pen" + ++maskN;
-    const mask = document.createElementNS(ns, "mask"); mask.id = mid;
-    const rect = document.createElementNS(ns, "rect");
-    rect.setAttribute("y", y - size * 1.3); rect.setAttribute("height", size * 1.8); rect.setAttribute("fill", "#fff");
-    mask.appendChild(rect);
-    const defs = svg.querySelector("defs") || svg.appendChild(document.createElementNS(ns, "defs"));
-    defs.appendChild(mask);
-    const t = document.createElementNS(ns, "text");
-    t.textContent = label;
-    t.setAttribute("x", cx); t.setAttribute("y", y); t.setAttribute("text-anchor", anchor);
-    t.setAttribute("font-size", size);
-    t.setAttribute("transform", `rotate(-4 ${cx} ${y})`);                 // a slight hand-written slant
-    t.setAttribute("mask", `url(#${mid})`);
-    t.style.setProperty("--len", 420); t.style.strokeDasharray = 420;
-    svg.appendChild(t);
-    let bb = t.getBBox();
-    const SAFE = 56;                                     // keep labels inside a safe margin
-    const shift = Math.max(0, SAFE - bb.x) - Math.max(0, bb.x + bb.width - (W - SAFE));
-    if (shift) { cx += shift; t.setAttribute("x", cx); t.setAttribute("transform", `rotate(-4 ${cx} ${y})`); bb = t.getBBox(); }
-    const x0 = bb.x - 6, w = bb.width + 12, T = 900;
-    rect.setAttribute("x", x0); rect.setAttribute("width", 0);
+    return { strokes: out, width: x };
+  }
+
+  function write(id) {
+    if (!FONT) return;
+    const prev = live.get(id); if (prev) { prev.alive = false; prev.g.remove(); prev.mask.remove(); }
+    const b = boxes[id], label = LABELS[id].text;
+    const size = 0.75 * Math.max(34, Math.min(62, (b.x1 - b.x0) * 0.42));     // Eric: 25% smaller than v1
+    const k = size / FONT.p.lh * 1.9;                                          // font units -> render px
+    const { strokes, width } = layoutText(label);
+    const wpx = width * k, asc = 22 * k;
+    // placement: centred a clear gap above the object; beside the top if there is no room above
+    let x = (b.x0 + b.x1) / 2 - wpx / 2, y = b.y0 - 16;
+    if (y - asc < 8) {
+      y = b.y0 + asc + 6;
+      let edge = b.x0; const kk = names.indexOf(id);
+      for (let yy = Math.max(0, (y - asc) | 0); yy < Math.min(H, y + 4); yy++)
+        for (let xx = b.x1; xx >= b.x0; xx--) if (ids[yy * W + xx] === kk) { edge = Math.max(edge, xx); break; }
+      x = edge + 20;
+    }
+    x = Math.max(56, Math.min(W - 56 - wpx, x));
+    const ink = inkFor(x, y - asc, x + wpx, y + 6 * k);
+
+    const n = ++uid;
+    const mask = document.createElementNS(NS, "mask"); mask.id = "erase" + n;
+    mask.setAttribute("maskUnits", "userSpaceOnUse");
+    const bg = document.createElementNS(NS, "rect");
+    Object.entries({ x: x - 20, y: y - asc - 20, width: wpx + 40, height: asc + 40 + 10 * k, fill: "#fff" }).forEach(([a, v]) => bg.setAttribute(a, v));
+    mask.appendChild(bg);
+    (svg.querySelector("defs") || svg.appendChild(document.createElementNS(NS, "defs"))).appendChild(mask);
+
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("mask", `url(#${mask.id})`);
+    g.setAttribute("transform", `translate(${x} ${y}) scale(${k}) rotate(-3)`);
+    g.setAttribute("fill", "none"); g.setAttribute("stroke", ink);
+    g.setAttribute("stroke-linecap", "round"); g.setAttribute("stroke-linejoin", "round");
+    g.setAttribute("stroke-width", NIB.stroke);
+    svg.appendChild(g);
+    const rad = (NIB.angle * Math.PI) / 180;
+    const seq = strokes.map((st) => {
+      const copies = [];
+      for (let c = 0; c < NIB.copies; c++) {
+        const t = (c / (NIB.copies - 1) - 0.5) * NIB.width;
+        const p = document.createElementNS(NS, "path");
+        p.setAttribute("d", st.d);
+        p.setAttribute("transform", `translate(${st.x + Math.cos(rad) * t} ${st.y + Math.sin(rad) * t})`);
+        g.appendChild(p); copies.push(p);
+      }
+      const len = copies[0].getTotalLength();
+      copies.forEach((p) => { p.style.strokeDasharray = len + 0.5; p.style.strokeDashoffset = len + 0.5; });
+      return { copies, len };
+    });
+    const entry = { g, mask, alive: true, x, y, wpx, asc, k };
+    live.set(id, entry);
+
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      seq.forEach((s) => s.copies.forEach((p) => (p.style.strokeDashoffset = 0))); return;
+    }
+    const total = seq.reduce((a, s) => a + s.len, 0);
+    const dur = Math.max(650, Math.min(1700, (total / SPEED) * 1000));
     const t0 = performance.now();
     const step = (now) => {
-      const k = Math.min(1, (now - t0) / T);
-      const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;      // ease in-out like a hand
-      rect.setAttribute("width", w * e);
-      if (k < 1 && t.isConnected) requestAnimationFrame(step); else if (!t.isConnected) mask.remove();
+      if (!entry.alive) return;
+      // ease: the hand starts and finishes a little slower
+      let u = Math.min(1, (now - t0) / dur); u = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      let pen = u * total;
+      for (const s of seq) {
+        const d = Math.max(0, Math.min(s.len, pen)); pen -= s.len;
+        const off = s.len + 0.5 - d;
+        s.copies.forEach((p) => (p.style.strokeDashoffset = off));
+      }
+      if (u < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
-    t.classList.add("write");
-    t.addEventListener("animationend", () => {}, { once: true });
+  }
+
+  function erase(id) {
+    const e = live.get(id); if (!e || !e.alive) return;
+    live.delete(id); e.alive = false;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { e.g.remove(); e.mask.remove(); return; }
+    // the eraser: a small pink rubber block in a blue sleeve, scrubbing left -> right in short strokes
+    const er = document.createElementNS(NS, "g");
+    const sz = Math.max(16, e.asc * 0.9);
+    er.innerHTML = `<g transform="rotate(-28)">
+        <rect x="${-sz * 0.32}" y="${-sz * 0.5}" width="${sz * 0.64}" height="${sz * 0.42}" rx="${sz * 0.07}" fill="#f2a6a6" stroke="#7a4a4a" stroke-width="1"/>
+        <rect x="${-sz * 0.32}" y="${-sz * 0.12}" width="${sz * 0.64}" height="${sz * 0.62}" rx="${sz * 0.05}" fill="#3e6fb0" stroke="#22406a" stroke-width="1"/>
+      </g>`;
+    svg.appendChild(er);
+    const T = Math.max(900, Math.min(1600, e.wpx * 9));
+    const x0 = e.x - 6, x1 = e.x + e.wpx + 6, yTop = e.y - e.asc * 0.95, yBot = e.y + e.k * 6;
+    const strokesN = Math.max(4, Math.round(e.wpx / 14));
+    const r = Math.max(7, (yBot - yTop) * 0.34);
+    let lastX = null, lastY = null;
+    const t0 = performance.now();
+    const step = (now) => {
+      const u = Math.min(1, (now - t0) / T);
+      const px = x0 + (x1 - x0) * u;
+      const py = yTop + (yBot - yTop) * (0.5 - 0.5 * Math.cos(u * strokesN * Math.PI * 2));   // up-down scrub
+      er.setAttribute("transform", `translate(${px} ${py - sz * 0.2})`);
+      // rub out along the path since the last frame
+      const steps = lastX == null ? 1 : Math.ceil(Math.hypot(px - lastX, py - lastY) / (r * 0.5)) || 1;
+      for (let i = 1; i <= steps; i++) {
+        const cx = lastX == null ? px : lastX + ((px - lastX) * i) / steps, cy = lastY == null ? py : lastY + ((py - lastY) * i) / steps;
+        const c = document.createElementNS(NS, "circle");
+        c.setAttribute("cx", cx); c.setAttribute("cy", cy); c.setAttribute("r", r); c.setAttribute("fill", "#000");
+        e.mask.appendChild(c);
+      }
+      lastX = px; lastY = py;
+      if (u < 1) return requestAnimationFrame(step);
+      e.g.remove(); e.mask.remove();
+      er.style.transition = "opacity .25s"; er.style.opacity = 0; setTimeout(() => er.remove(), 260);
+    };
+    requestAnimationFrame(step);
   }
 
   // ------------------------------------------------------------ time of day

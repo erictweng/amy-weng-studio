@@ -15,8 +15,8 @@ let n = 0;
 const shoot = (ms) => page.waitForTimeout(ms);
 await shoot(500);
 for (const id of ["building", "tree", "bush", "rock"]) {
-  await page.mouse.move(spots[id].x, spots[id].y, { steps: 4 }); await shoot(1900);
-  await page.mouse.move(640, 40, { steps: 2 }); await shoot(400);
+  await page.mouse.move(spots[id].x, spots[id].y, { steps: 4 }); await shoot(2300);
+  await page.mouse.move(640, 40, { steps: 2 }); await shoot(1900);
 }
 const v = page.video(); await ctx.close(); fs.copyFileSync(await v.path(), new URL("./hover_demo.webm", import.meta.url).pathname); console.log("video ok");
 await browser.close();
