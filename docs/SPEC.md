@@ -118,3 +118,4 @@ Costs are for **one 10-second clip at 1080p** unless noted.
 - No kie.ai/AI generation until Eric approves the Blender blocking. Blender first, always.
 - Site layout: keep the right side of the hero free for a "Let's build" contact bar (building stays left of ~0.6 frame width from B4 on).
 - Opening beat (B3, ~9-12 s): camera pans clockwise (right to left) in sync with the opening. Then textures (B5), then terrain + descent (B6-B8, 8 m ledge).
+- Update (Eric, 2026-10-30 late): NO right-side contact bar any more. Final frame: lake left, viewer on right shore, rock in lake, building on 8 m ledge with bark mounts, flowering bush, apple tree on grass right of the cliff 10 m from the viewer. These 4 are the clickables.
