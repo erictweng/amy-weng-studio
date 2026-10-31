@@ -224,7 +224,7 @@ def light_for(alt, evening=True):
     zen = lerp3(lerp3(night_z, (0.06, 0.09, 0.22), tw), (0.18, 0.36, 0.75), day)
     hor = lerp3(lerp3(night_h, (0.85, 0.48, 0.38) if not evening else (0.75, 0.42, 0.45), tw), (0.60, 0.70, 0.85), day)
     hor = lerp3(hor, (1.0, 0.55, 0.30), gold * 0.8)
-    sc.view_settings.exposure = 0.45 * night + 0.4 * tw   # Eric: middle ground between too dark (0) and too bright (1.0)   # night/twilight camera exposure lift (like a night photo)
+    sc.view_settings.exposure = 0.15 * night + 0.4 * tw   # Eric: night mean brightness 32/255   # night/twilight camera exposure lift (like a night photo)
     stars = 1 - smooth(-14, -5, alt)                       # first stars at deep dusk, full at night
     world(hor, zen, 0.35 + 0.35 * tw + 0.4 * day, stars=stars, moon=MOON_D if alt < -9 else None)    # moon only once it's properly dark
 
