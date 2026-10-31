@@ -5,7 +5,7 @@ def cls(n):
     if n in ("water",): return "water"
     if n=="ground": return "ground"
     if n.startswith("rock_"): return "rocks"
-    if n.startswith(("cliff","ledge_","edge_rock")): return "cliff"
+    if n.startswith(("cliff","ledge_","edge_rock","boulder_")): return "cliff"
     if n.startswith("tree"): return "trees"
     if n.startswith("bush"): return "bushes"
     if n.startswith("bark"): return "bark"
