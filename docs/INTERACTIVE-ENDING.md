@@ -1,6 +1,6 @@
 # Interactive ending: hover hotspots + time-of-day lighting + live weather
 
-**Status:** proposal (2026-10-30), not built yet. Builds on the B6–B8 ending in `3d/scripts/hero_film.py`: the building on the 8 m rock ledge, the river, trees and plants, and the B8 hold.
+**Status:** proposal (2026-10-30), not built yet. Builds on the final frame (600) of the 3-stage film in `3d/scripts/hero_film.py`: lake on the left, viewer on its right shore, the building on the 8 m ledge with rock mounts, one rock in the lake, a flowering bush, and an apple tree 10 m from the viewer.
 
 ## Core idea: the last section stops being video
 A baked video can't change per visitor, so when the scroll reaches the end it hands off to a **live plate**. That's a still frame from the *exact same Blender camera* as the video's last frame, with interaction and weather layered on top in the browser. Because the camera matches, the handoff can't be seen.
@@ -61,11 +61,11 @@ The two axes are independent, so 4 lighting states × 6 weather types need only 
    - Weather is one fixed-coordinate Open-Meteo call, cached for 15 min. This removes the IP/geolocation step entirely.
    - Optional caption: "Monterey · 4:12 PM · fog".
    - Fog will be the most common state (the marine layer), so it gets the most polish.
-2. **Hotspots:**
+2. **Hotspots (updated 2026-10-31, final scene has exactly 4):**
    - Building → **Projects**.
-   - Each **tree group** → one **hobby** page.
-   - Each **bush group** → one **experiment** page.
-   - In Blender, trees and bushes get grouped into exactly as many clusters as there are hobbies and experiments, each with its own object-ID colour.
+   - Apple tree → **Contact** (contact information).
+   - Flowering bush → **Hobbies**.
+   - Rock in the lake → **placeholder** (link TBD).
 3. **Restyle so it matches the AI video.** Approach: **"the still comes first, the video lands on it"** (below).
 
 ## Alignment: still first, video second
@@ -82,7 +82,13 @@ The problem: the AI video drifts from Blender, so Blender's masks won't line up 
 
 Result: the hover masks, the 4 lighting plates and the end of the video all describe the same pixels. All of this happens after Eric approves the Blender blocking (standing rule).
 
+## Updates (Eric, 2026-10-31)
+- **No cloudy state.** Weather layers: rain (precipitation > 0) and wind (speed + direction) only; clear otherwise.
+- **The sun moves the shadows:** replace the 4 lighting stills with a **sun-path time-lapse** of the final camera: Monterey's real sun path, one frame per 15 min dawn to dusk (~56) + 2-3 night frames (interior lights on). The page shows the frame for Monterey's current time and blends to the next. For realism, run the time-lapse through Seedance once as one clip (consistent with itself) instead of restyling stills one by one.
+- **Hover:** glow outline from the ID mask + pointer cursor + a text card next to the object; click opens the page.
+- **Weather location:** Monterey live (Open-Meteo, fixed coords), confirmed.
+
 ## Open questions for Eric (remaining)
-1. **How many hobbies and experiments?** We need the list, or at least the counts, so Blender makes that many tree and bush clusters.
-2. **The rock:** no link assigned yet. Contact ("Let's build"), About, or decoration only?
+1. **Hover card text** for each of the 4 objects (short line each).
+2. **The rock's** eventual destination.
 3. **Mobile:** is tap-once-to-preview, tap-twice-to-go OK?
