@@ -85,7 +85,7 @@ def ground_z(x, y):
 # is: tree + bush on the ledge top either side of the building, the rock in the lake in front.
 HOT_TREE = (-0.28, -0.06, 0.20)      # (x, y, height) big apple tree, ledge top left (17 m at 1:100)
 HOT_ROCK = (0.01, -0.64, 0.032)      # (x, y, radius) one rock standing in the lake
-HOT_BUSH = (0.25, -0.14, 0.045)      # (x, y, radius) flowering bush, ledge top right (left of the contact bar)
+HOT_BUSH = (0.22, -0.15, 0.062)      # (x, y, radius) flowering bush, ledge top right (left of the contact bar)
 S2_ANG = 70                          # S2 ends here (camera has moved right)
 ANG_OPEN = 45                        # S3: angle when the building is fully open (pan keeps going)
 SHIFT_END = 0.12                     # B5-B8: building left of centre; the right ~25% stays free for the contact bar
@@ -394,7 +394,7 @@ edges = [e for e in bm.edges if e.is_boundary]
 ext = bmesh.ops.extrude_edge_only(bm, edges=edges)
 for v in [e for e in ext["geom"] if isinstance(e, bmesh.types.BMVert)]:
     v.co.x *= 1.15; v.co.y *= 1.15; v.co.z = -0.26                 # tapered, buried foot
-cliff = lumpy("cliff", bm, ROCK, 0.035, 0.05)
+cliff = lumpy("cliff", bm, ROCK, 0.015, 0.08)  # calm face: the ONE clickable rock must be the only rock that pops
 cliff.modifiers["sub"].levels = cliff.modifiers["sub"].render_levels = 1
 vg = cliff.vertex_groups.new(name="sides")
 for v in cliff.data.vertices:
@@ -672,7 +672,12 @@ def reveal_metric(nt, inside_value=None):
         nt.links.new(z_j.outputs["Value"], mad.inputs[2]); return mad.outputs["Value"]
     g_j = nt.nodes.new("ShaderNodeMath"); g_j.operation = "ADD"; g_j.inputs[0].default_value = GROUND_Z
     nt.links.new(jit.outputs["Value"], g_j.inputs[1]); nt.links.new(g_j.outputs["Value"], mad.inputs[2])  # floor goes as the ground under it appears
-    lt = nt.nodes.new("ShaderNodeMath"); lt.operation = "LESS_THAN"; nt.links.new(ln.outputs["Value"], lt.inputs[0]); lt.inputs[1].default_value = R0
+    # inside the cliff's footprint (a rectangle; a circle also covered the lake and held it back)
+    ax = nt.nodes.new("ShaderNodeMath"); ax.operation = "ABSOLUTE"; nt.links.new(sep.outputs["X"], ax.inputs[0])
+    ay = nt.nodes.new("ShaderNodeMath"); ay.operation = "ABSOLUTE"; nt.links.new(sep.outputs["Y"], ay.inputs[0])
+    lx = nt.nodes.new("ShaderNodeMath"); lx.operation = "LESS_THAN"; nt.links.new(ax.outputs["Value"], lx.inputs[0]); lx.inputs[1].default_value = CX + 0.02
+    ly = nt.nodes.new("ShaderNodeMath"); ly.operation = "LESS_THAN"; nt.links.new(ay.outputs["Value"], ly.inputs[0]); ly.inputs[1].default_value = CY + 0.02
+    lt = nt.nodes.new("ShaderNodeMath"); lt.operation = "MULTIPLY"; nt.links.new(lx.outputs["Value"], lt.inputs[0]); nt.links.new(ly.outputs["Value"], lt.inputs[1])
     mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "FLOAT"
     nt.links.new(lt.outputs["Value"], mix.inputs["Factor"]); nt.links.new(mad.outputs["Value"], mix.inputs["A"])
     mix.inputs["B"].default_value = inside_value
@@ -722,11 +727,11 @@ floor.hide_viewport = True; floor.keyframe_insert("hide_viewport", frame=GEN_B +
 
 # ---- Final scene, minimal (Eric): remove the clutter, add the 3 clickable assets.
 for ob in list(nat.objects) + list(bark_coll.objects):
-    if ob.name.startswith(("tree_", "bush_", "rock_", "boulder_", "edge_rock_", "bark_")):
+    if ob.name.startswith(("tree_", "bush_", "rock_", "boulder_", "edge_rock_", "bark_", "buttress_")):
         bpy.data.objects.remove(ob, do_unlink=True)
 
 APPLE = flat_mat("Apple", (0.45, 0.02, 0.02))
-FLOWER = flat_mat("Flower", (0.85, 0.35, 0.55))
+FLOWER = flat_mat("Flower", (1.0, 0.25, 0.55))
 for m_ in (APPLE, FLOWER):
     add_reveal(m_)
 hot = bpy.data.collections.new("Hotspots"); scene.collection.children.link(hot)
@@ -775,7 +780,7 @@ def hot_bush(x, y, r):
         v.co.z *= 0.7
     bmesh.ops.translate(bm, vec=c, verts=bm.verts)
     lumpy("hot_bush", bm, LEAF, r * 0.15, r * 0.6, coll=hot)
-    _dots("hot_flower", 45, c, r * 1.08, 0.7, 1.5, r * 0.1, FLOWER, 9)  # pink blossoms over the top
+    _dots("hot_flower", 60, c, r * 1.06, 0.7, 1.5, r * 0.13, FLOWER, 9)  # pink blossoms over the top
 
 
 hot_apple_tree(*HOT_TREE)
