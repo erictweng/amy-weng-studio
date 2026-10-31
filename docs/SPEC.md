@@ -1,6 +1,6 @@
 # Spec — Scroll-Video Websites (Blender blocking → AI video → scroll site)
 
-**Status:** v1.1 (decisions locked, M0 done) · **Path:** `~/projects/scroll-video-sites` · **Date:** 2026-10-30
+**Status:** v1.2 (M0, M1 done; next M2) · **Path:** `~/projects/scroll-video-sites` · **Date:** 2026-10-30
 **Source:** a YouTube walkthrough (sponsored by Higgsfield) showing Blender + Higgsfield + Claude + Seedance 2.5 used to make scroll-driven hero videos for websites.
 
 ## 1. What the video's workflow does
@@ -87,7 +87,8 @@ Costs are for **one 10-second clip at 1080p** unless noted.
 - **Budget:** Eric is adding $10 to kie.ai.
 
 ### New milestones
-- **M1 · Blender rebuild:** blocking model from the photos, stills from 4 sides. *Check:* side-by-side with the photos, fix list closed.
+- **M1 · Blender rebuild:** ✅ done 2026-10-30 (v8, `724975a`). Model built from 38 panels, with three chained hinges (A: tall right wall, B: lower right panel, C: cluster) and three positions (closed / open / folded). `--collide` finds 0 collisions in every position. Reviewer scores: closed 7.5/10 against the photo, folding motion 8/10 against the video.
+  - Carry-over (not blocking): the cluster could be 0.6–0.8× the panel's width and reach down to z≈0.06 (needs a clearance re-check). The lower window height is still uncertain (photo and video disagree); a ruler measurement from the model would settle it.
 - **M2 · Camera + renders:** orbit and scroll-camera paths, clean renders (exact, free). *Check:* 10s orbit plays, frames match the model.
 - **M3 · AI look-dev:** first/last-frame transitions such as "foam model → imagined built building at dusk" (Seedance 2.5 480p drafts). *Check:* geometry stays recognisable; cost logged.
 - **M4 · Site:** scroll-craft portfolio (brief interview about the cousin first). *Check:* Playwright sheets for desktop, mobile and reduced motion.
