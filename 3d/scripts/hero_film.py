@@ -39,9 +39,13 @@ set_state, hinges = G["set_state"], (G["hinge_A"], G["hinge_B"], G["hinge_C"])
 OUT = os.path.join(G["ROOT"], "3d", "out")
 
 FPS = 24
-BEATS = {"B1": (1, 144), "B2": (145, 216), "B3": (217, 288), "B4": (289, 396), "B5": (397, 516), "B6": (517, 564)}
-END = BEATS["B6"][1]
+BEATS = {"B1": (1, 144), "B2": (145, 216), "B3": (217, 288), "B4": (289, 396), "B5": (397, 516),
+         "B6": (517, 612), "B7": (613, 708), "B8": (709, 756)}
+END = BEATS["B8"][1]
+# B6: ground drops away -> building stands on a rock cliff above water; nature grows in
+# B7: camera descends to a person's eye level on the shore, looking up   B8: hold
 AIM = Vector((0.0, 0.0, 0.16))   # middle of the model
+WATER_Z, SHORE_Z = -0.08, -0.075  # after B6: water 8 cm (8 m real) below the building's base
 SHIFT_R, SHIFT_L = -0.14, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
 
 
@@ -80,9 +84,13 @@ def camera_at(f):
         ang, dist, h, sx = lerp(35, 62, t), 1.10, lerp(0.13, 0.20, t), lerp(SHIFT_R, SHIFT_L, t)
     elif f <= BEATS["B4"][1]:
         ang, dist, h, sx = 62, 1.10, 0.20, SHIFT_L
-    else:  # B5-B6: centre up and drift slowly so the new materials catch the light
+    elif f <= BEATS["B6"][1]:  # B5-B6: centre up and drift slowly so the new materials catch the light
         t = ease(span(min(f, BEATS["B5"][1]), "B5"))
         ang, dist, h, sx = lerp(62, 20, t), lerp(1.10, 1.38, t), lerp(0.20, 0.13, t), lerp(SHIFT_L, 0.0, t)
+    else:  # B7-B8: down to a person on the far shore. 1:100 scale, so 1.6 m eyes = 1.6 cm above the land
+        t = ease(span(min(f, BEATS["B7"][1]), "B7"))
+        eye_h = (SHORE_Z + 0.016) - AIM.z
+        ang, dist, h, sx = lerp(20, 8, t), lerp(1.38, 0.86, t), lerp(0.13, eye_h, t), 0.0
     return ang, dist, h, sx
 
 
@@ -269,6 +277,105 @@ for attr in ("use_raytracing", "use_shadows"):
     if hasattr(scene.eevee, attr):
         setattr(scene.eevee, attr, True)  # better contact shadows / AO in EEVEE Next
 
+
+# ---------------------------------------------------------------- B6: cliff, water, nature
+# Blocking only: readable shapes + material intent. The AI video pass makes it real.
+B6a, B6b = BEATS["B6"]
+
+
+def flat_mat(name, rgb, rough=0.9):
+    m = bpy.data.materials.new(name)
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*rgb, 1)
+    b.inputs["Roughness"].default_value = rough
+    return m
+
+
+ROCK = flat_mat("Rock", (0.06, 0.055, 0.05))
+WATER = flat_mat("Water", (0.01, 0.03, 0.035), rough=0.04)
+GRASS = flat_mat("Grass", (0.04, 0.07, 0.025))
+LEAF = flat_mat("Leaves", (0.03, 0.07, 0.025))
+TRUNK = flat_mat("Trunk", (0.05, 0.03, 0.02))
+nat = bpy.data.collections.new("Nature")
+scene.collection.children.link(nat)
+
+
+def lumpy(name, bm, mat, strength, scale=0.03, coll=nat):
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new(name, me); coll.objects.link(ob); ob.data.materials.append(mat)
+    sub = ob.modifiers.new("sub", "SUBSURF"); sub.subdivision_type = "SIMPLE"; sub.levels = sub.render_levels = 3
+    tx = bpy.data.textures.new(name + "_n", "CLOUDS"); tx.noise_scale = scale
+    d = ob.modifiers.new("disp", "DISPLACE"); d.texture = tx; d.strength = strength; d.texture_coords = "GLOBAL"
+    return ob
+
+
+# The cliff: a rock block under the whole footprint. Top 1 mm below the panels, faces displaced.
+bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
+for v in bm.verts:
+    v.co.x *= 0.80; v.co.y *= 0.50; v.co.z = -0.001 if v.co.z > 0 else -0.16
+cliff = lumpy("cliff", bm, ROCK, 0.025, 0.04)
+cliff.modifiers["disp"].direction = "X"  # push the sides around, keep the top flat for the building
+
+# Water at -0.08 (hidden under the floor until the floor sinks past it).
+bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, WATER_Z))
+water = bpy.context.object; water.name = "water"; water.data.materials.append(WATER)
+for c in list(water.users_collection):
+    c.objects.unlink(water)
+nat.objects.link(water)
+
+# The far shore: a ring of land from 0.75 m out, so the person has somewhere to stand.
+bm = bmesh.new()
+bmesh.ops.create_circle(bm, cap_ends=False, segments=96, radius=0.75)
+outer = bmesh.ops.create_circle(bm, cap_ends=False, segments=96, radius=3.0)
+bmesh.ops.bridge_loops(bm, edges=bm.edges[:])
+for v in bm.verts:
+    v.co.z = SHORE_Z if v.co.length < 1.0 else SHORE_Z + 0.04 * min(1, (v.co.length - 1.0))  # rises into hills
+shore = lumpy("shore", bm, GRASS, 0.02, 0.15)
+shore.modifiers["disp"].direction = "Z"
+
+
+def tree(name, x, y, z, h, r):
+    """Blocking tree at 1:100: trunk cylinder + lumpy crown. h = total height (m, model scale)."""
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=r * 0.12, radius2=r * 0.08, depth=h * 0.45)
+    bmesh.ops.translate(bm, vec=(0, 0, h * 0.225), verts=bm.verts)
+    me = bpy.data.meshes.new(name + "_t"); bm.to_mesh(me); bm.free()
+    trunk = bpy.data.objects.new(name + "_t", me); nat.objects.link(trunk); trunk.data.materials.append(TRUNK)
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r)
+    for v in bm.verts:
+        v.co.z *= 1.25
+    bmesh.ops.translate(bm, vec=(0, 0, h * 0.40 + r * 1.1), verts=bm.verts)
+    crown = lumpy(name + "_c", bm, LEAF, r * 0.35, r * 0.8)
+    pivot_e = bpy.data.objects.new(name, None); nat.objects.link(pivot_e)
+    pivot_e.location = (x, y, z)
+    for o in (trunk, crown):
+        o.parent = pivot_e
+    return pivot_e
+
+
+# On the cliff top, around (not under) the building and bark; on the shore, framing the end shot.
+trees = [tree(f"tree_cliff_{i}", x, y, -0.001, hh, rr) for i, (x, y, hh, rr) in enumerate([
+    (-0.36, 0.17, 0.10, 0.025), (-0.12, 0.20, 0.08, 0.02), (0.05, 0.21, 0.09, 0.022),
+    (0.36, -0.20, 0.07, 0.018), (-0.37, -0.21, 0.065, 0.017), (0.38, 0.20, 0.09, 0.022)])]
+for i, (a_deg, rad, hh, rr) in enumerate([(-30, 0.95, 0.16, 0.04), (-8, 1.15, 0.2, 0.05), (35, 1.0, 0.15, 0.04),
+                                          (55, 1.3, 0.22, 0.055), (80, 1.1, 0.17, 0.045), (120, 1.4, 0.2, 0.05),
+                                          (160, 1.2, 0.18, 0.045), (200, 1.5, 0.22, 0.05), (240, 1.25, 0.16, 0.04),
+                                          (285, 1.35, 0.2, 0.05), (320, 1.05, 0.15, 0.04)]):
+    a = math.radians(a_deg)
+    trees.append(tree(f"tree_shore_{i}", rad * math.sin(a), -rad * math.cos(a) * -1, SHORE_Z, hh, rr))
+
+# Animation: floor sinks (cliff + water appear), then the nature grows in, staggered.
+floor = bpy.data.objects["stage_floor"]
+floor.keyframe_insert("location", frame=B6a)
+floor.location.z = -0.30
+floor.keyframe_insert("location", frame=B6a + 48)
+for i, tr in enumerate(trees + [shore]):
+    s0 = B6a + 30 + (i % 9) * 5
+    tr.scale = (0.001, 0.001, 0.001); tr.keyframe_insert("scale", frame=s0)
+    tr.scale = (1, 1, 1); tr.keyframe_insert("scale", frame=min(B6b, s0 + 30))
+
+# Aim + lens for the low shot: look a bit lower (cliff + water in frame) and go wider.
+
 # ---------------------------------------------------------------- camera rig
 cam_data = bpy.data.cameras.new("HeroCam")
 cam_data.lens = 50
@@ -289,6 +396,14 @@ for f in range(1, END + 1):
     cam_data.shift_x = sx
     cam.keyframe_insert("location", frame=f)
     cam_data.keyframe_insert("shift_x", frame=f)
+
+B7a, B7b = BEATS["B7"]
+aim.keyframe_insert("location", frame=B7a)
+aim.location = Vector((0.0, 0.0, 0.10))
+aim.keyframe_insert("location", frame=B7b)
+cam_data.keyframe_insert("lens", frame=B7a)
+cam_data.lens = 32
+cam_data.keyframe_insert("lens", frame=B7b)
 
 hinge_keys()
 scene.frame_start, scene.frame_end = 1, END
@@ -328,6 +443,9 @@ if "--collide" in ARGS:
     mt = {o.name: tree(o) for o in meshes}
     hits = [(b, m) for b in bt for m in mt if bt[b].overlap(mt[m])]
     print("BARK vs MODEL:", "clean" if not hits else hits)
+    nt_ = {o.name: tree(o) for o in nat.objects if o.type == "MESH" and o.name not in ("water", "shore")}
+    hits = [(a, b) for a in nt_ for b in list(mt) + list(bt) if nt_[a].overlap({**mt, **bt}[b])]
+    print("NATURE vs MODEL/BARK:", "clean" if not hits else hits)
 
 if "--preview" in ARGS:
     step = int(ARGS[ARGS.index("--preview") + 1])

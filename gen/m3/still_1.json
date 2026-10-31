@@ -1,0 +1,10 @@
+{
+ "prompt": "Turn this architectural massing model into a photograph of the real, built, monumental building, exactly the same composition, camera angle and silhouette: stepped tower top with a hook, folded facade fins, slot windows, the cantilevered cluster on the right and the low wing on the left. Raw grey board-formed concrete with horizontal timber-formwork lines and tie holes, deep dark window recesses with glass reflecting the sky. The building is 40 metres tall, seen from 200 metres away; the dark shapes around its base are dark basalt rock outcrops and boulders, stone not wood, small relative to the building, with sparse dry grass. Warm low evening sun, long soft shadows, light haze, clear sky gradient. Architectural photography, 35mm, realistic scale. No people, no text, no miniature or tabletop look.",
+ "image_urls": [
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793418790045-hjb70sblwl.jpg"
+ ],
+ "aspect_ratio": "16:9",
+ "quality": "high",
+ "output_format": "png",
+ "nsfw_checker": false
+}
