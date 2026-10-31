@@ -75,17 +75,22 @@ float streaks(vec2 px, float width, float len, float speed, float dens, float se
   return a * (0.55 + 0.45 * h(c + seed + 9.));
 }
 float ripples(vec2 px){
-  // expanding rings from drops on a jittered grid, flattened: the lake is seen at a low angle
+  // sparse drops on a jittered grid: each ring has its own size, start and short life, and is
+  // flattened (the lake is seen at a low angle). Near water (lower on screen) gets bigger rings.
   float v = 0.;
+  float nearK = 0.6 + 0.8 * smoothstep(0.45, 0.95, px.y / RES.y);
   for (int i = 0; i < 3; i++) {
     float fi = float(i);
-    vec2 g = vec2(54., 18.) * (1. + fi * 0.45);
+    vec2 g = vec2(46., 15.) * (1. + fi * 0.5) * nearK;
     vec2 pp = px + vec2(fi * 17., fi * 7.);
     vec2 c = floor(pp / g), f = fract(pp / g) - 0.5;
-    float ph = fract(t * (0.55 + 0.15 * fi) + h(c + fi * 3.1));
+    float life = 0.7 + 0.8 * h(c + fi * 5.3);
+    float ph = fract(t / life + h(c + fi * 3.1));
+    float on = step(h(c + fi * 11.7 + floor(t / life + h(c + fi * 3.1))), 0.45);   // ~45% of cells per cycle
     vec2 o = (vec2(h(c + 1.), h(c + 2.)) - 0.5) * 0.5;
+    float R = (0.25 + 0.2 * h(c + 4.)) * ph;
     float d = length((f - o) * vec2(1., g.y / g.x * 2.8));
-    v += smoothstep(0.05, 0.0, abs(d - ph * 0.42)) * pow(1. - ph, 1.5);
+    v += on * smoothstep(0.035, 0.0, abs(d - R)) * pow(1. - ph, 2.);
   }
   return min(v, 1.);
 }
@@ -99,7 +104,12 @@ void main(){
   vec2 q = uv - off;
   float wat = texture2D(Wt, uv).r;
   // ripples bend the lake's reflection a little
-  float rp = rain * wat * ripples(px);
+  // soft shore: average the lake mask around the pixel so rings fade out before the bank
+  float shore = 0.;
+  for (int i = 0; i < 4; i++) { vec2 d4 = vec2(i == 0 ? 5. : i == 1 ? -5. : 0., i == 2 ? 3. : i == 3 ? -3. : 0.) / RES; shore += texture2D(Wt, uv + d4).r; }
+  shore = smoothstep(0.5, 1., shore * 0.25) * wat;
+  float far = 1. - smoothstep(0.45, 0.9, uv.y);                 // far water: fainter rings
+  float rp = rain * shore * ripples(px) * (1. - 0.6 * far);
   q.y += rp * 2.5 / RES.y;
   vec3 col = plate(q);
   // rain: overcast and wet. Darken gently (less in low light so dusk/night don't go muddy) and pull
@@ -111,15 +121,18 @@ void main(){
   col = mix(col, col * (0.6 + 0.8 * sky / max(skyL, 0.05)), 0.12 * rain);
   // wet sheen: up-facing ground reflects the sky, more on far ground (grazing view)
   float up = texture2D(U, uv).r * (1. - wat);
-  col += sky * rain * up * (0.10 + 0.12 * smoothstep(0.65, 0.45, uv.y));
+  // wet surfaces: darker albedo plus a sky reflection, stronger at grazing angles (far ground)
+  float wet = rain * up * (0.18 + 0.22 * smoothstep(0.65, 0.45, uv.y));
+  col = mix(col * (1. - 0.12 * rain * up), sky, wet);
   // ripples: bright sky-coloured rings on the lake
-  col += (sky * 0.8 + 0.08) * rp;
+  col += (sky * 0.4 + 0.03) * rp;
   // streaks at three distances, hidden where something nearer covers the pixel.
   // far: thin, short, faint. near: long, bright, sparse.
   float dm = texture2D(D, uv).r * 400.;
-  float r3 = streaks(px, 1.1, 9., 600., 0.5, 1.) * step(150., dm) * 0.28
-           + streaks(px, 1.7, 18., 950., 0.32, 2.) * step(40., dm) * 0.5
-           + streaks(px, 2.6, 40., 1500., 0.12, 3.) * step(10., dm) * 0.85;
+  float heavy = 0.55 + 0.75 * rain;                               // more, longer drops in heavy rain
+  float r3 = streaks(px, 1.1, 9. * heavy, 600., min(0.85, 0.5 * heavy), 1.) * step(150., dm) * 0.28
+           + streaks(px, 1.7, 18. * heavy, 950., min(0.6, 0.32 * heavy), 2.) * step(40., dm) * 0.5
+           + streaks(px, 2.6, 40. * heavy, 1500., min(0.25, 0.12 * heavy), 3.) * step(10., dm) * 0.85;
   col += r3 * rain * (0.16 + 0.55 * skyL);
   gl_FragColor = vec4(col, 1.);
 }`;
