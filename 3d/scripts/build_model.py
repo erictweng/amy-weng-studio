@@ -1,0 +1,243 @@
+"""Blocking reconstruction of the cousin's foam-board model (M1).
+
+Run headless (never touches Eric's open Blender session):
+    blender -b --factory-startup --python 3d/scripts/build_model.py -- [--stills] [--orbit]
+
+Why a script instead of clicking in Blender:
+  * Every panel is a line of data (size + position), so a fix is a one-number edit and a re-run.
+  * The same script makes the .blend, the stills and the orbit playblast, so they never disagree.
+
+Units are metres at real scale. The physical model is roughly 34 cm tall and built from
+5 mm foam board, so every panel is a thin box 5 mm thick.
+Axes: X = model's left/right as seen in the front photo, Y = depth (+ is away from camera), Z = up.
+"""
+import math
+import os
+import sys
+
+import bpy
+import bmesh
+from mathutils import Vector
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+OUT = os.path.join(ROOT, "3d", "out")
+os.makedirs(OUT, exist_ok=True)
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+
+T = 0.005  # foam board thickness
+
+# ---------------------------------------------------------------- scene reset
+for ob in list(bpy.data.objects):  # factory scene ships a cube, camera and light
+    bpy.data.objects.remove(ob)
+scene = bpy.context.scene
+coll = bpy.data.collections.new("Model")
+scene.collection.children.link(coll)
+
+white = bpy.data.materials.new("FoamBoard")
+white.use_nodes = True
+bsdf = white.node_tree.nodes["Principled BSDF"]
+bsdf.inputs["Base Color"].default_value = (0.86, 0.86, 0.85, 1)
+bsdf.inputs["Roughness"].default_value = 0.85
+
+
+def panel(name, x, y, z, plane="XZ", cuts=()):
+    """A flat foam-board panel.
+
+    plane "XZ" = faces the camera (front/back walls), "YZ" = side walls, "XY" = floors/ledges.
+    x, y, z are (min, max) ranges; the axis normal to the plane gets thickness T around its value.
+    cuts = list of ((x0,x1),(z0,z1)) or ((y0,y1),(z0,z1)) rectangles punched through (windows, slots).
+    """
+    def rng(v, normal):
+        if normal:
+            c = v if isinstance(v, (int, float)) else v[0]
+            return (c - T / 2, c + T / 2)
+        return v
+
+    xr = rng(x, plane == "YZ")
+    yr = rng(y, plane == "XZ")
+    zr = rng(z, plane == "XY")
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        v.co.x = xr[0] if v.co.x < 0 else xr[1]
+        v.co.y = yr[0] if v.co.y < 0 else yr[1]
+        v.co.z = zr[0] if v.co.z < 0 else zr[1]
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    ob.data.materials.append(white)
+    coll.objects.link(ob)
+    for i, (a, b) in enumerate(cuts):
+        cut = bpy.data.objects.new(f"{name}_cut{i}", bpy.data.meshes.new(f"{name}_cut{i}"))
+        cbm = bmesh.new()
+        bmesh.ops.create_cube(cbm, size=1.0)
+        for v in cbm.verts:
+            if plane == "XZ":
+                v.co.x = a[0] if v.co.x < 0 else a[1]
+                v.co.y = yr[0] - 0.01 if v.co.y < 0 else yr[1] + 0.01
+            else:
+                v.co.y = a[0] if v.co.y < 0 else a[1]
+                v.co.x = xr[0] - 0.01 if v.co.x < 0 else xr[1] + 0.01
+            v.co.z = b[0] if v.co.z < 0 else b[1]
+        cbm.to_mesh(cut.data)
+        cbm.free()
+        scene.collection.objects.link(cut)
+        mod = ob.modifiers.new(f"cut{i}", "BOOLEAN")
+        mod.operation = "DIFFERENCE"
+        mod.object = cut
+        mod.solver = "EXACT"
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        bpy.data.objects.remove(cut)
+    return ob
+
+
+def tri(name, pts):
+    """A triangular foam-board shard (the folded 'Z' fins). pts = 3 xyz points; extruded by T."""
+    bm = bmesh.new()
+    vs = [bm.verts.new(p) for p in pts]
+    f = bm.faces.new(vs)
+    bmesh.ops.recalc_face_normals(bm, faces=[f])
+    n = f.normal.copy()
+    r = bmesh.ops.extrude_face_region(bm, geom=[f])
+    bmesh.ops.translate(bm, vec=n * T, verts=[e for e in r["geom"] if isinstance(e, bmesh.types.BMVert)])
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    ob.data.materials.append(white)
+    coll.objects.link(ob)
+    return ob
+
+
+# ---------------------------------------------------------------- the model
+# Read off the front photo (IMG front view): total width ~40 cm, height ~34 cm.
+
+# 1. Core: a square tube, the "spine" everything else hangs off. Open top.
+panel("core_front", (-0.005, 0.065), 0.0, (0, 0.21))
+panel("core_back", (-0.005, 0.065), 0.07, (0, 0.21))
+panel("core_left", -0.005, (0, 0.07), (0, 0.21), plane="YZ")
+panel("core_right", 0.065, (0, 0.07), (0, 0.21), plane="YZ",
+      cuts=[((0.005, 0.012), (0.17, 0.195)), ((0.017, 0.024), (0.17, 0.195))])  # the small vertical slots
+
+# 2. The two tall front slabs that rise past the core: stepped top on the left, hook on the right.
+panel("slab_left", (-0.07, 0.0), -0.004, (0, 0.285),
+      cuts=[((-0.06, -0.012), (0.255, 0.26)),          # long thin slot
+            ((-0.055, -0.02), (0.125, 0.135)),          # lower windows
+            ((-0.055, -0.02), (0.105, 0.115))])
+panel("slab_left_step1", (-0.07, -0.045), -0.004, (0.285, 0.30))
+panel("slab_left_step2", (-0.045, -0.02), -0.004, (0.285, 0.315))
+panel("slab_left_step3", (-0.02, 0.0), -0.004, (0.285, 0.33))
+panel("slab_right", (0.0, 0.065), -0.004, (0, 0.33),
+      cuts=[((0.01, 0.05), (0.205, 0.22))])               # the big dark window
+panel("slab_right_hook", (0.065, 0.085), -0.004, (0.31, 0.33))
+panel("slab_right_hook_drop", (0.075, 0.085), -0.004, (0.285, 0.31))
+
+# 3. Tall back panel with a curled cap (seen in the white-background photo).
+panel("back_tower", (0.02, 0.09), 0.075, (0, 0.335))
+panel("back_tower_cap", (0.0, 0.10), (0.03, 0.08), 0.335, plane="XY")
+
+# 4. Left cantilever: a long panel shooting out sideways, sitting on a thin tray.
+panel("cantilever", (-0.21, -0.07), 0.02, (0.15, 0.205))
+panel("cantilever_tray", (-0.20, -0.07), (0.02, 0.06), 0.15, plane="XY")
+panel("upper_arm", (-0.13, -0.07), 0.01, (0.235, 0.245))
+panel("upper_arm_drop", (-0.13, -0.115), 0.01, (0.22, 0.235))
+
+# 5. Lower left box (open top) behind the cantilever.
+panel("lowbox_front", (-0.17, -0.075), 0.035, (0, 0.13))
+panel("lowbox_left", -0.17, (0.035, 0.08), (0, 0.13), plane="YZ")
+
+# 6. Front cross fin: two panels crossing in plan, landing on the ground (an "X" footprint).
+panel("fin_a", (-0.07, -0.01), -0.06, (0, 0.17))
+panel("fin_b", -0.04, (-0.095, -0.025), (0, 0.17), plane="YZ")
+# ...and the open stepped box it carries.
+panel("finbox_front", (-0.085, -0.02), -0.095, (0.10, 0.165))
+panel("finbox_left", -0.085, (-0.095, -0.06), (0.10, 0.175), plane="YZ")
+panel("finbox_right", -0.02, (-0.095, -0.06), (0.09, 0.16), plane="YZ")
+
+# 7. The folded zig-zag shards between the slabs (the sharp triangles in every photo).
+tri("shard_a", [(-0.05, -0.01, 0.225), (0.0, -0.06, 0.27), (0.01, -0.01, 0.215)])
+tri("shard_b", [(0.0, -0.01, 0.215), (0.03, -0.055, 0.265), (0.05, -0.01, 0.22)])
+
+# 8. Right floating cluster: interlocking panels hanging off the core at mid-height.
+panel("cluster_front", (0.10, 0.19), 0.005, (0.15, 0.19))
+panel("cluster_mid", (0.11, 0.20), 0.035, (0.135, 0.175))
+panel("cluster_back", (0.09, 0.17), 0.06, (0.155, 0.20))
+panel("cluster_x1", 0.125, (-0.005, 0.07), (0.14, 0.185), plane="YZ")
+panel("cluster_x2", 0.165, (-0.005, 0.07), (0.13, 0.19), plane="YZ")
+panel("cluster_floor", (0.07, 0.19), (0.0, 0.06), 0.13, plane="XY")
+panel("right_wing", (0.065, 0.10), 0.0, (0, 0.205))
+
+# ---------------------------------------------------------------- stage
+bpy.ops.mesh.primitive_plane_add(size=4, location=(0, 0, 0))
+floor = bpy.context.object
+floor.name = "stage_floor"
+dark = bpy.data.materials.new("Backdrop")
+dark.use_nodes = True
+dark.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.035, 0.035, 0.037, 1)
+dark.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.9
+floor.data.materials.append(dark)
+
+bpy.ops.object.light_add(type="AREA", location=(-0.6, -0.5, 0.7))
+key = bpy.context.object
+key.data.energy = 120
+key.data.size = 0.6
+key.rotation_euler = (math.radians(50), 0, math.radians(-50))
+bpy.ops.object.light_add(type="AREA", location=(0.7, -0.3, 0.3))
+fill = bpy.context.object
+fill.data.energy = 25
+fill.data.size = 1.0
+fill.rotation_euler = (math.radians(75), 0, math.radians(65))
+world = bpy.data.worlds.new("World")
+scene.world = world
+world.use_nodes = True
+world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.02, 0.02, 0.022, 1)
+
+# Camera on an orbit: an Empty at the model's centre spins; the camera is its child.
+# Rotating one object (the pivot) is easier to reason about than animating a camera path.
+pivot = bpy.data.objects.new("orbit_pivot", None)
+pivot.location = (0, 0.02, 0.15)
+scene.collection.objects.link(pivot)
+cam_data = bpy.data.cameras.new("Cam")
+cam_data.lens = 50
+cam = bpy.data.objects.new("Cam", cam_data)
+scene.collection.objects.link(cam)
+cam.parent = pivot
+cam.location = (0, -1.05, 0.12)
+track = cam.constraints.new("TRACK_TO")
+track.target = pivot
+scene.camera = cam
+
+FPS, SECONDS = 24, 10
+scene.render.fps = FPS
+scene.frame_start, scene.frame_end = 1, FPS * SECONDS
+# LINEAR keys = constant speed, so on the website scroll position maps 1:1 to viewing angle.
+bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
+pivot.rotation_euler = (0, 0, 0)
+pivot.keyframe_insert("rotation_euler", index=2, frame=1)
+pivot.rotation_euler = (0, 0, math.radians(360))
+pivot.keyframe_insert("rotation_euler", index=2, frame=FPS * SECONDS + 1)
+
+scene.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items] else "BLENDER_EEVEE"
+scene.render.resolution_x, scene.render.resolution_y = 1280, 720
+scene.view_settings.view_transform = "AgX" if "AgX" in [v.identifier for v in scene.view_settings.bl_rna.properties["view_transform"].enum_items] else "Filmic"
+
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "3d", "cousin_model.blend"))
+print("panels:", len(coll.objects))
+
+if "--stills" in ARGS:
+    for name, frame in [("front", 1), ("right", 61), ("back", 121), ("left", 181), ("three_quarter", 31)]:
+        scene.frame_set(frame)
+        scene.render.filepath = os.path.join(OUT, f"still_{name}.png")
+        bpy.ops.render.render(write_still=True)
+    print("stills written")
+
+if "--orbit" in ARGS:
+    scene.render.resolution_x, scene.render.resolution_y = 1280, 720
+    scene.render.image_settings.file_format = "FFMPEG"
+    scene.render.ffmpeg.format = "MPEG4"
+    scene.render.ffmpeg.codec = "H264"
+    scene.render.filepath = os.path.join(OUT, "orbit_")
+    bpy.ops.render.render(animation=True)
+    print("orbit written")

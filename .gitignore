@@ -1,3 +1,6 @@
 gen/**/*.mp4
 gen/**/*.png
 node_modules/
+source/
+3d/out/
+*.blend1

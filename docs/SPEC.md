@@ -80,6 +80,19 @@ Costs are for **one 10-second clip at 1080p** unless noted.
 - M2 finals: 720p for all 3 (≈ $2.31 each direct) ≈ $7, and 1080p only for the hero if it earns it.
 - Total ≈ $21–23 for month one. If a month runs out, finals roll to the next month.
 
+## 8b. Direction change (Eric, 2026-10-30, later)
+- **Subject:** an architecture portfolio site for Eric's cousin, built around her/his physical foam-board model (7 photos + a 27s phone video in `source/cousin-model/`, gitignored, private until the cousin OKs publishing).
+- **Pipeline:** rebuild the model in Blender first (`3d/scripts/build_model.py`, headless and reproducible), render it, then use AI video for atmosphere, not for the model itself (AI drifts the geometry, and in an architecture portfolio the design must stay exactly the cousin's).
+- **Mode:** Eric watches; Hermes builds each milestone and explains why each step works.
+- **Budget:** Eric is adding $10 to kie.ai.
+
+### New milestones
+- **M1 · Blender rebuild:** blocking model from the photos, stills from 4 sides. *Check:* side-by-side with the photos, fix list closed.
+- **M2 · Camera + renders:** orbit and scroll-camera paths, clean renders (exact, free). *Check:* 10s orbit plays, frames match the model.
+- **M3 · AI look-dev:** first/last-frame transitions such as "foam model → imagined built building at dusk" (Seedance 2.5 480p drafts). *Check:* geometry stays recognisable; cost logged.
+- **M4 · Site:** scroll-craft portfolio (brief interview about the cousin first). *Check:* Playwright sheets for desktop, mobile and reduced motion.
+- **M5 · Toolkit:** the template + how-it-works doc so Eric can reuse it for any site.
+
 ## 9. M0 result (2026-10-30)
 - Blender MCP: connected (Blender 5.2.2 LTS, addon 1.8, protocol 14).
 - scroll-craft doctor: ready (node 26, full ffmpeg, Chrome). playwright-core gets installed in M3.
