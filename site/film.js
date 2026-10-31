@@ -14,6 +14,32 @@
   const stage = document.getElementById("stage");
   const track = document.getElementById("track");
   const links = [...document.querySelectorAll(".hotspots a")];
+  const RW = 960, RH = 540;       // render aspect of film + plates
+  const PHONE_PAN = 0.22;         // narrow screens: where the final view settles (building + bush in view)
+
+  // ------------------------------------------------------------ phones: swipe to pan the final scene
+  // The film is wide; a portrait phone sees about a quarter of it. During the hand-off the view glides
+  // from centre to PHONE_PAN; once live, a sideways swipe pans across the whole scene.
+  let pan = 0.5, userPan = null, drag = null, dragged = false;
+  const slack = () => { const r = stage.getBoundingClientRect(); return Math.max(0, RW * Math.max(r.width / RW, r.height / RH) - r.width); };
+  stage.addEventListener("pointerdown", (e) => { if (live && slack() > 0) { drag = { x: e.clientX, p: pan }; dragged = false; } });
+  addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 8) dragged = true;
+    if (dragged) userPan = Math.min(1, Math.max(0, drag.p - dx / slack()));
+  });
+  addEventListener("pointerup", () => (drag = null));
+  addEventListener("pointercancel", () => (drag = null));
+  // a swipe is not a tap: swallow the click that follows it (capture phase, before ending.js sees it)
+  stage.addEventListener("click", (e) => { if (dragged) { e.stopImmediatePropagation(); dragged = false; } }, true);
+  function applyPan(p) {
+    if (Math.abs(p - pan) < 1e-4 && film.dataset.pan) return;
+    pan = p; film.dataset.pan = "1";
+    film.style.objectPosition = `${(p * 100).toFixed(2)}% 50%`;
+    window.ENDING_CFG.panX = p;
+    window.ENDING && window.ENDING.layout();
+  }
 
   // ------------------------------------------------------------ which version
   function nowMinutes() {
@@ -64,13 +90,18 @@
     // hand-off: the live ending fades in over the final frame
     const h = Math.max(0, Math.min(1, (p - (1 - HANDOFF)) / (HANDOFF * 0.75)));
     if (h !== shown) { stage.style.opacity = h.toFixed(3); shown = h; }
+    // pan: centred during the film, glides to PHONE_PAN in the hand-off (wide screens have no slack,
+    // so this is a no-op there), then follows the user's swipe
+    const narrow = slack() > 0;
+    const autoPan = narrow ? 0.5 + (PHONE_PAN - 0.5) * h : 0.5;
+    applyPan(live && userPan != null ? userPan : autoPan);
     const nowLive = p > 0.995;
     if (nowLive !== live) {
       live = nowLive;
       window.ENDING_CFG.active = live;
       stage.classList.toggle("live", live);
       links.forEach((a) => (a.tabIndex = live ? 0 : -1));
-      if (!live) stage.dispatchEvent(new PointerEvent("pointerleave"));   // rub out any label
+      if (!live) { stage.dispatchEvent(new PointerEvent("pointerleave")); userPan = null; }   // rub out any label; pan resets
     }
     requestAnimationFrame(frame);
   }

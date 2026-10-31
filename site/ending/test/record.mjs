@@ -8,7 +8,7 @@ const t = process.argv[2] || "12:00";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: OUT, size: { width: 1280, height: 720 } } });
 const page = await ctx.newPage();
-await page.goto("http://127.0.0.1:8765/ending/?time=" + t); await page.waitForTimeout(1200);
+await page.goto("http://127.0.0.1:4510/ending/?time=" + t); await page.waitForTimeout(1200);
 const spots = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".hotspots a")].map((a) => {
   const r = a.getBoundingClientRect(); return [a.dataset.id, { x: r.x + r.width / 2, y: r.y + r.height * 0.6 }]; })));
 let n = 0;

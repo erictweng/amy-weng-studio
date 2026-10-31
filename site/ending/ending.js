@@ -20,6 +20,7 @@
   const stage = $("stage"), plateA = $("plateA"), plateB = $("plateB");
   const svg = $("scribe"), clock = $("clock");
   const q = new URLSearchParams(location.search);
+  window.ENDING = { layout: () => layout() };
 
   let ids = null;            // Uint8Array W*H of object index (0 = none)
   const names = ["", ...Object.keys(LABELS)];
@@ -82,7 +83,9 @@
   function fit() {
     const r = stage.getBoundingClientRect();
     const s = Math.max(r.width / W, r.height / H);
-    return { s, ox: (r.width - W * s) / 2, oy: (r.height - H * s) / 2 };
+    // panX: 0 = left edge of the render in view, 1 = right edge (phones swipe to pan; 0.5 = centred)
+    const px = CFG.panX == null ? 0.5 : CFG.panX;
+    return { s, ox: (r.width - W * s) * px, oy: (r.height - H * s) / 2 };
   }
   function toRender(ev) {
     const r = stage.getBoundingClientRect(), f = fit();
@@ -90,6 +93,10 @@
   }
   function layout() {
     const f = fit();
+    // plates + calligraphy are placed as one render-sized box, so panning moves them together
+    const box = { inset: "auto", left: f.ox + "px", top: f.oy + "px", width: W * f.s + "px", height: H * f.s + "px" };
+    Object.assign(plateA.style, box); Object.assign(plateB.style, box); Object.assign(svg.style, box);
+    svg.setAttribute("preserveAspectRatio", "none");
     document.querySelectorAll(".hotspots a").forEach((a) => {
       const b = boxes[a.dataset.id]; if (!b) return;
       Object.assign(a.style, {
@@ -106,11 +113,14 @@
     return names[ids[y * W + x]];
   }
   function onMove(ev) { if (ev.pointerType === "mouse") setHover(idAt(ev)); }
+  let lastDown = "mouse";
+  addEventListener("pointerdown", (e) => (lastDown = e.pointerType || "mouse"), true);
   function onClick(ev) {
     const id = CFG.active ? idAt(ev) : "";
     if (!id) { setHover(""); tapped = ""; return; }
     // touch: first tap previews, second tap on the same object opens it
-    if (ev.pointerType !== "mouse" && tapped !== id) { tapped = id; setHover(id); return; }
+    // the click's own pointerType is unreliable for taps in some browsers: use the pointerdown's
+    if ((ev.pointerType || lastDown) !== "mouse" && lastDown !== "mouse" && tapped !== id) { ev.preventDefault(); tapped = id; setHover(id); return; }   // the <a> overlay must not open on the first tap
     location.href = LABELS[id].href;
   }
   function setHover(id) {

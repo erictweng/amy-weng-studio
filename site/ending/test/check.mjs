@@ -4,7 +4,7 @@ import { createRequire } from "module";
 const require = createRequire("/Users/aibert/projects/quest-coder-seed/package.json");
 const { chromium } = require("playwright-core");
 const OUT = new URL("./", import.meta.url).pathname;
-const BASE = "http://127.0.0.1:8765/ending/";
+const BASE = "http://127.0.0.1:4510/ending/";
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });

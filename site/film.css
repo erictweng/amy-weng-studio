@@ -10,7 +10,7 @@ html, body { margin: 0; background: #0b0d12; }
 
 /* the live ending sits on top of the film and fades in during the hand-off */
 .stage { opacity: 0; pointer-events: none; }
-.stage.live { pointer-events: auto; }
+.stage.live { pointer-events: auto; touch-action: pan-y; }   /* vertical = scroll, sideways = pan */
 .plate { user-select: none; -webkit-user-drag: none; }
 .stage.pointer { cursor: pointer; }
 .scribe { pointer-events: none; overflow: visible; }
