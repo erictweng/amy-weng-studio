@@ -90,7 +90,7 @@ def camera_at(f):
     else:  # B7-B8: down to a person on the far shore. 1:100 scale, so 1.6 m eyes = 1.6 cm above the land
         t = ease(span(min(f, BEATS["B7"][1]), "B7"))
         eye_h = (SHORE_Z + 0.016) - AIM.z
-        ang, dist, h, sx = lerp(20, 30, t), lerp(1.38, 0.86, t), lerp(0.13, eye_h, t), 0.0  # 30 deg off-axis shows the curving shore
+        ang, dist, h, sx = lerp(20, 30, t), lerp(1.38, 0.99, t), lerp(0.13, eye_h, t), 0.0  # 30 deg off-axis shows the curving shore
     return ang, dist, h, sx
 
 
@@ -291,8 +291,9 @@ def flat_mat(name, rgb, rough=0.9):
     return m
 
 
-ROCK = flat_mat("Rock", (0.147, 0.102, 0.067))  # #6B5A4A: same family as the bark, so it reads as rock
-WATER = flat_mat("Water", (0.025, 0.057, 0.084), rough=0.07)  # #2C4652, glossy: reflects the cliff
+ROCK = flat_mat("Rock", (0.06, 0.045, 0.033))  # #6B5A4A after the warm daylight; darker base so it doesn't render tan
+LEDGE = flat_mat("RockLedge", (0.035, 0.026, 0.019))  # #6B5A4A: same family as the bark, so it reads as rock
+WATER = flat_mat("Water", (0.014, 0.035, 0.05), rough=0.07)  # #2C4652, glossy: reflects the cliff
 GRASS = flat_mat("Grass", (0.04, 0.07, 0.025))
 LEAF = flat_mat("Leaves", (0.03, 0.07, 0.025))
 TRUNK = flat_mat("Trunk", (0.05, 0.03, 0.02))
@@ -318,13 +319,20 @@ for v in bm.verts:
 cliff = lumpy("cliff", bm, ROCK, 0.025, 0.04)
 cliff.modifiers["disp"].direction = "X"  # push the sides around, keep the top flat for the building
 # Ledges: broken rock shelves stuck to the cliff face, so it reads as a cliff, not a plinth.
-for i, (x, y, z, sx, sy, sz) in enumerate([(-0.42, -0.05, -0.05, 0.06, 0.18, 0.03), (0.43, 0.06, -0.07, 0.06, 0.2, 0.04),
-                                           (-0.1, -0.27, -0.035, 0.22, 0.05, 0.025), (0.22, -0.28, -0.09, 0.18, 0.06, 0.035),
-                                           (-0.3, -0.28, -0.11, 0.14, 0.05, 0.04), (0.05, 0.28, -0.06, 0.25, 0.05, 0.03)]):
+for i, (x, y, z, sx, sy, sz) in enumerate([(-0.43, -0.05, -0.05, 0.07, 0.18, 0.03), (0.44, 0.06, -0.07, 0.07, 0.2, 0.04),
+                                           (-0.1, -0.285, -0.035, 0.22, 0.06, 0.025), (0.22, -0.295, -0.09, 0.18, 0.07, 0.035),
+                                           (-0.3, -0.295, -0.11, 0.14, 0.06, 0.04), (0.05, 0.29, -0.06, 0.25, 0.06, 0.03)]):
     bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
     for v in bm.verts:
         v.co.x = x + v.co.x * sx; v.co.y = y + v.co.y * sy; v.co.z = z + v.co.z * sz
-    lumpy(f"ledge_{i}", bm, ROCK, 0.012, 0.02)
+    lumpy(f"ledge_{i}", bm, LEDGE, 0.012, 0.02)
+# rock lumps breaking the cliff's top edge (kept clear of the building and bark; collision-checked)
+for i, (x, y, r_) in enumerate([(-0.02, -0.24, 0.035), (0.17, -0.235, 0.03), (0.33, -0.12, 0.04)]):
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r_)
+    for v in bm.verts:
+        v.co.z *= 0.6
+    bmesh.ops.translate(bm, vec=(x, y, -0.004), verts=bm.verts)
+    lumpy(f"edge_rock_{i}", bm, ROCK, r_ * 0.4, 0.02)
 
 # Water at -0.08 (hidden under the floor until the floor sinks past it).
 bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, WATER_Z))
@@ -335,7 +343,7 @@ nat.objects.link(water)
 
 # The far shore: a ring of land from 0.75 m out, so the person has somewhere to stand.
 bm = bmesh.new()
-bmesh.ops.create_circle(bm, cap_ends=False, segments=96, radius=0.62)  # leaves a grass strip in front of the viewer
+bmesh.ops.create_circle(bm, cap_ends=False, segments=96, radius=0.79)  # ~20 cm of grass in front of the viewer: grass 5%, water 10% of the final frame
 outer = bmesh.ops.create_circle(bm, cap_ends=False, segments=96, radius=3.0)
 bmesh.ops.bridge_loops(bm, edges=bm.edges[:])
 for v in bm.verts:
@@ -363,6 +371,13 @@ def tree(name, x, y, z, h, r):
     return pivot_e
 
 
+def in_camera_lane(x, y):
+    """True if a tree at (x, y) would sit in the camera's descent lane (B6-B8 angles 20-30 deg,
+    measured like camera_at: 0 = -y side). A tree there wipes across the lens on the way down."""
+    phi = math.degrees(math.atan2(x, -y))
+    return -20 < phi < 70 and math.hypot(x, y) < 2.7
+
+
 # On the cliff top, around (not under) the building and bark; on the shore, framing the end shot.
 trees = [tree(f"tree_cliff_{i}", x, y, -0.001, hh, rr) for i, (x, y, hh, rr) in enumerate([
     (-0.36, 0.17, 0.18, 0.045), (-0.12, 0.21, 0.14, 0.035), (0.05, 0.22, 0.17, 0.04),
@@ -370,14 +385,15 @@ trees = [tree(f"tree_cliff_{i}", x, y, -0.001, hh, rr) for i, (x, y, hh, rr) in 
     (-0.25, 0.22, 0.12, 0.03), (0.22, 0.23, 0.13, 0.032), (-0.02, 0.23, 0.10, 0.026),
     (0.39, 0.0, 0.14, 0.034)])]
 # Two big trees near the viewer's end position: foreground depth, one framing the left edge.
-trees += [tree("tree_fg_L", 0.167, -0.689, SHORE_Z, 0.20, 0.05), tree("tree_fg_R", 0.59, -0.42, SHORE_Z, 0.17, 0.045)]
+trees += [tree("tree_fg_L", 0.19, -0.826, SHORE_Z, 0.20, 0.05), tree("tree_fg_R", 0.66, -0.50, SHORE_Z, 0.17, 0.045)]  # >=0.3 m from the camera path
 for i, (a_deg, rad, hh, rr) in enumerate([(-30, 0.95, 0.16, 0.04), (-8, 1.15, 0.2, 0.05), (35, 1.0, 0.15, 0.04),
                                           (55, 1.3, 0.22, 0.055), (80, 1.1, 0.17, 0.045), (120, 1.4, 0.2, 0.05),
                                           (160, 1.2, 0.18, 0.045), (200, 1.5, 0.22, 0.05), (240, 1.25, 0.16, 0.04),
                                           (285, 1.35, 0.2, 0.05), (320, 1.05, 0.15, 0.04)]):
     a = math.radians(a_deg)
-    if 0.9 < rad < 1.05 and -60 < a_deg < 60:
-        continue  # keep the viewer's own shore open
+    x_, y_ = rad * math.sin(a), rad * math.cos(a)
+    if in_camera_lane(x_, y_):
+        continue
     trees.append(tree(f"tree_shore_{i}", rad * math.sin(a), -rad * math.cos(a) * -1, SHORE_Z + 0.02, hh * 1.6, rr * 1.6))
 # a band of trees on the hills behind, so nature fills the horizon in the low shot
 import random
@@ -386,6 +402,8 @@ for i in range(28):
     a = math.radians(random.uniform(-150, 150) + 180)  # mostly behind the building, as seen from the viewer
     rad = random.uniform(1.6, 2.6)
     s = random.uniform(0.7, 1.3)
+    if in_camera_lane(rad * math.sin(a), rad * math.cos(a)):
+        continue
     trees.append(tree(f"tree_hill_{i}", rad * math.sin(a), rad * math.cos(a), SHORE_Z + 0.06, 0.25 * s, 0.06 * s))
 
 # Sky: the dark studio void becomes a daylight gradient while the floor sinks.
@@ -404,14 +422,14 @@ wnt.links.new(mp.outputs["Result"], ramp.inputs["Fac"])
 wnt.links.new(ramp.outputs["Color"], mixw.inputs["B"])
 wnt.links.new(mixw.outputs["Result"], bg.inputs["Color"])
 fw = mixw.inputs["Factor"]
-fw.default_value = 0.0; fw.keyframe_insert("default_value", frame=B6a)
+fw.default_value = 0.0; fw.keyframe_insert("default_value", frame=B6a + 16)
 fw.default_value = 1.0; fw.keyframe_insert("default_value", frame=B6a + 48)
 
 # Animation: floor sinks (cliff + water appear), then the nature grows in, staggered.
 floor = bpy.data.objects["stage_floor"]
 floor.keyframe_insert("location", frame=B6a)
 floor.location.z = -0.30
-floor.keyframe_insert("location", frame=B6a + 48)
+floor.keyframe_insert("location", frame=B6a + 24)  # under the water before the sky brightens: no hard horizon
 for i, tr in enumerate(trees):  # shore is hidden under the floor until it sinks: no pop
     s0 = B6a + 30 + (i % 9) * 5
     tr.scale = (0.001, 0.001, 0.001); tr.keyframe_insert("scale", frame=s0)
@@ -442,7 +460,7 @@ for f in range(1, END + 1):
 
 B7a, B7b = BEATS["B7"]
 aim.keyframe_insert("location", frame=B7a)
-aim.location = Vector((0.0, 0.0, 0.15))  # aim high from 1.6 cm up = looking up at it
+aim.location = Vector((0.0, 0.0, 0.12))  # aim above eye level = looking up; low enough to keep water + grass in frame
 aim.keyframe_insert("location", frame=B7b)
 cam_data.keyframe_insert("lens", frame=B7a)
 cam_data.lens = 32
@@ -488,7 +506,9 @@ if "--collide" in ARGS:
     print("BARK vs MODEL:", "clean" if not hits else hits)
     nt_ = {o.name: tree(o) for o in nat.objects if o.type == "MESH" and o.name not in ("water", "shore")}
     hits = [(a, b) for a in nt_ for b in list(mt) + list(bt) if nt_[a].overlap({**mt, **bt}[b])]
-    print("NATURE vs MODEL/BARK:", "clean" if not hits else hits)
+    ground = [p for p in hits if p[0] == "cliff" and p[1].startswith("bark_")]  # bark settled into the ground: intended
+    hits = [p for p in hits if p not in ground]
+    print("NATURE vs MODEL/BARK:", "clean" if not hits else hits, f"| {len(ground)} bark-in-ground contacts")
 
 if "--preview" in ARGS:
     step = int(ARGS[ARGS.index("--preview") + 1])
