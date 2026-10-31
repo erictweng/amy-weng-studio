@@ -48,7 +48,7 @@
       const st = stops(), dir = Math.sign(userPan - drag.p);
       const ahead = st.filter((s) => (dir >= 0 ? s >= userPan - 0.02 : s <= userPan + 0.02));
       const pool = ahead.length ? ahead : st;
-      panGoal = pool.reduce((a, s) => (Math.abs(s - userPan) < Math.abs(a - userPan) ? s : a), pool[0]);
+      panGoal = { to: pool.reduce((a, s) => (Math.abs(s - userPan) < Math.abs(a - userPan) ? s : a), pool[0]) };
     }
     drag = null;
   });
@@ -117,7 +117,13 @@
     const narrow = slack() > 0;
     let autoPan = 0.5;
     if (narrow && FOCUS && dur) autoPan = panFor(FOCUS[Math.min(FOCUS.length - 1, Math.round((target / dur) * (FOCUS.length - 1)))]);
-    if (live && panGoal != null && !drag) { userPan += (panGoal - userPan) * 0.18; if (Math.abs(panGoal - userPan) < 1e-3) { userPan = panGoal; panGoal = null; } }
+    if (live && panGoal != null && !drag) {
+      // time-based settle (~0.3 s, ease-out): lands on the stop regardless of frame rate
+      if (panGoal.t0 == null) Object.assign(panGoal, { t0: performance.now(), from: userPan });
+      const u = Math.min(1, (performance.now() - panGoal.t0) / 300), e = 1 - Math.pow(1 - u, 3);
+      userPan = panGoal.from + (panGoal.to - panGoal.from) * e;
+      if (u >= 1) { userPan = panGoal.to; panGoal = null; }
+    }
     applyPan(live && userPan != null ? userPan : autoPan);
     const nowLive = p > 0.995;
     if (nowLive !== live) {

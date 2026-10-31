@@ -23,7 +23,8 @@ const swipe = async (x0, x1, y = 420) => {
   await c.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(700);
 };
 for (let i = 1; i <= 4; i++) { await swipe(300, 160); await p.screenshot({ path: `${OUT}ps_${i}.png` });
-  r.stops.push({ pan: +(await p.evaluate(() => window.ENDING_CFG.panX)).toFixed(3), whole: await vis() }); }
+  r.stops.push({ pan: +(await p.evaluate(() => window.ENDING_CFG.panX)).toFixed(3), whole: await vis(),
+    centred: await p.evaluate(() => { const c = [...document.querySelectorAll(".hotspots a")].map((a) => { const r = a.getBoundingClientRect(); return [a.dataset.id, Math.abs(r.left + r.width / 2 - innerWidth / 2)]; }).sort((a, b) => a[1] - b[1])[0]; return c[0] + " off " + Math.round(c[1]) + "px"; }) }); }
 const t = await p.evaluate(() => { const a = document.querySelector('.hotspots a[data-id="tree"]').getBoundingClientRect(); return { x: a.x + a.width / 2, y: a.y + a.height * 0.6 }; });
 const before = await p.evaluate(() => window.ENDING_CFG.panX);
 await p.touchscreen.tap(t.x, t.y); await p.waitForTimeout(900);
