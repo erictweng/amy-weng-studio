@@ -91,12 +91,12 @@ def ground_z(x, y):
 
 # The final view is narrow (the lake fills the bottom), so the clickables sit where the eye already
 # is: tree + bush on the ledge top either side of the building, the rock in the lake in front.
-HOT_TREE = (0.433, -0.781, 0.065)      # (x, y, height) apple tree 10 m from the viewer (Eric), 6.5 m tall
-HOT_ROCK = (0.22, -0.6, 0.032)      # (x, y, radius) one rock standing in the lake
+HOT_TREE = (0.47, -0.782, 0.045)      # (x, y, height) apple tree on the grass, right of the cliff, 10 m from the viewer (Eric)
+HOT_ROCK = (0.24, -0.6, 0.032)      # (x, y, radius) one rock standing in the lake
 HOT_BUSH = (0.396, -0.708, 0.022)      # (x, y, radius) flowering bush on the right shore, in front of the tree
 S2_ANG = 70                          # S2 ends here (camera has moved right)
 ANG_OPEN = 45                        # S3: angle when the building is fully open (pan keeps going)
-SHIFT_END = 0.17                     # B5-B8: building left of centre; the right ~25% stays free for the contact bar
+SHIFT_END = 0.24                     # B5-B8: building left of centre; the right ~25% stays free for the contact bar
 AIM_END_Z = 0.07                     # end aim height: ~9 deg up from the eye
 SHIFT_R, SHIFT_L = -0.14, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
 
