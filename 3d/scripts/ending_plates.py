@@ -216,9 +216,9 @@ def light_for(alt, evening=True):
     SUN.data.color = lerp3((1.0, 0.96, 0.9), (1.0, 0.45, 0.16), gold)
     SUN.data.angle = math.radians(0.6)
     night = 1 - smooth(-10, -4, alt)
-    MOON.data.energy = 0.9 * night; MOON.data.color = (0.62, 0.72, 1.0); aim(MOON, MOON_ALT, MOON_AZ)   # light comes FROM the visible moon
+    MOON.data.energy = 1.3 * night; MOON.data.color = (0.62, 0.72, 1.0); aim(MOON, MOON_ALT, MOON_AZ)   # light comes FROM the visible moon
     for o in AREAS:                                        # soft fill = skylight; small so the sun shadows show
-        o.data.energy = AREA_E[o.name] * (0.015 + 0.02 * night + 0.05 * tw + 0.10 * day)
+        o.data.energy = AREA_E[o.name] * (0.015 + 0.045 * night + 0.05 * tw + 0.10 * day)
     lamp.data.energy = (1.1 * (1 - smooth(-7, 1, alt))) if evening else 0.0   # lights on at dusk, off at dawn
     night_z, night_h = (0.006, 0.009, 0.025), (0.012, 0.016, 0.035)
     zen = lerp3(lerp3(night_z, (0.06, 0.09, 0.22), tw), (0.18, 0.36, 0.75), day)
