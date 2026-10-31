@@ -294,7 +294,7 @@ interior_faces()
 MOVING = FOAM.copy(); MOVING.name = "FoamMoving"
 _b = MOVING.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
 _b.default_value = (0.8, 0.8, 0.8, 1); _b.keyframe_insert("default_value", frame=OPEN_A)
-_b.default_value = (0.33, 0.33, 0.32, 1); _b.keyframe_insert("default_value", frame=OPEN_A + 12)  # ~62% grey
+_b.default_value = (0.21, 0.21, 0.205, 1); _b.keyframe_insert("default_value", frame=OPEN_A + 12)  # ~50% grey
 for o in hinges[0].children_recursive:
     if o.type == "MESH" and o.material_slots:
         o.material_slots[0].link = "OBJECT"; o.material_slots[0].material = MOVING
@@ -614,7 +614,7 @@ wnt.links.new(mp.outputs["Result"], ramp.inputs["Fac"])
 wnt.links.new(ramp.outputs["Color"], mixw.inputs["B"])
 wnt.links.new(mixw.outputs["Result"], bg.inputs["Color"])
 fw = mixw.inputs["Factor"]
-fw.default_value = 0.0; fw.keyframe_insert("default_value", frame=(GEN_A + GEN_B) // 2)
+fw.default_value = 0.0; fw.keyframe_insert("default_value", frame=GEN_A + 72)
 fw.default_value = 1.0; fw.keyframe_insert("default_value", frame=GEN_B)  # sky last: it is the "top"
 
 # Generation (Eric): once the building is fully open, every asset is built from the BOTTOM UP: a
@@ -622,6 +622,13 @@ fw.default_value = 1.0; fw.keyframe_insert("default_value", frame=GEN_B)  # sky 
 # exist, above it they don't yet. One number per material (reveal_z), keyed identically, so it's a
 # single wipe across rocks, cliff, ground, water, trees and bark. The studio floor fades out first.
 REVEAL = (-0.13, 0.80)
+# Paced so each layer gets ~1 s instead of everything landing in 1 s (linear between keys):
+LINE_KEYS = [(GEN_A, -0.10),        # nothing yet
+             (GEN_A + 24, -0.05),   # river, banks, low rocks
+             (GEN_A + 48, 0.0),     # cliff rises to the building's base
+             (GEN_A + 72, 0.25),    # near trees, bark
+             (GEN_A + 96, 0.5),     # far forest
+             (GEN_B, 0.85)]         # hills, last treetops
 # The build line is tilted a little with distance: "height + 0.15 x (distance beyond the cliff)".
 # Flat ground can't be revealed bottom-to-top by height alone (it all sits at one height and
 # popped in at once), so near/low things appear first and far/high things (hills, the far forest)
@@ -640,9 +647,16 @@ def reveal_metric(nt, inside_value=None):
     mx_ = nt.nodes.new("ShaderNodeMath"); mx_.operation = "MAXIMUM"; nt.links.new(sub.outputs["Value"], mx_.inputs[0]); mx_.inputs[1].default_value = 0.0
     mad = nt.nodes.new("ShaderNodeMath"); mad.operation = "MULTIPLY_ADD"
     nt.links.new(mx_.outputs["Value"], mad.inputs[0]); mad.inputs[1].default_value = K_FAR
+    nz = nt.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 6.0
+    nt.links.new(geo.outputs["Position"], nz.inputs["Vector"])
+    jit = nt.nodes.new("ShaderNodeMath"); jit.operation = "MULTIPLY_ADD"     # +-2 cm: ragged, not a clean circle
+    nt.links.new(nz.outputs["Fac"], jit.inputs[0]); jit.inputs[1].default_value = 0.04; jit.inputs[2].default_value = -0.02
     if inside_value is None:
-        nt.links.new(sep.outputs["Z"], mad.inputs[2]); return mad.outputs["Value"]
-    mad.inputs[2].default_value = GROUND_Z                     # the floor goes exactly when the ground under it appears
+        z_j = nt.nodes.new("ShaderNodeMath"); z_j.operation = "ADD"
+        nt.links.new(sep.outputs["Z"], z_j.inputs[0]); nt.links.new(jit.outputs["Value"], z_j.inputs[1])
+        nt.links.new(z_j.outputs["Value"], mad.inputs[2]); return mad.outputs["Value"]
+    g_j = nt.nodes.new("ShaderNodeMath"); g_j.operation = "ADD"; g_j.inputs[0].default_value = GROUND_Z
+    nt.links.new(jit.outputs["Value"], g_j.inputs[1]); nt.links.new(g_j.outputs["Value"], mad.inputs[2])  # floor goes as the ground under it appears
     lt = nt.nodes.new("ShaderNodeMath"); lt.operation = "LESS_THAN"; nt.links.new(ln.outputs["Value"], lt.inputs[0]); lt.inputs[1].default_value = R0
     mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "FLOAT"
     nt.links.new(lt.outputs["Value"], mix.inputs["Factor"]); nt.links.new(mad.outputs["Value"], mix.inputs["A"])
@@ -668,8 +682,12 @@ def add_reveal(mat, floor=False):
         if hasattr(mat, attr):
             setattr(mat, attr, v_)
     o_ = val.outputs[0]
-    o_.default_value = REVEAL[0]; o_.keyframe_insert("default_value", frame=GEN_A)
-    o_.default_value = REVEAL[1]; o_.keyframe_insert("default_value", frame=GEN_B)
+    for f_, v_ in LINE_KEYS:
+        o_.default_value = v_; o_.keyframe_insert("default_value", frame=f_)
+    fc = nt.animation_data.action.fcurves if hasattr(nt.animation_data.action, "fcurves") else None
+    for c_ in (G["_fcurves"](nt) if "_fcurves" in G else (fc or [])):
+        for kp in c_.keyframe_points:
+            kp.interpolation = "LINEAR"
     if not floor:
         return
     # a floor fragment is "gone" once the line is above its metric (it sits on the ground's metric)
