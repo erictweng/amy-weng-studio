@@ -72,11 +72,17 @@
       }
       mg.putImageData(md, 0, 0);
       boxes[names[k]] = { x0, y0, x1, y1 };
-      // glow = soft halo around the silhouette + a light lift inside it
+      // glow = warm rim light OUTSIDE the silhouette (object keeps its own colours) + a faint warm tint
       const gl = document.createElement("canvas"); gl.width = W; gl.height = H;
       const gx = gl.getContext("2d");
-      gx.filter = "blur(7px)"; gx.globalAlpha = 0.55; gx.drawImage(m, 0, 0);
-      gx.filter = "none"; gx.globalAlpha = 0.14; gx.drawImage(m, 0, 0);
+      gx.filter = "blur(6px)"; gx.drawImage(m, 0, 0); gx.drawImage(m, 0, 0); gx.filter = "none";
+      gx.globalCompositeOperation = "destination-out"; gx.drawImage(m, 0, 0);          // halo only outside
+      gx.globalCompositeOperation = "source-in"; gx.fillStyle = "rgba(255,226,170,0.95)"; gx.fillRect(0, 0, W, H);
+      gx.globalCompositeOperation = "source-over";
+      const tint = document.createElement("canvas"); tint.width = W; tint.height = H;
+      const tx = tint.getContext("2d"); tx.drawImage(m, 0, 0);
+      tx.globalCompositeOperation = "source-in"; tx.fillStyle = "rgba(255,200,130,0.10)"; tx.fillRect(0, 0, W, H);
+      gx.drawImage(tint, 0, 0);
       glowImgs[names[k]] = gl;
     }
     glow.width = W; glow.height = H;
@@ -132,8 +138,8 @@
   function write(id) {
     const b = boxes[id], label = LABELS[id].text;
     const size = Math.max(34, Math.min(62, (b.x1 - b.x0) * 0.42));
-    const cx = (b.x0 + b.x1) / 2;
-    const y = Math.max(size + 6, b.y0 - 10);
+    let cx = (b.x0 + b.x1) / 2;
+    const y = Math.max(size + 10, b.y0 - 18);           // a clear gap above the object
     const ns = "http://www.w3.org/2000/svg";
     const mid = "pen" + ++maskN;
     const mask = document.createElementNS(ns, "mask"); mask.id = mid;
@@ -150,7 +156,11 @@
     t.setAttribute("mask", `url(#${mid})`);
     t.style.setProperty("--len", 420); t.style.strokeDasharray = 420;
     svg.appendChild(t);
-    const bb = t.getBBox(); const x0 = bb.x - 6, w = bb.width + 12, T = 900;
+    let bb = t.getBBox();
+    const SAFE = 56;                                     // keep labels inside a safe margin
+    const shift = Math.max(0, SAFE - bb.x) - Math.max(0, bb.x + bb.width - (W - SAFE));
+    if (shift) { cx += shift; t.setAttribute("x", cx); t.setAttribute("transform", `rotate(-4 ${cx} ${y})`); bb = t.getBBox(); }
+    const x0 = bb.x - 6, w = bb.width + 12, T = 900;
     rect.setAttribute("x", x0); rect.setAttribute("width", 0);
     const t0 = performance.now();
     const step = (now) => {
