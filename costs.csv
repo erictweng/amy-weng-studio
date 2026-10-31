@@ -3,3 +3,4 @@ date,model,input,out,credits,usd,note
 2026-10-31T03:51:52.452Z,bytedance/seedance-2-5,gen/m3/b5_try1.json,gen/m3/b5_try1.mp4,238.0,1.190,M3 B5 realism v2v-ish 480p 7s + 7s ref
 2026-10-31T03:55:01.225Z,seedream/5-pro-image-to-image,gen/m3/still_1.json,gen/m3/still_1.png,14.0,0.070,M3 realism hero still 1 (seedream 5 pro i2i)
 2026-10-31T03:56:00Z,seedream/5-pro-image-to-image,gen/m3/still_2.json,(lost: run interrupted),14.0,0.070,M3 still 2 charged but file not saved (credit delta 1447->1433)
+2026-10-31T04:12:36.956Z,bytedance/seedance-2-5,gen/m3/end_try1.json,gen/m3/end_try1.mp4,340.0,1.700,M3 ending (cliff/water/nature/low POV) 480p 10s + 10s ref

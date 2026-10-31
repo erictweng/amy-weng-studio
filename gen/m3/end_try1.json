@@ -1,0 +1,10 @@
+{
+ "prompt": "Photoreal architectural film shot. Follow the reference video exactly: the same camera path and timing, the same building silhouette and proportions, the same layout of cliff, water, trees and hills. A real, monumental board-formed grey concrete building (about 40 metres tall, deep dark window recesses) stands on top of a rugged dark basalt rock cliff that rises out of a dark, calm lake. As the ground falls away the cliff and the water are revealed, a green forest grows on the cliff top and the shores, and the sky turns to clear late-afternoon daylight. The camera descends to a person standing on the grassy lakeshore and looks up at the building on the cliff across the water. Natural light, soft haze, realistic scale, calm and cinematic. No people visible, no text, no miniature or tabletop look, no extra buildings, no camera shake.",
+ "reference_video_urls": [
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793419741572-dznh5m3o5xs.mp4"
+ ],
+ "resolution": "480p",
+ "aspect_ratio": "16:9",
+ "duration": 10,
+ "generate_audio": false
+}
