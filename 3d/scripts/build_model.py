@@ -125,9 +125,9 @@ panel("core_right", 0.065, (0, 0.07), (0, 0.21), plane="YZ",
 panel("slab_left", (-0.07, 0.0), -0.004, (0, 0.285),
       cuts=[((-0.065, -0.03), (0.277, 0.283)),          # long thin slot
             ((-0.025, 0.0), (0.232, 0.247)),             # left half of the big window
-            ((-0.055, -0.012), (0.098, 0.108)),          # lower double-bar window
-            ((-0.055, -0.012), (0.084, 0.094)),
-            ((-0.012, -0.008), (0.084, 0.108))])         # its vertical slot
+            ((-0.055, -0.012), (0.072, 0.080)),          # lower double-bar window
+            ((-0.055, -0.012), (0.058, 0.066)),
+            ((-0.012, -0.008), (0.058, 0.080))])         # its vertical slot
 panel("slab_left_step1", (-0.07, -0.045), -0.004, (0.285, 0.30))
 panel("slab_left_step2", (-0.045, -0.02), -0.004, (0.285, 0.315))
 panel("slab_left_step3", (-0.02, 0.0), -0.004, (0.285, 0.33))
@@ -147,11 +147,11 @@ panel("upper_arm", (-0.115, -0.07), 0.01, (0.24, 0.252))
 panel("upper_arm_drop", (-0.09, -0.08), 0.01, (0.225, 0.24))
 
 # 5. Lower left box (open top) behind the cantilever.
-panel("lowbox_front", (-0.155, -0.075), 0.035, (0, 0.13))
-panel("lowbox_left", -0.155, (0.035, 0.08), (0, 0.13), plane="YZ")
+panel("lowbox_front", (-0.155, -0.075), 0.035, (0, 0.11))
+panel("lowbox_left", -0.155, (0.035, 0.08), (0, 0.11), plane="YZ")
 
 # 6. Front cross fin: two panels crossing in plan, landing on the ground (an "X" footprint).
-panel("fin_a", (-0.07, -0.01), -0.06, (0, 0.17))
+panel("fin_a", (-0.07, -0.01), -0.06, (0, 0.045))
 panel("fin_b", -0.04, (-0.095, -0.025), (0, 0.17), plane="YZ")
 # ...and the open stepped box it carries.
 panel("finbox_front", (-0.15, -0.075), -0.07, (0.10, 0.165))
@@ -168,7 +168,7 @@ def chevron(name, z_edge, z_tip):
 
 
 chevron("shard_a", 0.19, 0.205)
-chevron("shard_b", 0.14, 0.155)
+chevron("shard_b", 0.095, 0.11)
 # Tall blade seen edge-on in front of the left slab (missing in v1).
 panel("front_blade", -0.065, (-0.06, 0.0), (0, 0.26), plane="YZ")
 
