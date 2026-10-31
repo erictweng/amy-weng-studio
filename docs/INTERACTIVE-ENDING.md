@@ -52,11 +52,37 @@ The two axes are independent, so 4 lighting states × 6 weather types need only 
 - **E1 · Blender:** B8 frame in 4 lighting states, plus ID, depth, normal and sky passes; portrait camera for mobile. *Check:* contact sheet + mask overlay lines up 1:1.
 - **E2 · Prototype page:** plate crossfade, hover masks, labels and links, `?time=` override. *Check:* Playwright hover screenshots on every hotspot.
 - **E3 · Weather shaders:** rain, snow, fog, storm, cloud, wind sway. *Check:* `?weather=` sheet of all 6 states × 4 times.
-- **E4 · Live data:** IP location + Open-Meteo + SunCalc, cached, with fallback. *Check:* mocked responses for each weather code.
+- **E4 · Live data:** Monterey Open-Meteo + SunCalc (fixed coords), cached, with fallback. *Check:* mocked responses for each weather code.
 - **E5 · Handoff:** the scroll video's last frame crossfades into the live plate. *Check:* frame diff at the handoff ≈ 0.
 
-## Open questions for Eric
-1. **Whose time and weather:** the visitor's, or the cousin's studio city ("it's raining in Seattle right now")?
-2. **Links:** which page does each hotspot open (e.g. building → Projects, plants → About, rock → Contact)? How many hotspots: one per plant group, or all plants → one page?
-3. **Ending look:** keep the clean Blender render for the interactive plate, or AI-restyle the 4 stills after Blender is approved? This decides whether the scroll video must also end on that exact look.
-4. **Mobile:** is tap-once-to-preview, tap-twice-to-go OK?
+## Decisions (Eric, 2026-10-30)
+1. **Time and weather are Monterey's**, the studio city: lat 36.60, lon −121.89, `America/Los_Angeles`.
+   - The sun position is computed for Monterey at the current UTC time, so a visitor in New York at 9 pm sees Monterey at 6 pm.
+   - Weather is one fixed-coordinate Open-Meteo call, cached for 15 min. This removes the IP/geolocation step entirely.
+   - Optional caption: "Monterey · 4:12 PM · fog".
+   - Fog will be the most common state (the marine layer), so it gets the most polish.
+2. **Hotspots:**
+   - Building → **Projects**.
+   - Each **tree group** → one **hobby** page.
+   - Each **bush group** → one **experiment** page.
+   - In Blender, trees and bushes get grouped into exactly as many clusters as there are hobbies and experiments, each with its own object-ID colour.
+3. **Restyle so it matches the AI video.** Approach: **"the still comes first, the video lands on it"** (below).
+
+## Alignment: still first, video second
+The problem: the AI video drifts from Blender, so Blender's masks won't line up with the video's last frame. The fix is to make the last frame something we control *before* generating the video.
+
+1. **Blender B8 render** (geometry truth) + ID/depth/normal passes.
+2. **Restyle the Blender still into the "day" plate** with an image model, structure-locked by giving it the Blender render (and depth) as input. Images cost cents. We approve this plate before any video is generated.
+3. **Generate the other lighting plates as edits of the day plate** ("same image, golden hour / dawn / night with interior lights"), so all 4 share geometry.
+4. **Generate the ending video with the day plate as its LAST FRAME.** Seedance 2.5 and Kling support first/last-frame mode, and the Blender clay render is the motion reference. The video is forced to land on our plate.
+5. **Verify, then correct:**
+   - Frame-diff the video's last frame against the plate. Any leftover difference is hidden by a 0.3 s crossfade at the handoff.
+   - Check the masks against each plate: segment the plate (SAM) seeded by the Blender masks, and require IoU ≥ 0.9 per hotspot.
+   - Where a plate drifted slightly, warp its masks to it (OpenCV ECC/optical flow) instead of regenerating.
+
+Result: the hover masks, the 4 lighting plates and the end of the video all describe the same pixels. All of this happens after Eric approves the Blender blocking (standing rule).
+
+## Open questions for Eric (remaining)
+1. **How many hobbies and experiments?** We need the list, or at least the counts, so Blender makes that many tree and bush clusters.
+2. **The rock:** no link assigned yet. Contact ("Let's build"), About, or decoration only?
+3. **Mobile:** is tap-once-to-preview, tap-twice-to-go OK?
