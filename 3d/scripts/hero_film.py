@@ -642,6 +642,8 @@ for m_ in {ROCK, GRASS, LEAF, TRUNK, WATER, BARK}:
 floor = bpy.data.objects["stage_floor"]
 floor.hide_render = False; floor.keyframe_insert("hide_render", frame=GEN_A)
 floor.hide_render = True; floor.keyframe_insert("hide_render", frame=GEN_A + 1)  # the dark floor goes as the build line starts
+floor.hide_viewport = False; floor.keyframe_insert("hide_viewport", frame=GEN_A)
+floor.hide_viewport = True; floor.keyframe_insert("hide_viewport", frame=GEN_A + 1)  # so ray-cast QA ignores it too
 
 # Aim + lens for the low shot: look a bit lower (cliff + water in frame) and go wider.
 
