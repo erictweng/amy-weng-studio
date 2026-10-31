@@ -1,0 +1,91 @@
+"""Time-of-day versions of the film's world-building stretch (Eric: "it should showcase what time it
+is at all times", from the moment the assets generate).
+
+The opening (white model in the dark studio, frames 1..GEN_A) has no sun and is shared by all
+versions. From GEN_A the world builds in the light of the chosen time: the sun / moon / interior lamp
+come up with the build line (GEN_A -> GEN_B) and the sky fades from the studio void to that time's
+sky (GEN_A+72 -> GEN_B, the sky still arrives last). The lighting rig is the SAME code as the final
+plates (ending_plates.light_for), so each version's last frame equals that time's plate.
+
+  Blender -b 3d/hero_film.blend --python 3d/scripts/hero_variants.py -- --variant night [--frames 420,600]
+
+Writes 3d/out/variants/<name>/NNNN.jpg for frames FIRST..600.
+"""
+import bpy, sys, os, datetime
+
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+ROOT = os.path.abspath(os.path.join(os.path.dirname(bpy.data.filepath), ".."))
+GEN_A, GEN_B, END = 348, 468, 600
+FIRST = GEN_A - 12                     # a little overlap with the shared opening for a clean join
+
+# name -> (time on the reference date, evening?)  None = night plate
+VARIANTS = {
+    "dawn":   ("07:00", False),
+    "day":    ("13:15", True),
+    "golden": ("18:30", True),
+    "dusk":   ("19:45", True),
+    "night":  (None, True),
+}
+
+name = ARGS[ARGS.index("--variant") + 1]
+frames = [int(f) for f in ARGS[ARGS.index("--frames") + 1].split(",")] if "--frames" in ARGS else None
+
+# load the plate rig (functions + lights) without running its --plates / --passes modes
+g = {"__name__": "plates", "__file__": os.path.join(ROOT, "3d/scripts/ending_plates.py")}
+_argv = sys.argv; sys.argv = [sys.argv[0], "--"]
+exec(compile(open(g["__file__"]).read(), g["__file__"], "exec"), g)
+sys.argv = _argv
+sc = bpy.context.scene
+SUN, MOON, lamp, AREAS, AREA_E = g["SUN"], g["MOON"], g["lamp"], g["AREAS"], g["AREA_E"]
+
+t, evening = VARIANTS[name]
+if t is None:
+    alt, az = -20, 0
+else:
+    hh, mm = map(int, t.split(":"))
+    alt, az = g["sun_alt_az"](datetime.datetime.combine(g["REF_DATE"], datetime.time(hh, mm)))
+g["aim"](SUN, max(alt, 0.5), az)
+g["light_for"](alt, evening)           # sets the TARGET rig + builds PlateWorld for this time
+print(f"VARIANT {name} time {t} sun alt {alt:.1f} az {az:.1f}", flush=True)
+
+# ---- the rig animates from the studio state (GEN_A) to the target (GEN_B)
+def ramp(owner, path, start, end, f0=GEN_A, f1=GEN_B):
+    setattr_path(owner, path, start); owner.keyframe_insert(path, frame=f0)
+    setattr_path(owner, path, end); owner.keyframe_insert(path, frame=f1)
+
+def setattr_path(owner, path, v):
+    obj, attr = owner, path
+    if "." in path:
+        head, attr = path.rsplit(".", 1); obj = owner.path_resolve(head)
+    setattr(obj, attr, v)
+
+ramp(SUN.data, "energy", 0.0, SUN.data.energy)
+ramp(MOON.data, "energy", 0.0, MOON.data.energy)
+ramp(lamp.data, "energy", 0.0, lamp.data.energy)
+for o in AREAS:
+    ramp(o.data, "energy", AREA_E[o.name], o.data.energy)
+ramp(sc, "view_settings.exposure", 0.0, sc.view_settings.exposure)
+
+# ---- sky: studio void -> this time's sky (stars + moon included), the sky still lands last
+w = sc.world; nt = w.node_tree
+out = next(n for n in nt.nodes if n.bl_idname == "ShaderNodeOutputWorld")
+sky = out.inputs["Surface"].links[0].from_socket
+studio = nt.nodes.new("ShaderNodeBackground"); studio.inputs["Color"].default_value = (0.035, 0.035, 0.037, 1)
+mix = nt.nodes.new("ShaderNodeMixShader")
+nt.links.new(studio.outputs[0], mix.inputs[1]); nt.links.new(sky, mix.inputs[2])
+nt.links.new(mix.outputs[0], out.inputs["Surface"])
+fac = mix.inputs["Fac"]
+fac.default_value = 0.0; fac.keyframe_insert("default_value", frame=GEN_A + 72)
+fac.default_value = 1.0; fac.keyframe_insert("default_value", frame=GEN_B)
+
+# ---- render (same blocking quality as the film)
+sc.render.resolution_percentage = 75
+if hasattr(sc.eevee, "taa_render_samples"):
+    sc.eevee.taa_render_samples = 16
+sc.render.image_settings.file_format = "JPEG"; sc.render.image_settings.quality = 88
+d = os.path.join(ROOT, "3d", "out", "variants", name); os.makedirs(d, exist_ok=True)
+for f in (frames or range(FIRST, END + 1)):
+    sc.frame_set(f)
+    sc.render.filepath = os.path.join(d, f"{f:04d}.jpg")
+    bpy.ops.render.render(write_still=True)
+print(f"VARIANT {name} written", flush=True)
