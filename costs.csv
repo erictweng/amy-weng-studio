@@ -7,3 +7,4 @@ date,model,input,out,credits,usd,note
 2026-10-31T05:06:00Z,bytedance/seedance-2-5,gen/m3/end_try2.json,(lost: tool timeout killed the waiter; no task id saved),340.0,1.700,charged (credits 1093->753) but result not downloaded
 2026-10-31T05:15:02.574Z,bytedance/seedance-2-5,gen/m3/end_try2.json,gen/m3/end_try2.mp4,340.0,1.700,M3 ending v6 retry (8 m ledge; river; bushes) 480p 10s+10s ref
 2026-10-31T07:02:40.175Z,bytedance/seedance-2-5,gen/m3/end_try3.json,gen/m3/end_try3.mp4,340.0,1.700,M3 ending try3: 3-stage film; last 10 s (generation + descent); minimal final scene; 480p + 10s ref
+2026-10-31T07:30:34.825Z,bytedance/seedance-2-5,gen/m3/end_try4.json,gen/m3/end_try4.mp4,340.0,1.700,M3 ending try4: v8 film (rebuilt apple tree + bush); last 10 s; 480p + 10s ref
