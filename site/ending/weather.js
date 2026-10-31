@@ -55,30 +55,39 @@ uniform float k, t, rain, wind, dir, still;
 const vec2 RES = vec2(960., 540.);
 float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 plate(vec2 q){ return mix(texture2D(A, q).rgb, texture2D(B, q).rgb, k); }
-// rain streaks: one layer at a given distance (m), size in px and speed; masked by the scene depth
-float streaks(vec2 px, float dist, float size, float speed, float dens){
-  vec2 g = vec2(size * 0.9, size * 9.);                       // cell: narrow and tall
-  vec2 p = px; p.x += p.y * 0.18 * dir * (0.3 + wind);         // slant with the wind
-  p.y += t * speed * (1. - still);
-  vec2 c = floor(p / g), f = fract(p / g);
-  float r = h(c); if (r > dens) return 0.;
-  float x = abs(f.x - (0.3 + 0.4 * h(c + 7.))) * g.x;          // distance from the streak's line, px
-  float len = 0.35 + 0.4 * h(c + 3.);
-  float y = f.y;
-  return smoothstep(size * 0.18, 0., x) * smoothstep(0., 0.08, y) * smoothstep(len, len - 0.15, y);
+// rain streaks: one layer. Columns get their own phase + speed and cells are jittered, so no rows or
+// grid show; the whole layer leans with the wind (tan of 5..25 deg).
+float streaks(vec2 px, float width, float len, float speed, float dens, float seed){
+  float slope = dir * tan(radians(5. + 20. * wind));
+  vec2 g = vec2(width * 6., len * 2.6);
+  vec2 p = px; p.x += p.y * slope;
+  float col = floor(p.x / g.x);
+  float hc = h(vec2(col, seed));
+  p.y += hc * g.y * 13. + t * speed * (0.75 + 0.5 * hc) * (1. - still);
+  vec2 c = vec2(col, floor(p.y / g.y)), f = fract(p / g);
+  float r = h(c + seed); if (r > dens) return 0.;
+  float cx = 0.2 + 0.6 * h(c + seed + 7.);
+  float x = abs(f.x - cx) * g.x;
+  float L = (0.45 + 0.5 * h(c + seed + 3.)) * len / g.y;
+  float y0 = 0.5 * h(c + seed + 5.) * (1. - L);
+  float y = f.y - y0;
+  float a = smoothstep(width * 0.5, 0., x) * smoothstep(0., L * 0.25, y) * smoothstep(L, L * 0.55, y);
+  return a * (0.55 + 0.45 * h(c + seed + 9.));
 }
 float ripples(vec2 px){
-  // expanding rings from drops on a jittered grid
+  // expanding rings from drops on a jittered grid, flattened: the lake is seen at a low angle
   float v = 0.;
-  for (int i = 0; i < 2; i++) {
-    vec2 g = vec2(26., 12.) * (1. + float(i) * 0.6);
-    vec2 c = floor(px / g), f = fract(px / g) - 0.5;
-    float ph = fract(t * 0.9 + h(c + float(i)));
-    vec2 o = vec2(h(c + 1.), h(c + 2.)) - 0.5;
-    float d = length((f - o * 0.6) * vec2(1., 2.4));          // flattened: seen at a low angle
-    v += smoothstep(0.06, 0., abs(d - ph * 0.45)) * (1. - ph);
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    vec2 g = vec2(54., 18.) * (1. + fi * 0.45);
+    vec2 pp = px + vec2(fi * 17., fi * 7.);
+    vec2 c = floor(pp / g), f = fract(pp / g) - 0.5;
+    float ph = fract(t * (0.55 + 0.15 * fi) + h(c + fi * 3.1));
+    vec2 o = (vec2(h(c + 1.), h(c + 2.)) - 0.5) * 0.5;
+    float d = length((f - o) * vec2(1., g.y / g.x * 2.8));
+    v += smoothstep(0.05, 0.0, abs(d - ph * 0.42)) * pow(1. - ph, 1.5);
   }
-  return v;
+  return min(v, 1.);
 }
 void main(){
   vec2 px = uv * RES;
@@ -91,22 +100,27 @@ void main(){
   float wat = texture2D(Wt, uv).r;
   // ripples bend the lake's reflection a little
   float rp = rain * wat * ripples(px);
-  q.y += rp * 1.5 / RES.y;
+  q.y += rp * 2.5 / RES.y;
   vec3 col = plate(q);
-  // rain: overcast and wet
+  // rain: overcast and wet. Darken gently (less in low light so dusk/night don't go muddy) and pull
+  // a little of the sky's colour into everything, as overcast light does.
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(col, vec3(lum), 0.25 * rain) * (1. - 0.18 * rain);
-  float up = texture2D(U, uv).r * (1. - wat);
   vec3 sky = plate(vec2(uv.x, 0.04));
-  col = mix(col, col * 0.82 + sky * 0.16, rain * up * 0.6);    // darker soaked ground with a sky sheen
-  col += sky * rp * 0.35;
-  // streaks at three distances; hidden where something nearer than the layer covers the pixel
-  float dm = texture2D(D, uv).r * 400.;                         // scene depth, m (sky = far)
-  float r3 = streaks(px, 150., 2.2, 520., 0.55) * step(150., dm) * 0.35
-           + streaks(px + 37., 40., 3.5, 820., 0.35) * step(40., dm) * 0.55
-           + streaks(px + 91., 10., 6., 1300., 0.18) * step(10., dm) * 0.8;
   float skyL = dot(sky, vec3(0.333));
-  col += r3 * rain * (0.18 + 0.5 * skyL);
+  col = mix(col, vec3(lum), 0.18 * rain) * (1. - rain * (0.06 + 0.12 * smoothstep(0.15, 0.6, lum)));
+  col = mix(col, col * (0.6 + 0.8 * sky / max(skyL, 0.05)), 0.12 * rain);
+  // wet sheen: up-facing ground reflects the sky, more on far ground (grazing view)
+  float up = texture2D(U, uv).r * (1. - wat);
+  col += sky * rain * up * (0.10 + 0.12 * smoothstep(0.65, 0.45, uv.y));
+  // ripples: bright sky-coloured rings on the lake
+  col += (sky * 0.8 + 0.08) * rp;
+  // streaks at three distances, hidden where something nearer covers the pixel.
+  // far: thin, short, faint. near: long, bright, sparse.
+  float dm = texture2D(D, uv).r * 400.;
+  float r3 = streaks(px, 1.1, 9., 600., 0.5, 1.) * step(150., dm) * 0.28
+           + streaks(px, 1.7, 18., 950., 0.32, 2.) * step(40., dm) * 0.5
+           + streaks(px, 2.6, 40., 1500., 0.12, 3.) * step(10., dm) * 0.85;
+  col += r3 * rain * (0.16 + 0.55 * skyL);
   gl_FragColor = vec4(col, 1.);
 }`;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
