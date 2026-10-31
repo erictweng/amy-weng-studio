@@ -20,7 +20,7 @@
   const stage = $("stage"), plateA = $("plateA"), plateB = $("plateB");
   const svg = $("scribe"), clock = $("clock");
   const q = new URLSearchParams(location.search);
-  window.ENDING = { layout: () => layout() };
+  window.ENDING = { layout: () => layout(), boxes: () => boxes, W, H };
 
   let ids = null;            // Uint8Array W*H of object index (0 = none)
   const names = ["", ...Object.keys(LABELS)];
