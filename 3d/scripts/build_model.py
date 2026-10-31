@@ -450,6 +450,7 @@ if "--stills" in ARGS:
 
 if "--orbit" in ARGS:
     set_state("closed")
+    frame_union([1])  # same elevation + fit rule as the opening clip; tall model, so height-limited
     scene.frame_start, scene.frame_end = 1, FPS * SECONDS
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = os.path.join(OUT, "orbit", "")
