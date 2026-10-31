@@ -81,6 +81,20 @@ TINT = {"dawn": (0.070, 0.062, 0.078), "day": (0.050, 0.064, 0.085), "golden": (
 sv = studio.inputs["Color"]
 sv.default_value = (0.035, 0.035, 0.037, 1); sv.keyframe_insert("default_value", frame=L0)
 sv.default_value = (*TINT, 1); sv.keyframe_insert("default_value", frame=L1)
+# the old studio floor/backdrop (visible as a grey band until it drops away at GEN_B) takes the same
+# hue at its own brightness, so the whole void reads as this time of day
+fm = bpy.data.objects["stage_floor"].material_slots[0].material
+_mean = sum(TINT) / 3
+_gain = 1.25 if name == "dawn" else 1.0                     # dawn: paler, not overcast
+for n in fm.node_tree.nodes:
+    sock = (n.inputs.get("Base Color") if n.bl_idname == "ShaderNodeBsdfPrincipled"
+            else n.inputs.get("Color") if n.bl_idname == "ShaderNodeEmission" else None)
+    if sock is None or sock.is_linked:
+        continue
+    c0 = tuple(sock.default_value)[:3]; m0 = sum(c0) / 3
+    c1 = tuple(min(1.0, m0 * _gain * (0.35 + 0.65 * t / _mean)) for t in TINT)
+    sock.default_value = (*c0, 1); sock.keyframe_insert("default_value", frame=L0)
+    sock.default_value = (*c1, 1); sock.keyframe_insert("default_value", frame=L1)
 mix = nt.nodes.new("ShaderNodeMixShader")
 nt.links.new(studio.outputs[0], mix.inputs[1]); nt.links.new(sky, mix.inputs[2])
 nt.links.new(mix.outputs[0], out.inputs["Surface"])
