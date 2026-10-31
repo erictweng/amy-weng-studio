@@ -285,7 +285,7 @@ def interior_faces():
     revealed = {k for k, n_ in vo.items() if n_ >= 4 and n_ >= 2 * vc.get(k, 0)}
     set_state("closed")
     inner = FOAM.copy(); inner.name = "FoamInterior"
-    inner.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.16, 0.155, 0.15, 1)  # ~45% grey
+    inner.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.07, 0.068, 0.065, 1)  # ~30% grey: reads as "inside" at a glance
     for o in model:
         o.data.materials.append(inner)
     for name, idx in revealed:
@@ -344,18 +344,38 @@ def lumpy(name, bm, mat, strength, scale=0.03, coll=nat):
     return ob
 
 
-# The cliff: a rock block under the whole footprint. Top 1 mm below the panels, faces displaced.
-bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
+# The cliff: a rock block under the whole footprint. Built from a fine grid so its TOP RIM can be
+# notched: within 6 cm of the edge the top drops 0.3-1.1 m in irregular chunks (a straight rim read
+# as a wall/plinth); the footprint of the building and bark stays perfectly flat.
+from mathutils import noise as _noise
+CX, CY, RIM = 0.40, 0.25, 0.06
+
+
+def top_z(x, y):
+    """Height of the cliff's top surface at (x, y): 0 inside, notched near the rim."""
+    r = min(CX - abs(x), CY - abs(y))
+    if r >= RIM:
+        return -0.001
+    k = ease(1 - max(r, 0.0) / RIM)
+    n = 0.5 + 0.5 * _noise.noise(Vector((x * 22, y * 22, 0.3)))   # 0..1, chunky at ~5 cm (5 m)
+    n = n * n * (3 - 2 * n)                                       # push toward 0/1: steps, not a wave
+    return -0.001 - k * (0.002 + 0.016 * n)
+
+
+bm = bmesh.new()
+bmesh.ops.create_grid(bm, x_segments=96, y_segments=60, size=0.5)
 for v in bm.verts:
-    top = v.co.z > 0
-    k = 1.0 if top else 1.15  # tapered: 15% wider at the waterline, like a real outcrop
-    v.co.x *= 0.80 * k; v.co.y *= 0.50 * k; v.co.z = -0.001 if top else -0.26  # 16 m cliff + buried foot
-cliff = lumpy("cliff", bm, ROCK, 0.05, 0.05)
-# Displace along the normals but weight the top corners 0: the faces break up into fractured
-# rock while the top under the building stays flat (no collisions).
+    v.co.x *= CX / 0.5 * 2 * 0.5; v.co.y *= CY / 0.5 * 2 * 0.5
+    v.co.z = top_z(v.co.x, v.co.y)
+edges = [e for e in bm.edges if e.is_boundary]
+ext = bmesh.ops.extrude_edge_only(bm, edges=edges)
+for v in [e for e in ext["geom"] if isinstance(e, bmesh.types.BMVert)]:
+    v.co.x *= 1.15; v.co.y *= 1.15; v.co.z = -0.26                 # tapered, buried foot
+cliff = lumpy("cliff", bm, ROCK, 0.035, 0.05)
+cliff.modifiers["sub"].levels = cliff.modifiers["sub"].render_levels = 1
 vg = cliff.vertex_groups.new(name="sides")
 for v in cliff.data.vertices:
-    vg.add([v.index], 0.0 if v.co.z > -0.01 else 1.0, "REPLACE")
+    vg.add([v.index], 0.0 if v.co.z > -0.02 else 1.0, "REPLACE")    # faces fracture, top stays as built
 cliff.modifiers["disp"].direction = "NORMAL"
 cliff.modifiers["disp"].vertex_group = "sides"
 import random
@@ -367,7 +387,7 @@ for i in range(30):
     side, c = FACES[i % 4]
     w = random.uniform(0.03, 0.10)                     # 3-10 m wide
     p = random.uniform(0.015, 0.045)                   # sticks out 1.5-4.5 m
-    top = random.uniform(-0.025, 0.018)                # uneven top line: some rise above the edge (outside the footprint)
+    top = random.uniform(-0.03, -0.004)                # stops under the notched rim: rock of the face, not a pier
     if side in ("front", "back"):
         x_ = random.uniform(-0.40, 0.40); y_ = c + (0.012 + p * 0.5) * (1 if c > 0 else -1)
         if side == "front" and abs(x_) < 0.05:
@@ -382,8 +402,8 @@ for i in range(30):
         v.co.x = x_ + v.co.x * sx * (0.8 if v.co.z > 0 else 1.15)   # wider at the foot
         v.co.y = y_ + v.co.y * sy * (0.8 if v.co.z > 0 else 1.15)
         v.co.z = zb + (v.co.z + 0.5) * (top - zb)
-    ob = lumpy(f"buttress_{i}", bm, ROCK, 0.006, 0.012)
-    ob.rotation_euler.z = math.radians(random.uniform(-12, 12))
+    ob = lumpy(f"buttress_{i}", bm, ROCK, 0.012, 0.01)            # rougher: a flat lit front read as a pale concrete pier
+    ob.rotation_euler = (math.radians(random.uniform(-6, 6)), math.radians(random.uniform(-6, 6)), math.radians(random.uniform(-15, 15)))
 # Boulders at the foot: a few big ones with smaller ones around them (log-spread sizes), not a
 # row of identical pebbles.
 random.seed(5)
@@ -402,25 +422,12 @@ for cx, cy in [(-0.35, -0.30), (0.30, -0.31), (-0.46, 0.05), (0.46, -0.12), (0.1
         lumpy(f"boulder_{k}", bm, ROCK, rr * 0.35, max(0.01, rr * 0.6)); k += 1
 
 
-# Rock masses straddling the ledge's top edge (Eric's 8 m ledge must not read as a wall): they rise
-# 0.5-1.5 m above the top line and bulge in and out, all well outside the building's footprint.
-random.seed(41)
-for i, (x_, y_) in enumerate([(-0.36, -0.255), (-0.22, -0.26), (0.05, -0.262), (0.26, -0.258), (0.38, -0.25),
-                              (-0.405, -0.12), (0.405, 0.05), (-0.405, 0.15)]):
-    rr = random.uniform(0.022, 0.038)
-    rise = random.uniform(0.005, 0.015)
-    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=rr)
-    for v in bm.verts:
-        v.co.z *= 1.6                                   # taller than wide: a rock spur, not a ball
-    bmesh.ops.translate(bm, vec=(x_, y_, rise - rr * 1.6), verts=bm.verts)
-    lumpy(f"edge_spur_{i}", bm, ROCK, rr * 0.3, 0.015)
-
 # rock lumps breaking the cliff's top edge (kept clear of the building and bark; collision-checked)
 for i, (x, y, r_) in enumerate([(-0.02, -0.24, 0.035), (0.17, -0.235, 0.03), (0.33, -0.12, 0.04)]):
     bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r_)
     for v in bm.verts:
         v.co.z *= 0.6
-    bmesh.ops.translate(bm, vec=(x, y, -0.004), verts=bm.verts)
+    bmesh.ops.translate(bm, vec=(x, y, top_z(x, y) - 0.003), verts=bm.verts)
     lumpy(f"edge_rock_{i}", bm, ROCK, r_ * 0.4, 0.02)
 
 # Ground at the cliff's foot, 16 cm (16 m real) below the building: rocky, wooded riverbanks with
@@ -529,7 +536,7 @@ def blocks_view(x, y, half=0.42):
 
 
 # On the cliff top, around (not under) the building and bark; along the river, framing the end shot.
-trees = [tree(f"tree_cliff_{i}", x, y, -0.001, hh, rr) for i, (x, y, hh, rr) in enumerate([
+trees = [tree(f"tree_cliff_{i}", x, y, top_z(x, y), hh, rr) for i, (x, y, hh, rr) in enumerate([
     (-0.36, 0.17, 0.18, 0.045), (-0.12, 0.21, 0.14, 0.035), (0.05, 0.22, 0.17, 0.04),
     (0.36, -0.20, 0.12, 0.03), (-0.37, -0.21, 0.11, 0.028), (0.38, 0.21, 0.16, 0.04),
     (-0.25, 0.22, 0.12, 0.03), (0.22, 0.23, 0.13, 0.032), (-0.02, 0.23, 0.10, 0.026),
