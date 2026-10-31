@@ -820,8 +820,8 @@ def hot_apple_tree(x, y, h):
     rnd = random.Random(5); cl = []
     for k in range(5):
         a_ = k * 2 * math.pi / 5 + rnd.uniform(-0.3, 0.3)
-        mid = fork + Vector((math.cos(a_) * h * 0.10, math.sin(a_) * h * 0.09, h * rnd.uniform(0.15, 0.25)))
-        tip = mid + Vector((math.cos(a_) * h * 0.08, math.sin(a_) * h * 0.07, h * rnd.uniform(0.02, 0.15)))
+        mid = fork + Vector((math.cos(a_) * h * 0.10, math.sin(a_) * h * 0.09, h * 0.20))   # level: a symmetric dome, not a wedge
+        tip = mid + Vector((math.cos(a_) * h * 0.08, math.sin(a_) * h * 0.07, h * 0.08))
         _limb(f"hot_apple_tree_limb_{k}a", fork, mid, h * 0.022, h * 0.015, TRUNK)
         _limb(f"hot_apple_tree_limb_{k}b", mid, tip, h * 0.015, h * 0.008, TRUNK)
         cl += _clumps(f"hot_apple_tree_c{k}", tip, (h * 0.06, h * 0.06, h * 0.05), 5, h * 0.06, h * 0.09, LEAF, 10 + k)
@@ -832,10 +832,10 @@ def hot_apple_tree(x, y, h):
     cl += _clumps("hot_apple_tree_core", fork + Vector((0, 0, h * 0.32)), (h * 0.08, h * 0.08, h * 0.08), 5, h * 0.08, h * 0.10, LEAF, 70)
     # underside: a ring of clumps just above the fork closes the dome's bottom (only the lower
     # ~40% of the trunk stays visible), so no bare V of limbs against the sky
-    for k in range(7):
-        a_ = k * 2 * math.pi / 7
-        cl += _clumps(f"hot_apple_tree_u{k}", fork + Vector((math.cos(a_) * h * 0.11, math.sin(a_) * h * 0.10, h * 0.16)),
-                      (h * 0.03, h * 0.03, h * 0.03), 2, h * 0.07, h * 0.09, LEAF, 90 + k)
+    for k in range(10):
+        a_ = k * 2 * math.pi / 10
+        cl += _clumps(f"hot_apple_tree_u{k}", fork + Vector((math.cos(a_) * h * 0.08, math.sin(a_) * h * 0.08, h * 0.07)),
+                      (h * 0.02, h * 0.02, h * 0.02), 2, h * 0.08, h * 0.095, LEAF, 90 + k)
     _dots_on("hot_apple", cl, 70, h * 0.022, APPLE, 3, outer=1.02)   # on the skin, ~15 cm: visible at 10 m
 
 
