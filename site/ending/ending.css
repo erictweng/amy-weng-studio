@@ -22,3 +22,7 @@ html, body { margin: 0; height: 100%; background: #0b0d12; overflow: hidden; }
   font: 12px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; pointer-events: none;
 }
 
+
+/* weather layer (weather.js): redraws the plates with rain + wind; hidden until its first frame */
+.fx { position: absolute; pointer-events: none; opacity: 0; }
+.fx.on { opacity: 1; }

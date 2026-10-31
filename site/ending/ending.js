@@ -96,6 +96,7 @@
     // plates + calligraphy are placed as one render-sized box, so panning moves them together
     const box = { inset: "auto", left: f.ox + "px", top: f.oy + "px", width: W * f.s + "px", height: H * f.s + "px" };
     Object.assign(plateA.style, box); Object.assign(plateB.style, box); Object.assign(svg.style, box);
+    const fx = document.getElementById("fx"); if (fx) Object.assign(fx.style, box);   // weather layer
     svg.setAttribute("preserveAspectRatio", "none");
     document.querySelectorAll(".hotspots a").forEach((a) => {
       const b = boxes[a.dataset.id]; if (!b) return;

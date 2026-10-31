@@ -27,3 +27,7 @@ html:not(.debug) .clock { display: none; }   /* time readout only with ?time= / 
   position: fixed; right: 12px; bottom: 8px; margin: 0; color: rgba(255,255,255,.45);
   font: 11px/1 ui-monospace, Menlo, monospace; pointer-events: none;
 }
+
+/* weather layer (weather.js): redraws the plates with rain + wind; hidden until its first frame */
+.fx { position: absolute; pointer-events: none; opacity: 0; }
+.fx.on { opacity: 1; }
