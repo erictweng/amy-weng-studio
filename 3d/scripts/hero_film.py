@@ -203,9 +203,7 @@ for i, ob in enumerate(pieces):
 
 
 def foam_to_concrete(mat):
-    """Rebuild the foam material as foam + concrete, mixed by a horizontal 'wipe' that rises
-    through the model during B5. Below the wipe line: concrete. Above: foam. The thin warm
-    band at the line is what sells it as a transformation rather than a crossfade."""
+    """Rebuild the foam material as foam + concrete, crossfaded by one keyframed value during B5."""
     nt = mat.node_tree
     foam = nt.nodes["Principled BSDF"]
     out = nt.nodes["Material Output"]
@@ -230,39 +228,17 @@ def foam_to_concrete(mat):
     nt.links.new(mixc.outputs["Result"], conc.inputs["Base Color"])
     nt.links.new(wave.outputs["Fac"], bump.inputs["Height"])
     nt.links.new(bump.outputs["Normal"], conc.inputs["Normal"])
-    # the wipe: fac = 1 below the line, 0 above, 6 mm soft edge
-    geo = nt.nodes.new("ShaderNodeNewGeometry")
-    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
-    line = nt.nodes.new("ShaderNodeValue"); line.name = "wipe_z"
-    sub = nt.nodes.new("ShaderNodeMath"); sub.operation = "SUBTRACT"
-    fac = nt.nodes.new("ShaderNodeMapRange")
-    fac.inputs["From Min"].default_value, fac.inputs["From Max"].default_value = 0.004, -0.004
-    nt.links.new(geo.outputs["Position"], sep.inputs["Vector"])
-    nt.links.new(sep.outputs["Z"], sub.inputs[0])
-    nt.links.new(line.outputs["Value"], sub.inputs[1])
-    nt.links.new(sub.outputs["Value"], fac.inputs["Value"])
-    # warm band right at the line
-    band = nt.nodes.new("ShaderNodeMapRange")
-    band.inputs["From Min"].default_value, band.inputs["From Max"].default_value = 0.0, 0.011
-    band.inputs["To Min"].default_value, band.inputs["To Max"].default_value = 1.0, 0.0
-    absn = nt.nodes.new("ShaderNodeMath"); absn.operation = "ABSOLUTE"
-    nt.links.new(sub.outputs["Value"], absn.inputs[0])
-    nt.links.new(absn.outputs["Value"], band.inputs["Value"])
-    glow = nt.nodes.new("ShaderNodeEmission")
-    glow.inputs["Color"].default_value = (1.0, 0.42, 0.12, 1); glow.inputs["Strength"].default_value = 6
+    # Eric: the building's real material FADES IN everywhere at once (no bottom-to-top wipe; the
+    # rising bottom-up motion is kept for the landscape assets only). One keyframed number, 0 -> 1.
+    fade = nt.nodes.new("ShaderNodeValue"); fade.name = "realism_fade"
     m1 = nt.nodes.new("ShaderNodeMixShader")
-    m2 = nt.nodes.new("ShaderNodeMixShader")
-    nt.links.new(fac.outputs["Result"], m1.inputs["Fac"])
+    nt.links.new(fade.outputs["Value"], m1.inputs["Fac"])
     nt.links.new(foam.outputs["BSDF"], m1.inputs[1])
     nt.links.new(conc.outputs["BSDF"], m1.inputs[2])
-    nt.links.new(band.outputs["Result"], m2.inputs["Fac"])
-    nt.links.new(m1.outputs["Shader"], m2.inputs[1])
-    nt.links.new(glow.outputs["Emission"], m2.inputs[2])
-    nt.links.new(m2.outputs["Shader"], out.inputs["Surface"])
-    # keyframe the line: below the floor until B5 starts, sweeps up to above the top
-    v = line.outputs[0]
-    v.default_value = -0.02; v.keyframe_insert("default_value", frame=B5a + 12)
-    v.default_value = 0.36;  v.keyframe_insert("default_value", frame=B5b - 12)
+    nt.links.new(m1.outputs["Shader"], out.inputs["Surface"])
+    v = fade.outputs[0]
+    v.default_value = 0.0; v.keyframe_insert("default_value", frame=B5a + 12)
+    v.default_value = 1.0; v.keyframe_insert("default_value", frame=B5b - 12)  # ~4 s, eased (Bezier)
 
 
 foam_to_concrete(bpy.data.materials["FoamBoard"])
