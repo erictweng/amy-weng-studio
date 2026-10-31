@@ -39,10 +39,10 @@ set_state, hinges = G["set_state"], (G["hinge_A"], G["hinge_B"], G["hinge_C"])
 OUT = os.path.join(G["ROOT"], "3d", "out")
 
 FPS = 24
-BEATS = {"B1": (1, 144), "B2": (145, 216), "B3": (217, 288), "B4": (289, 372), "B5": (373, 492), "B6": (493, 540)}
+BEATS = {"B1": (1, 144), "B2": (145, 216), "B3": (217, 288), "B4": (289, 396), "B5": (397, 516), "B6": (517, 564)}
 END = BEATS["B6"][1]
 AIM = Vector((0.0, 0.0, 0.16))   # middle of the model
-SHIFT = 0.2                       # 0.2 of frame width: model centre lands at ~30% / ~70%
+SHIFT_R, SHIFT_L = -0.17, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
 
 
 def ease(t):  # smoothstep: starts and stops gently
@@ -68,27 +68,28 @@ def camera_at(f):
     """(angle deg, distance m, height above AIM m, lens shift_x) for frame f."""
     if f <= BEATS["B1"][1]:
         t = span(f, "B1")
-        ang = lerp(-60, 35, ease_out(t))          # 95 degrees of circling
-        dist = lerp(0.30, 1.10, ease(t))          # close-up -> full model
-        h = lerp(0.0, 0.13, ease(t))              # eye level in the middle -> slightly above
-        sx = lerp(0.0, -SHIFT, ease(t))           # model drifts to the right of frame
+        ang = lerp(-45, 35, ease_out(t))          # 80 degrees of circling
+        dist = lerp(0.52, 1.10, 1 - (1 - t) ** 2)  # close-up (0.30 m was inside the fins) -> full model; front-loaded so the top clears by ~f60
+        h = lerp(0.0, 0.13, 1 - (1 - t) ** 2)     # eye level in the middle -> slightly above
+        sx = lerp(0.0, SHIFT_R, ease(t))          # model drifts to the right of frame
     elif f <= BEATS["B2"][1]:
-        ang, dist, h, sx = 35, 1.10, 0.13, -SHIFT
+        ang, dist, h, sx = 35, 1.10, 0.13, SHIFT_R
     elif f <= BEATS["B3"][1]:
+        # orbit 15 deg toward the hinge side while it opens, so the gap behind the slab faces the lens
         t = ease(span(f, "B3"))
-        ang, dist, h, sx = lerp(35, 30, t), 1.10, 0.13, lerp(-SHIFT, SHIFT, t)
+        ang, dist, h, sx = lerp(35, 50, t), 1.10, lerp(0.13, 0.20, t), lerp(SHIFT_R, SHIFT_L, t)
     elif f <= BEATS["B4"][1]:
-        ang, dist, h, sx = 30, 1.10, 0.13, SHIFT
+        ang, dist, h, sx = 50, 1.10, 0.20, SHIFT_L
     else:  # B5-B6: centre up and drift slowly so the new materials catch the light
         t = ease(span(min(f, BEATS["B5"][1]), "B5"))
-        ang, dist, h, sx = lerp(30, 50, t), 1.10, 0.13, lerp(SHIFT, 0.0, t)  # 0.95 m clipped the top
+        ang, dist, h, sx = lerp(50, 20, t), lerp(1.10, 1.25, t), lerp(0.20, 0.13, t), lerp(SHIFT_L, 0.0, t)
     return ang, dist, h, sx
 
 
 def hinge_keys():
     """Closed until B3, open by end of B3, hold, closed again by end of B4."""
     keys = [(1, "closed"), (BEATS["B2"][1], "closed"), (BEATS["B3"][1], "open"),
-            (BEATS["B4"][0] + 35, "open"), (BEATS["B4"][1], "closed")]
+            (BEATS["B4"][0] + 59, "open"), (BEATS["B4"][1], "closed")]  # 2.5 s open hold, 2 s close
     for h in hinges:
         h.animation_data_clear()
     for f, st in keys:
@@ -100,6 +101,156 @@ def hinge_keys():
             for kp in fc.keyframe_points:
                 kp.interpolation = "BEZIER"
 
+
+
+# ---------------------------------------------------------------- B5: scaffolding -> realism
+# Eric's call: the realism beat uses the BARK from photo 1 as landscape (a cliff on the left,
+# a leaning slab on the right), no stilts. Material: board-formed concrete (my default; the
+# photos only show white foam), openings stay dark voids.
+import bmesh
+
+B5a, B5b = BEATS["B5"]
+
+
+def bark_material():
+    m = bpy.data.materials.new("Bark")
+    nt = m.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    tex = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise"); noise.inputs["Scale"].default_value = 60; noise.inputs["Detail"].default_value = 8
+    vor = nt.nodes.new("ShaderNodeTexVoronoi"); vor.inputs["Scale"].default_value = 40
+    vor.feature = "DISTANCE_TO_EDGE"
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (0.05, 0.035, 0.025, 1)   # dark cracks
+    ramp.color_ramp.elements[1].color = (0.30, 0.25, 0.20, 1)     # grey-brown plates
+    bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.9
+    nt.links.new(tex.outputs["Object"], noise.inputs["Vector"])
+    nt.links.new(tex.outputs["Object"], vor.inputs["Vector"])
+    nt.links.new(vor.outputs["Distance"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(vor.outputs["Distance"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    bsdf.inputs["Roughness"].default_value = 0.88
+    return m
+
+
+BARK = bark_material()
+bark_coll = bpy.data.collections.new("Bark")
+scene.collection.children.link(bark_coll)
+
+
+def bark(name, centre, size, rot_deg=(0, 0, 0), seed=0):
+    """A chunk of bark: a box, finely subdivided, then pushed around by a cloud texture so the
+    edges go ragged and flaky. Real pine bark is plates split by deep cracks; the material adds those."""
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        v.co.x *= size[0]; v.co.y *= size[1]; v.co.z *= size[2]
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bark_coll.objects.link(ob)
+    ob.data.materials.append(BARK)
+    sub = ob.modifiers.new("sub", "SUBSURF"); sub.subdivision_type = "SIMPLE"; sub.levels = sub.render_levels = 4
+    tx = bpy.data.textures.new(name + "_n", "CLOUDS"); tx.noise_scale = 0.025; tx.noise_depth = 3
+    d = ob.modifiers.new("disp", "DISPLACE"); d.texture = tx; d.strength = min(size) * 0.45; d.mid_level = 0.5
+    d.texture_coords = "GLOBAL"
+    ob.location = Vector(centre) + Vector((0, 0, seed * 0.0))
+    ob.rotation_euler = [math.radians(a) for a in rot_deg]
+    return ob
+
+
+# Positions from photo 1 (estimates), trimmed so nothing intersects the model (checked below).
+pieces = [
+    # left cliff: stacked plates, x -0.33..-0.16, y -0.12..0.01, top ledge at ~0.17
+    bark("bark_L1", (-0.25, -0.05, 0.025), (0.15, 0.12, 0.05), (0, 0, 8)),
+    bark("bark_L2", (-0.26, -0.06, 0.07), (0.13, 0.10, 0.045), (0, 4, -6)),
+    bark("bark_L3", (-0.24, -0.05, 0.11), (0.12, 0.09, 0.04), (0, -3, 12)),
+    bark("bark_L4", (-0.27, -0.06, 0.145), (0.10, 0.08, 0.03), (0, 6, 3)),
+    bark("bark_L5", (-0.245, -0.055, 0.175), (0.16, 0.07, 0.025), (0, -2, -4)),   # the overhanging ledge
+    bark("bark_L6", (-0.30, -0.09, 0.03), (0.07, 0.06, 0.06), (0, 0, 30)),
+    # right: a slab leaning up toward +x behind the cluster, a chunk propping it, one in front
+    bark("bark_R_lean", (0.22, 0.10, 0.06), (0.25, 0.09, 0.025), (0, -22, 0)),
+    bark("bark_R_prop", (0.29, 0.10, 0.03), (0.06, 0.07, 0.06), (0, 0, 15)),
+    bark("bark_R_front", (0.13, -0.11, 0.022), (0.11, 0.05, 0.045), (0, 0, -10)),
+]
+
+# Rise from under the floor (the floor hides them), staggered, during the first 60% of B5.
+rise_end = B5a + int((B5b - B5a) * 0.6)
+for i, ob in enumerate(pieces):
+    final = ob.location.copy()
+    start_f = B5a + i * 4
+    ob.location = final - Vector((0, 0, 0.3))
+    ob.keyframe_insert("location", frame=start_f)
+    ob.location = final
+    ob.keyframe_insert("location", frame=min(rise_end, start_f + 36))
+    for fc in G["_fcurves"](ob):
+        for kp in fc.keyframe_points:
+            kp.interpolation = "BEZIER"
+
+
+def foam_to_concrete(mat):
+    """Rebuild the foam material as foam + concrete, mixed by a horizontal 'wipe' that rises
+    through the model during B5. Below the wipe line: concrete. Above: foam. The thin warm
+    band at the line is what sells it as a transformation rather than a crossfade."""
+    nt = mat.node_tree
+    foam = nt.nodes["Principled BSDF"]
+    out = nt.nodes["Material Output"]
+    conc = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    conc.inputs["Roughness"].default_value = 0.82
+    tex = nt.nodes.new("ShaderNodeTexCoord")
+    # board-formed concrete: horizontal board bands (wave) + mottling (noise)
+    wave = nt.nodes.new("ShaderNodeTexWave"); wave.wave_type = "BANDS"; wave.bands_direction = "Z"
+    wave.inputs["Scale"].default_value = 40; wave.inputs["Distortion"].default_value = 2
+    noise = nt.nodes.new("ShaderNodeTexNoise"); noise.inputs["Scale"].default_value = 90
+    mixc = nt.nodes.new("ShaderNodeMix"); mixc.data_type = "RGBA"; mixc.blend_type = "MULTIPLY"
+    mixc.inputs["Factor"].default_value = 0.25
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (0.42, 0.40, 0.37, 1)
+    ramp.color_ramp.elements[1].color = (0.66, 0.64, 0.60, 1)
+    bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.25
+    nt.links.new(tex.outputs["Object"], wave.inputs["Vector"])
+    nt.links.new(tex.outputs["Object"], noise.inputs["Vector"])
+    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], mixc.inputs["A"])
+    nt.links.new(wave.outputs["Color"], mixc.inputs["B"])
+    nt.links.new(mixc.outputs["Result"], conc.inputs["Base Color"])
+    nt.links.new(wave.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], conc.inputs["Normal"])
+    # the wipe: fac = 1 below the line, 0 above, 6 mm soft edge
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    line = nt.nodes.new("ShaderNodeValue"); line.name = "wipe_z"
+    sub = nt.nodes.new("ShaderNodeMath"); sub.operation = "SUBTRACT"
+    fac = nt.nodes.new("ShaderNodeMapRange")
+    fac.inputs["From Min"].default_value, fac.inputs["From Max"].default_value = 0.003, -0.003
+    nt.links.new(geo.outputs["Position"], sep.inputs["Vector"])
+    nt.links.new(sep.outputs["Z"], sub.inputs[0])
+    nt.links.new(line.outputs["Value"], sub.inputs[1])
+    nt.links.new(sub.outputs["Value"], fac.inputs["Value"])
+    # warm band right at the line
+    band = nt.nodes.new("ShaderNodeMapRange")
+    band.inputs["From Min"].default_value, band.inputs["From Max"].default_value = 0.0, 0.006
+    band.inputs["To Min"].default_value, band.inputs["To Max"].default_value = 1.0, 0.0
+    absn = nt.nodes.new("ShaderNodeMath"); absn.operation = "ABSOLUTE"
+    nt.links.new(sub.outputs["Value"], absn.inputs[0])
+    nt.links.new(absn.outputs["Value"], band.inputs["Value"])
+    glow = nt.nodes.new("ShaderNodeEmission")
+    glow.inputs["Color"].default_value = (1.0, 0.55, 0.25, 1); glow.inputs["Strength"].default_value = 4
+    m1 = nt.nodes.new("ShaderNodeMixShader")
+    m2 = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(fac.outputs["Result"], m1.inputs["Fac"])
+    nt.links.new(foam.outputs["BSDF"], m1.inputs[1])
+    nt.links.new(conc.outputs["BSDF"], m1.inputs[2])
+    nt.links.new(band.outputs["Result"], m2.inputs["Fac"])
+    nt.links.new(m1.outputs["Shader"], m2.inputs[1])
+    nt.links.new(glow.outputs["Emission"], m2.inputs[2])
+    nt.links.new(m2.outputs["Shader"], out.inputs["Surface"])
+    # keyframe the line: below the floor until B5 starts, sweeps up to above the top
+    v = line.outputs[0]
+    v.default_value = -0.02; v.keyframe_insert("default_value", frame=B5a + 12)
+    v.default_value = 0.36;  v.keyframe_insert("default_value", frame=B5b - 12)
+
+
+foam_to_concrete(bpy.data.materials["FoamBoard"])
 
 # ---------------------------------------------------------------- camera rig
 cam_data = bpy.data.cameras.new("HeroCam")
@@ -151,6 +302,15 @@ if "--collide" in ARGS:
                     continue
                 bad.setdefault(pair, []).append(f)
     print("HERO COLLIDE:", "clean" if not bad else {k: (v[0], v[-1]) for k, v in bad.items()})
+    scene.frame_set(END)
+    dg = bpy.context.evaluated_depsgraph_get()
+    def tree(o):
+        bm = bmesh.new(); bm.from_object(o, dg); bm.transform(o.matrix_world)
+        tr = BVHTree.FromBMesh(bm); bm.free(); return tr
+    bt = {o.name: tree(o) for o in bark_coll.objects}
+    mt = {o.name: tree(o) for o in meshes}
+    hits = [(b, m) for b in bt for m in mt if bt[b].overlap(mt[m])]
+    print("BARK vs MODEL:", "clean" if not hits else hits)
 
 if "--preview" in ARGS:
     step = int(ARGS[ARGS.index("--preview") + 1])

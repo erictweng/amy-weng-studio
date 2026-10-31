@@ -248,10 +248,27 @@ dark.use_nodes = True
 dark.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.035, 0.035, 0.037, 1)
 dark.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.9
 floor.data.materials.append(dark)
+# M2b: fade the floor into the world colour with distance from the model, so there is no
+# horizon line anywhere the camera orbits, and the text half of the frame is one smooth tone.
+_nt = dark.node_tree
+_geo = _nt.nodes.new("ShaderNodeNewGeometry")
+_len = _nt.nodes.new("ShaderNodeVectorMath"); _len.operation = "LENGTH"
+_map = _nt.nodes.new("ShaderNodeMapRange")
+_map.inputs["From Min"].default_value, _map.inputs["From Max"].default_value = 0.35, 1.6
+_emit = _nt.nodes.new("ShaderNodeEmission")
+_emit.inputs["Color"].default_value = (0.035, 0.035, 0.037, 1)
+_mix = _nt.nodes.new("ShaderNodeMixShader")
+_out = _nt.nodes["Material Output"]
+_nt.links.new(_geo.outputs["Position"], _len.inputs[0])
+_nt.links.new(_len.outputs["Value"], _map.inputs["Value"])
+_nt.links.new(_map.outputs["Result"], _mix.inputs["Fac"])
+_nt.links.new(_nt.nodes["Principled BSDF"].outputs["BSDF"], _mix.inputs[1])
+_nt.links.new(_emit.outputs["Emission"], _mix.inputs[2])
+_nt.links.new(_mix.outputs["Shader"], _out.inputs["Surface"])
 
 bpy.ops.object.light_add(type="AREA", location=(-0.6, -0.5, 0.7))
 key = bpy.context.object
-key.data.energy = 70
+key.data.energy = 50
 key.data.size = 0.6
 key.rotation_euler = (math.radians(50), 0, math.radians(-50))
 bpy.ops.object.light_add(type="AREA", location=(0.7, -0.3, 0.3))
