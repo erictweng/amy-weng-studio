@@ -291,9 +291,9 @@ def flat_mat(name, rgb, rough=0.9):
     return m
 
 
-ROCK = flat_mat("Rock", (0.06, 0.045, 0.033))  # #6B5A4A after the warm daylight; darker base so it doesn't render tan
-LEDGE = flat_mat("RockLedge", (0.035, 0.026, 0.019))  # #6B5A4A: same family as the bark, so it reads as rock
-WATER = flat_mat("Water", (0.014, 0.035, 0.05), rough=0.07)  # #2C4652, glossy: reflects the cliff
+ROCK = flat_mat("Rock", (0.045, 0.035, 0.027))  # #6B5A4A after the warm daylight; darker base so it doesn't render tan
+LEDGE = ROCK  # same rock, so ledges read as shelves of the cliff, not planks  # #6B5A4A: same family as the bark, so it reads as rock
+WATER = flat_mat("Water", (0.014, 0.035, 0.05), rough=0.2)  # rougher: a mirror of the bright sky read as a pale floor  # #2C4652, glossy: reflects the cliff
 GRASS = flat_mat("Grass", (0.04, 0.07, 0.025))
 LEAF = flat_mat("Leaves", (0.03, 0.07, 0.025))
 TRUNK = flat_mat("Trunk", (0.05, 0.03, 0.02))
@@ -316,16 +316,22 @@ for v in bm.verts:
     top = v.co.z > 0
     k = 1.0 if top else 1.15  # tapered: 15% wider at the waterline, like a real outcrop
     v.co.x *= 0.80 * k; v.co.y *= 0.50 * k; v.co.z = -0.001 if top else -0.16
-cliff = lumpy("cliff", bm, ROCK, 0.025, 0.04)
-cliff.modifiers["disp"].direction = "X"  # push the sides around, keep the top flat for the building
+cliff = lumpy("cliff", bm, ROCK, 0.05, 0.05)
+# Displace along the normals but weight the top corners 0: the faces break up into fractured
+# rock while the top under the building stays flat (no collisions).
+vg = cliff.vertex_groups.new(name="sides")
+for v in cliff.data.vertices:
+    vg.add([v.index], 0.0 if v.co.z > -0.01 else 1.0, "REPLACE")
+cliff.modifiers["disp"].direction = "NORMAL"
+cliff.modifiers["disp"].vertex_group = "sides"
 # Ledges: broken rock shelves stuck to the cliff face, so it reads as a cliff, not a plinth.
 for i, (x, y, z, sx, sy, sz) in enumerate([(-0.43, -0.05, -0.05, 0.07, 0.18, 0.03), (0.44, 0.06, -0.07, 0.07, 0.2, 0.04),
                                            (-0.1, -0.285, -0.035, 0.22, 0.06, 0.025), (0.22, -0.295, -0.09, 0.18, 0.07, 0.035),
                                            (-0.3, -0.295, -0.11, 0.14, 0.06, 0.04), (0.05, 0.29, -0.06, 0.25, 0.06, 0.03)]):
     bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
     for v in bm.verts:
-        v.co.x = x + v.co.x * sx; v.co.y = y + v.co.y * sy; v.co.z = z + v.co.z * sz
-    lumpy(f"ledge_{i}", bm, LEDGE, 0.012, 0.02)
+        v.co.x = x + v.co.x * sx; v.co.y = y + v.co.y * sy; v.co.z = z + v.co.z * max(sz, 0.6 * min(sx, sy))  # chunky
+    lumpy(f"ledge_{i}", bm, LEDGE, 0.02, 0.02)
 # rock lumps breaking the cliff's top edge (kept clear of the building and bark; collision-checked)
 for i, (x, y, r_) in enumerate([(-0.02, -0.24, 0.035), (0.17, -0.235, 0.03), (0.33, -0.12, 0.04)]):
     bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r_)
@@ -460,7 +466,7 @@ for f in range(1, END + 1):
 
 B7a, B7b = BEATS["B7"]
 aim.keyframe_insert("location", frame=B7a)
-aim.location = Vector((0.0, 0.0, 0.12))  # aim above eye level = looking up; low enough to keep water + grass in frame
+aim.location = Vector((0.0, 0.0, 0.105))  # aim above eye level = looking up; low enough to keep water + grass in frame
 aim.keyframe_insert("location", frame=B7b)
 cam_data.keyframe_insert("lens", frame=B7a)
 cam_data.lens = 32
