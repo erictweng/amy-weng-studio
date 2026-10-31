@@ -57,16 +57,24 @@ AIM = Vector((0.0, 0.0, 0.16))   # middle of the model
 CLIFF_H = 0.08                      # Eric: 8 m real = 8 cm at 1:100
 GROUND_Z, WATER_Z = -CLIFF_H, -CLIFF_H - 0.01  # riverbank at the cliff's foot; water 1 cm (1 m) lower
 RIVER_HALF = lambda d: 0.025 + 0.10 * min(1.0, max(0.0, d - 0.3) / 1.2)  # narrow at the cliff foot, widens toward the viewer
-END_X, END_Y = 0.10, -0.92          # the viewer's spot: river's edge, ~1.15 m (115 m) from the cliff
+END_X, END_Y = 0.45, -0.88          # the viewer's spot: river's edge, ~1.15 m (115 m) from the cliff
 END_ANG, END_DIST = math.degrees(math.atan2(END_X, -END_Y)), math.hypot(END_X, END_Y)
 END_EYE_Z = None                     # set from the terrain once ground_z exists (eyes 1.6 m above the shore)
 # Eric (final scene): a LAKE at the ledge's foot instead of the river, and only 3 clickable things
 # besides the building (one rock, one big apple tree, one flowering bush). Everything else is plain.
-LAKE = (0.0, -0.55, 0.45, 0.29)      # centre x, centre y, radius x, radius y (touches the cliff's foot)
+LAKE_SIDE = -0.05                     # shore line sits this far left of the sightline
+LAKE = (0.0, -0.62, 0.5, 0.4)      # centre x, centre y, radius x, radius y (touches the cliff's foot)
 
 
 def lake_e(x, y):
-    return math.hypot((x - LAKE[0]) / LAKE[2], (y - LAKE[1]) / LAKE[3])   # <1 inside the lake
+    """<1 inside the lake. The lake lies to the LEFT of the viewer's line of sight to the building
+    (Eric: lake on the left, viewer standing on its right shore), inside a bounding ellipse."""
+    ell = math.hypot((x - LAKE[0]) / LAKE[2], (y - LAKE[1]) / LAKE[3])
+    dx, dy = -END_X, -0.25 - END_Y
+    L = math.hypot(dx, dy); dx, dy = dx / L, dy / L
+    s = dx * (y - END_Y) - dy * (x - END_X)                     # >0 = left of the sightline
+    side = 1.0 + (LAKE_SIDE - s) / 0.06                         # 1 at the shore line, <1 to its left
+    return max(ell, side)
 
 
 def ground_z(x, y):
@@ -83,12 +91,12 @@ def ground_z(x, y):
 
 # The final view is narrow (the lake fills the bottom), so the clickables sit where the eye already
 # is: tree + bush on the ledge top either side of the building, the rock in the lake in front.
-HOT_TREE = (-0.28, -0.06, 0.20)      # (x, y, height) big apple tree, ledge top left (17 m at 1:100)
-HOT_ROCK = (0.01, -0.64, 0.032)      # (x, y, radius) one rock standing in the lake
-HOT_BUSH = (0.22, -0.15, 0.062)      # (x, y, radius) flowering bush, ledge top right (left of the contact bar)
+HOT_TREE = (0.36, -0.37, 0.18)      # (x, y, height) big apple tree, ledge top left (17 m at 1:100)
+HOT_ROCK = (0.22, -0.6, 0.032)      # (x, y, radius) one rock standing in the lake
+HOT_BUSH = (0.33, -0.6, 0.028)      # (x, y, radius) flowering bush, ledge top right (left of the contact bar)
 S2_ANG = 70                          # S2 ends here (camera has moved right)
 ANG_OPEN = 45                        # S3: angle when the building is fully open (pan keeps going)
-SHIFT_END = 0.12                     # B5-B8: building left of centre; the right ~25% stays free for the contact bar
+SHIFT_END = 0.17                     # B5-B8: building left of centre; the right ~25% stays free for the contact bar
 AIM_END_Z = 0.07                     # end aim height: ~9 deg up from the eye
 SHIFT_R, SHIFT_L = -0.14, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
 
@@ -394,7 +402,7 @@ edges = [e for e in bm.edges if e.is_boundary]
 ext = bmesh.ops.extrude_edge_only(bm, edges=edges)
 for v in [e for e in ext["geom"] if isinstance(e, bmesh.types.BMVert)]:
     v.co.x *= 1.15; v.co.y *= 1.15; v.co.z = -0.26                 # tapered, buried foot
-cliff = lumpy("cliff", bm, ROCK, 0.015, 0.08)  # calm face: the ONE clickable rock must be the only rock that pops
+cliff = lumpy("cliff", bm, ROCK, 0.035, 0.05)
 cliff.modifiers["sub"].levels = cliff.modifiers["sub"].render_levels = 1
 vg = cliff.vertex_groups.new(name="sides")
 for v in cliff.data.vertices:
@@ -727,7 +735,7 @@ floor.hide_viewport = True; floor.keyframe_insert("hide_viewport", frame=GEN_B +
 
 # ---- Final scene, minimal (Eric): remove the clutter, add the 3 clickable assets.
 for ob in list(nat.objects) + list(bark_coll.objects):
-    if ob.name.startswith(("tree_", "bush_", "rock_", "boulder_", "edge_rock_", "bark_", "buttress_")):
+    if ob.name.startswith(("tree_", "bush_", "rock_", "boulder_", "edge_rock_")):  # keep bark mounts + ledge buttresses (Eric)
         bpy.data.objects.remove(ob, do_unlink=True)
 
 APPLE = flat_mat("Apple", (0.45, 0.02, 0.02))
@@ -758,7 +766,7 @@ def hot_rock(x, y, r):
 
 
 def hot_apple_tree(x, y, h):
-    z0 = top_z(x, y)
+    z0 = ground_z(x, y)
     bm = bmesh.new()
     bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=h * 0.06, radius2=h * 0.04, depth=h * 0.5)
     bmesh.ops.translate(bm, vec=(x, y, z0 + h * 0.25), verts=bm.verts)
@@ -774,7 +782,7 @@ def hot_apple_tree(x, y, h):
 
 
 def hot_bush(x, y, r):
-    c = (x, y, top_z(x, y) + r * 0.45)
+    c = (x, y, ground_z(x, y) + r * 0.45)
     bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r)
     for v in bm.verts:
         v.co.z *= 0.7
