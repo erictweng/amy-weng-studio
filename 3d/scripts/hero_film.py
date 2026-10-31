@@ -797,13 +797,13 @@ def _clumps(prefix, centre, spread, n, rmin, rmax, mat, seed, squash=0.8):
     return out
 
 
-def _dots_on(prefix, clumps, n, size, mat, seed, top_only=False):
+def _dots_on(prefix, clumps, n, size, mat, seed, top_only=False, outer=0.92, max_ph=None):
     """Small fruit/flowers scattered on the clumps' outer surfaces."""
     rnd = random.Random(seed)
     for k in range(n):
         c, r = clumps[rnd.randrange(len(clumps))]
-        th, ph = rnd.uniform(0, 2 * math.pi), rnd.uniform(0.1, 1.3 if top_only else 2.2)
-        p = c + Vector((math.sin(ph) * math.cos(th), math.sin(ph) * math.sin(th), 0.8 * math.cos(ph))) * r * 0.92
+        th, ph = rnd.uniform(0, 2 * math.pi), rnd.uniform(0.1, max_ph or (1.3 if top_only else 2.2))
+        p = c + Vector((math.sin(ph) * math.cos(th), math.sin(ph) * math.sin(th), 0.8 * math.cos(ph))) * r * outer
         bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=size * rnd.uniform(0.8, 1.2))
         bmesh.ops.translate(bm, vec=p, verts=bm.verts)
         me_ = bpy.data.meshes.new(f"{prefix}_{k}"); bm.to_mesh(me_); bm.free()
@@ -811,28 +811,30 @@ def _dots_on(prefix, clumps, n, size, mat, seed, top_only=False):
 
 
 def hot_apple_tree(x, y, h):
-    """A real apple-tree silhouette: short trunk forking into 4 limbs, a wide irregular crown of
-    clumps (gaps between them), small apples. A single sphere on a stick read as a toy."""
+    """A real apple-tree silhouette: short trunk forking into 5 limbs; the crown is many SMALL
+    clumps with sky gaps between them and drooping sides (a closed blob read as broccoli/topiary);
+    apples sit on the clumps' outer skin, big enough to read at 10 m."""
     z0 = ground_z(x, y)
-    fork = Vector((x, y, z0 + h * 0.32))
-    _limb("hot_apple_tree_trunk", (x, y, z0), fork, h * 0.045, h * 0.03, TRUNK)
-    rnd = random.Random(5); tips = []
-    for k in range(4):
-        a_ = k * math.pi / 2 + rnd.uniform(-0.4, 0.4)
-        tip = fork + Vector((math.cos(a_) * h * 0.15, math.sin(a_) * h * 0.15, h * rnd.uniform(0.28, 0.4)))
-        _limb(f"hot_apple_tree_limb_{k}", fork, tip, h * 0.022, h * 0.01, TRUNK); tips.append(tip)
-    cl = []
-    for k, tip in enumerate(tips):
-        cl += _clumps(f"hot_apple_tree_crown{k}", tip, (h * 0.07, h * 0.07, h * 0.06), 3, h * 0.09, h * 0.14, LEAF, 10 + k)
-    cl += _clumps("hot_apple_tree_crowntop", fork + Vector((0, 0, h * 0.5)), (h * 0.1, h * 0.1, h * 0.05), 3, h * 0.11, h * 0.15, LEAF, 20)
-    _dots_on("hot_apple", cl, 45, h * 0.012, APPLE, 3)     # apples ~8 cm: small next to the crown
+    fork = Vector((x, y, z0 + h * 0.30))
+    _limb("hot_apple_tree_trunk", (x, y, z0), fork + Vector((h * 0.02, 0, 0)), h * 0.045, h * 0.03, TRUNK)
+    rnd = random.Random(5); cl = []
+    for k in range(5):
+        a_ = k * 2 * math.pi / 5 + rnd.uniform(-0.3, 0.3)
+        mid = fork + Vector((math.cos(a_) * h * 0.12, math.sin(a_) * h * 0.10, h * rnd.uniform(0.15, 0.25)))
+        tip = mid + Vector((math.cos(a_) * h * 0.10, math.sin(a_) * h * 0.08, h * rnd.uniform(0.02, 0.15)))
+        _limb(f"hot_apple_tree_limb_{k}a", fork, mid, h * 0.022, h * 0.015, TRUNK)
+        _limb(f"hot_apple_tree_limb_{k}b", mid, tip, h * 0.015, h * 0.008, TRUNK)
+        cl += _clumps(f"hot_apple_tree_c{k}", tip, (h * 0.08, h * 0.07, h * 0.06), 5, h * 0.045, h * 0.075, LEAF, 10 + k)
+        droop = tip + Vector((math.cos(a_) * h * 0.05, math.sin(a_) * h * 0.05, -h * 0.12))   # sides hang lower
+        cl += _clumps(f"hot_apple_tree_d{k}", droop, (h * 0.04, h * 0.04, h * 0.03), 2, h * 0.04, h * 0.06, LEAF, 30 + k)
+    _dots_on("hot_apple", cl, 70, h * 0.022, APPLE, 3, outer=1.02)   # on the skin, ~15 cm: visible at 10 m
 
 
 def hot_bush(x, y, r):
-    """A loose flowering shrub: several low, uneven clumps with many small blossom clusters."""
-    c0 = (x, y, ground_z(x, y) + r * 0.35)
-    cl = _clumps("hot_bush", c0, (r * 0.7, r * 0.6, r * 0.35), 7, r * 0.35, r * 0.6, LEAF, 9, squash=0.75)
-    _dots_on("hot_flower", cl, 140, r * 0.045, FLOWER, 11, top_only=True)
+    """A loose flowering shrub: wide, low, separate clumps; blossoms on tops AND sides."""
+    c0 = (x, y, ground_z(x, y) + r * 0.3)
+    cl = _clumps("hot_bush", c0, (r * 1.1, r * 0.9, r * 0.2), 9, r * 0.3, r * 0.5, LEAF, 9, squash=0.7)
+    _dots_on("hot_flower", cl, 180, r * 0.05, FLOWER, 11, top_only=False, max_ph=1.9)
 
 
 hot_apple_tree(*HOT_TREE)
