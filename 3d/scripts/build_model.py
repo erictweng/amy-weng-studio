@@ -168,9 +168,9 @@ def chevron(name, z_edge, z_tip):
 
 
 chevron("shard_a", 0.205, 0.22)
-chevron("shard_b", 0.16, 0.175)  # just above the folded leaf (0.15)
+chevron("shard_b", 0.17, 0.185)  # valley (0.155) clears the folded leaf + cluster (0.15)
 # Tall blade seen edge-on in front of the left slab (missing in v1).
-panel("front_blade", -0.065, (-0.06, 0.0), (0, 0.26), plane="YZ")
+panel("front_blade", -0.07, (-0.06, 0.0), (0, 0.26), plane="YZ")  # v8: 5 mm left so the folded cluster clears it
 
 # 8. Right leaf + the cluster riding on it. In the video the leaf folds across the front and
 # the cluster ends up hidden BEHIND it, so the cluster sits on the camera side (-y) of the leaf.
@@ -180,13 +180,13 @@ leaf = [
 # v7: the cluster gets its OWN hinge (C) at the leaf's free edge. Closed it reaches out to the
 # right like the photo; folded it swings 180 deg and tucks between the leaf and the facade.
 # It sits behind the leaf plane (+y) and above z 0.05 so the fold clears front_blade and fin_b.
-cluster = [
-    panel("cluster_front", (0.145, 0.19), 0.003, (0.075, 0.11)),
-    panel("cluster_mid", (0.15, 0.19), 0.025, (0.05, 0.10)),
-    panel("cluster_back", (0.145, 0.185), 0.047, (0.07, 0.11)),
-    panel("cluster_x1", 0.16, (0.001, 0.05), (0.055, 0.11), plane="YZ"),
-    panel("cluster_x2", 0.18, (0.001, 0.05), (0.05, 0.105), plane="YZ"),
-    panel("cluster_floor", (0.145, 0.19), (0.001, 0.05), 0.06, plane="XY"),
+cluster = [  # v8: raised to z 0.095-0.15 (photo) and starts 3 mm off the leaf edge (no visible gap)
+    panel("cluster_front", (0.138, 0.19), 0.003, (0.118, 0.15)),
+    panel("cluster_mid", (0.143, 0.19), 0.025, (0.095, 0.14)),
+    panel("cluster_back", (0.138, 0.185), 0.047, (0.113, 0.15)),
+    panel("cluster_x1", 0.16, (0.001, 0.05), (0.1, 0.15), plane="YZ"),
+    panel("cluster_x2", 0.18, (0.001, 0.05), (0.095, 0.145), plane="YZ"),
+    panel("cluster_floor", (0.138, 0.19), (0.001, 0.05), 0.104, plane="XY"),
 ]
 
 # 9. Lower-left sawtooth stair (seen in every video frame, hidden in the front photo).
