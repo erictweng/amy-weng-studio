@@ -57,13 +57,39 @@ AIM = Vector((0.0, 0.0, 0.16))   # middle of the model
 CLIFF_H = 0.08                      # Eric: 8 m real = 8 cm at 1:100
 GROUND_Z, WATER_Z = -CLIFF_H, -CLIFF_H - 0.01  # riverbank at the cliff's foot; water 1 cm (1 m) lower
 RIVER_HALF = lambda d: 0.025 + 0.10 * min(1.0, max(0.0, d - 0.3) / 1.2)  # narrow at the cliff foot, widens toward the viewer
-END_X, END_Y = 0.10, -1.14          # the viewer's spot: river's edge, ~1.15 m (115 m) from the cliff
+END_X, END_Y = 0.10, -0.92          # the viewer's spot: river's edge, ~1.15 m (115 m) from the cliff
 END_ANG, END_DIST = math.degrees(math.atan2(END_X, -END_Y)), math.hypot(END_X, END_Y)
-END_EYE_Z = WATER_Z + 0.002 + 0.016  # low bank right by the water + 1.6 m eyes
+END_EYE_Z = None                     # set from the terrain once ground_z exists (eyes 1.6 m above the shore)
+# Eric (final scene): a LAKE at the ledge's foot instead of the river, and only 3 clickable things
+# besides the building (one rock, one big apple tree, one flowering bush). Everything else is plain.
+LAKE = (0.0, -0.55, 0.45, 0.29)      # centre x, centre y, radius x, radius y (touches the cliff's foot)
+
+
+def lake_e(x, y):
+    return math.hypot((x - LAKE[0]) / LAKE[2], (y - LAKE[1]) / LAKE[3])   # <1 inside the lake
+
+
+def ground_z(x, y):
+    """Terrain height: lake bowl, a low sloping shore, flat meadow, plain hills far away."""
+    r_ = math.hypot(x, y)
+    z = GROUND_Z + 0.07 * max(0.0, min(1.0, (r_ - 1.4) / 1.6)) + 0.35 * max(0.0, (r_ - 2.6) / 3.0) ** 1.5
+    e = lake_e(x, y)
+    if e < 1.0:
+        return WATER_Z - 0.012
+    if e < 1.5:
+        return lerp(WATER_Z + 0.002, z, ease((e - 1.0) / 0.5))
+    return z
+
+
+# The final view is narrow (the lake fills the bottom), so the clickables sit where the eye already
+# is: tree + bush on the ledge top either side of the building, the rock in the lake in front.
+HOT_TREE = (-0.28, -0.06, 0.20)      # (x, y, height) big apple tree, ledge top left (17 m at 1:100)
+HOT_ROCK = (0.01, -0.64, 0.032)      # (x, y, radius) one rock standing in the lake
+HOT_BUSH = (0.25, -0.14, 0.045)      # (x, y, radius) flowering bush, ledge top right (left of the contact bar)
 S2_ANG = 70                          # S2 ends here (camera has moved right)
 ANG_OPEN = 45                        # S3: angle when the building is fully open (pan keeps going)
 SHIFT_END = 0.12                     # B5-B8: building left of centre; the right ~25% stays free for the contact bar
-AIM_END_Z = 0.09                     # end aim height: ~9 deg up from the eye
+AIM_END_Z = 0.07                     # end aim height: ~9 deg up from the eye
 SHIFT_R, SHIFT_L = -0.14, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
 
 
@@ -111,7 +137,7 @@ def camera_at(f):
     p = v * (DESC_B - OPEN_B) / (ANG_OPEN - END_ANG)             # ease-out power that matches v
     ang = ANG_OPEN - (ANG_OPEN - END_ANG) * (1 - (1 - t) ** p)
     te = ease(t)
-    eye_h = END_EYE_Z - AIM.z
+    eye_h = (ground_z(END_X, END_Y) + 0.016) - AIM.z
     return ang, lerp(1.10, END_DIST, te), lerp(0.20, eye_h, te), lerp(SHIFT_L, SHIFT_END, te)
 
 
@@ -440,26 +466,15 @@ def river_dist(x, y):
 bm = bmesh.new()
 bmesh.ops.create_grid(bm, x_segments=200, y_segments=200, size=6.0)
 for v in bm.verts:
-    x, y = v.co.x, v.co.y
-    r_ = math.hypot(x, y)
-    z = GROUND_Z + 0.07 * max(0.0, min(1.0, (r_ - 1.4) / 1.6)) + 0.35 * max(0.0, (r_ - 2.6) / 3.0) ** 1.5  # hills, then real slopes
-    d = river_dist(x, y)
-    hw = RIVER_HALF(-y)
-    if d < hw:
-        z = WATER_Z - 0.012                                        # river bed
-    elif d < hw + 0.28:
-        # wide, low bank: from just above the water up to the ground over 28 cm, so the water
-        # isn't hidden behind a bank lip when you look along it from eye height
-        z = lerp(WATER_Z + 0.002, z, ease((d - hw) / 0.28))
-    v.co.z = z
-ground = lumpy("ground", bm, GRASS, 0.02, 0.4)  # broad lumps: the far edge reads as hills, not a ruler line
+    v.co.z = ground_z(v.co.x, v.co.y)
+ground = lumpy("ground", bm, GRASS, 0.006, 0.4)  # gentle: a calm, uncluttered setting
 ground.modifiers["sub"].levels = ground.modifiers["sub"].render_levels = 0
 ground.modifiers["disp"].direction = "Z"
 
 bm = bmesh.new()
 bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=1.0)
 for v in bm.verts:
-    v.co.x *= 0.24; v.co.y = -3.0 + v.co.y * 6.0; v.co.z = WATER_Z  # a strip: only the river holds water
+    v.co.x *= LAKE[2] * 2.6; v.co.y = LAKE[1] + v.co.y * LAKE[3] * 2.6; v.co.z = WATER_Z  # only the lake bowl is low enough to show it
 me = bpy.data.meshes.new("water"); bm.to_mesh(me); bm.free()
 water = bpy.data.objects.new("water", me); nat.objects.link(water); water.data.materials.append(WATER)
 
@@ -705,6 +720,68 @@ floor.hide_render = True; floor.keyframe_insert("hide_render", frame=GEN_B + 1)
 floor.hide_viewport = False; floor.keyframe_insert("hide_viewport", frame=GEN_B)
 floor.hide_viewport = True; floor.keyframe_insert("hide_viewport", frame=GEN_B + 1)  # so ray-cast QA ignores it after
 
+# ---- Final scene, minimal (Eric): remove the clutter, add the 3 clickable assets.
+for ob in list(nat.objects) + list(bark_coll.objects):
+    if ob.name.startswith(("tree_", "bush_", "rock_", "boulder_", "edge_rock_", "bark_")):
+        bpy.data.objects.remove(ob, do_unlink=True)
+
+APPLE = flat_mat("Apple", (0.45, 0.02, 0.02))
+FLOWER = flat_mat("Flower", (0.85, 0.35, 0.55))
+for m_ in (APPLE, FLOWER):
+    add_reveal(m_)
+hot = bpy.data.collections.new("Hotspots"); scene.collection.children.link(hot)
+
+
+def _dots(prefix, n, centre, radius, squash, ph_max, size, mat, seed):
+    rnd = random.Random(seed)
+    for k in range(n):
+        th, ph = rnd.uniform(0, 2 * math.pi), rnd.uniform(0.15, ph_max)
+        p = (centre[0] + radius * math.sin(ph) * math.cos(th), centre[1] + radius * math.sin(ph) * math.sin(th),
+             centre[2] + radius * squash * math.cos(ph))
+        bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=size)
+        bmesh.ops.translate(bm, vec=p, verts=bm.verts)
+        me_ = bpy.data.meshes.new(f"{prefix}_{k}"); bm.to_mesh(me_); bm.free()
+        ob = bpy.data.objects.new(f"{prefix}_{k}", me_); hot.objects.link(ob); ob.data.materials.append(mat)
+
+
+def hot_rock(x, y, r):
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r)
+    for v in bm.verts:
+        v.co.z *= 0.75; v.co.x *= 1.25
+    bmesh.ops.translate(bm, vec=(x, y, WATER_Z + r * 0.35), verts=bm.verts)   # sits in the lake
+    return lumpy("hot_rock", bm, ROCK, r * 0.3, r * 0.8, coll=hot)
+
+
+def hot_apple_tree(x, y, h):
+    z0 = top_z(x, y)
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=h * 0.06, radius2=h * 0.04, depth=h * 0.5)
+    bmesh.ops.translate(bm, vec=(x, y, z0 + h * 0.25), verts=bm.verts)
+    lumpy("hot_apple_tree_trunk", bm, TRUNK, h * 0.01, h * 0.1, coll=hot)
+    R = h * 0.33                                                     # wide, round apple-tree crown
+    c = (x, y, z0 + h - R * 0.8)
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=R)
+    for v in bm.verts:
+        v.co.z *= 0.8
+    bmesh.ops.translate(bm, vec=c, verts=bm.verts)
+    lumpy("hot_apple_tree_crown", bm, LEAF, R * 0.15, R * 0.6, coll=hot)
+    _dots("hot_apple", 30, c, R * 1.08, 0.8, 2.0, h * 0.022, APPLE, 3)   # red apples on the crown
+
+
+def hot_bush(x, y, r):
+    c = (x, y, top_z(x, y) + r * 0.45)
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r)
+    for v in bm.verts:
+        v.co.z *= 0.7
+    bmesh.ops.translate(bm, vec=c, verts=bm.verts)
+    lumpy("hot_bush", bm, LEAF, r * 0.15, r * 0.6, coll=hot)
+    _dots("hot_flower", 45, c, r * 1.08, 0.7, 1.5, r * 0.1, FLOWER, 9)  # pink blossoms over the top
+
+
+hot_apple_tree(*HOT_TREE)
+hot_rock(*HOT_ROCK)
+hot_bush(*HOT_BUSH)
+
 # Aim + lens for the low shot: look a bit lower (cliff + water in frame) and go wider.
 
 # ---------------------------------------------------------------- camera rig
@@ -733,7 +810,7 @@ aim.keyframe_insert("location", frame=B7a)
 aim.location = Vector((0.0, 0.0, AIM_END_Z))  # look up at the building  # aim above eye level = looking up; low enough to keep water + grass in frame
 aim.keyframe_insert("location", frame=B7b)
 cam_data.keyframe_insert("lens", frame=B7a)
-cam_data.lens = 36  # longer lens = building bigger in frame (it was 4-5%)
+cam_data.lens = 30  # wider: building, ledge, lake and the 3 clickables all in frame; longer lens = building bigger in frame (it was 4-5%)
 cam_data.keyframe_insert("lens", frame=B7b)
 
 hinge_keys()
@@ -752,7 +829,7 @@ if "--collide" in ARGS:
     scene.frame_set(END)
     dg = bpy.context.evaluated_depsgraph_get()
     static = {}
-    for o in [o for o in nat.objects if o.type == "MESH" and o.name not in ("water", "ground")] + list(bark_coll.objects):
+    for o in [o for o in list(nat.objects) + list(hot.objects) if o.type == "MESH" and o.name not in ("water", "ground")] + list(bark_coll.objects):
         bm = bmesh.new(); bm.from_object(o, dg); bm.transform(o.matrix_world)
         static[o.name] = BVHTree.FromBMesh(bm); bm.free()
     frames = list(range(OPEN_A, END + 1))

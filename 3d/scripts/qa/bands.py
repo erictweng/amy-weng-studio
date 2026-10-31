@@ -2,6 +2,9 @@
 import bpy, collections
 sc=bpy.context.scene; cam=sc.camera
 def cls(n):
+    if n.startswith(("hot_apple",)): return "HOT tree"
+    if n.startswith(("hot_bush","hot_flower")): return "HOT bush"
+    if n=="hot_rock": return "HOT rock"
     if n in ("water",): return "water"
     if n=="ground": return "ground"
     if n.startswith("rock_"): return "rocks"
