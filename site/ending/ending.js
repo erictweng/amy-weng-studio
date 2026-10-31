@@ -139,7 +139,18 @@
     const b = boxes[id], label = LABELS[id].text;
     const size = Math.max(34, Math.min(62, (b.x1 - b.x0) * 0.42));
     let cx = (b.x0 + b.x1) / 2;
-    const y = Math.max(size + 10, b.y0 - 18);           // a clear gap above the object
+    // y is the text BASELINE: lift it by the descender (the "j" in Projects) + the slant so the gap is real
+    let y = b.y0 - 30 - size * 0.32;
+    let anchor = "middle";
+    if (y - size < 8) {
+      // no room above (the building's spire nearly reaches the frame top): write it BESIDE the top of
+      // the object instead, starting just right of the silhouette at that height
+      y = b.y0 + size * 1.1;
+      let edge = b.x0;
+      for (let yy = Math.max(0, Math.floor(y - size)); yy < Math.min(H, y + 4); yy++)
+        for (let x = b.x1; x >= b.x0; x--) if (ids[yy * W + x] === names.indexOf(id)) { edge = Math.max(edge, x); break; }
+      cx = edge + 22; anchor = "start";
+    }
     const ns = "http://www.w3.org/2000/svg";
     const mid = "pen" + ++maskN;
     const mask = document.createElementNS(ns, "mask"); mask.id = mid;
@@ -150,7 +161,7 @@
     defs.appendChild(mask);
     const t = document.createElementNS(ns, "text");
     t.textContent = label;
-    t.setAttribute("x", cx); t.setAttribute("y", y); t.setAttribute("text-anchor", "middle");
+    t.setAttribute("x", cx); t.setAttribute("y", y); t.setAttribute("text-anchor", anchor);
     t.setAttribute("font-size", size);
     t.setAttribute("transform", `rotate(-4 ${cx} ${y})`);                 // a slight hand-written slant
     t.setAttribute("mask", `url(#${mid})`);
