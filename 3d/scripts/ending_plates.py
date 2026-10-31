@@ -1,0 +1,279 @@
+"""Interactive ending, E1: plates + data passes from the EXACT final camera (frame 600).
+
+Run (from the repo root):
+  Blender -b 3d/hero_film.blend --python 3d/scripts/ending_plates.py -- --plates [--test]
+  Blender -b 3d/hero_film.blend --python 3d/scripts/ending_plates.py -- --passes
+
+--plates  sun-path time-lapse for Monterey: one still every 15 min from 30 min before sunrise to
+          30 min after sunset on the reference date, plus one night plate. The sun is a real Sun
+          light, so shadows move. Writes 3d/out/ending/plates/*.jpg + manifest.json (time, sun
+          altitude/azimuth per plate). The page picks the plate whose sun altitude matches
+          Monterey's sun right now (same side of noon) and crossfades to the next.
+--passes  data layers the page's shader reads (same camera, same pixels):
+          id.png      flat colours per clickable (building/tree/bush/rock), no anti-aliasing
+          depth.png   16-bit, camera distance (0 near .. 1 = DEPTH_MAX)
+          up.png      how much each surface faces up (wet darkening when raining)
+          water.png   lake mask (ripples)
+          sway.png    plant mask weighted by height (0 at the base .. 1 at the top: wind bend)
+
+Assumptions (change here if needed): +Y is north; Monterey 36.600 N, 121.895 W; reference date
+2027-03-20 (equinox, mid-range sun path), PDT (UTC-7).
+"""
+import bpy, math, sys, os, json, datetime
+from mathutils import Vector
+
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+ROOT = os.path.abspath(os.path.join(os.path.dirname(bpy.data.filepath), ".."))
+OUT = os.path.join(ROOT, "3d", "out", "ending")
+LAT, LON, UTC_OFF = 36.600, -121.895, -7
+REF_DATE = datetime.date(2027, 3, 20)
+NORTH_DEG = 0.0          # compass bearing of +Y (0 = +Y points north)
+DEPTH_MAX = 2.5          # scene units (1:100, so 250 m) mapped to depth 1.0
+FINAL_FRAME = 600
+
+ID_COLOURS = {"building": (1, 0, 0), "tree": (0, 1, 0), "bush": (0, 0, 1), "rock": (1, 1, 0)}
+
+sc = bpy.context.scene
+sc.frame_set(FINAL_FRAME)
+sc.render.resolution_percentage = 75
+sc.render.image_settings.file_format = "JPEG"
+sc.render.image_settings.quality = 90
+
+
+# ---------------------------------------------------------------- sun position (NOAA)
+def sun_alt_az(local_dt):
+    """Solar altitude and azimuth (degrees, azimuth clockwise from north) for Monterey."""
+    utc = local_dt - datetime.timedelta(hours=UTC_OFF)
+    doy = utc.timetuple().tm_yday
+    hr = utc.hour + utc.minute / 60 + utc.second / 3600
+    g = 2 * math.pi / 365 * (doy - 1 + (hr - 12) / 24)
+    eqt = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g)
+                    - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
+    dec = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g) - 0.006758 * math.cos(2 * g)
+           + 0.000907 * math.sin(2 * g) - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
+    tst = hr * 60 + eqt + 4 * LON
+    ha = math.radians(tst / 4 - 180)
+    la = math.radians(LAT)
+    cz = math.sin(la) * math.sin(dec) + math.cos(la) * math.cos(dec) * math.cos(ha)
+    zen = math.acos(max(-1, min(1, cz)))
+    az = math.degrees(math.atan2(math.sin(ha), math.cos(ha) * math.sin(la) - math.tan(dec) * math.cos(la))) + 180
+    return 90 - math.degrees(zen), az % 360
+
+
+def smooth(a, b, x):
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def lerp3(a, b, t):
+    return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
+
+
+# ---------------------------------------------------------------- categories
+def category(ob):
+    n = ob.name
+    if any(c.name == "Model" for c in ob.users_collection):
+        return "building"
+    if n.startswith(("hot_apple",)):
+        return "tree"
+    if n.startswith(("hot_bush", "hot_flower")):
+        return "bush"
+    if n.startswith("hot_rock"):
+        return "rock"
+    if n == "water":
+        return "water"
+    return "other"
+
+
+MESHES = [o for o in sc.objects if o.type == "MESH" and not o.hide_render]
+
+
+def bounds(cat):
+    zs, ps = [], []
+    for o in MESHES:
+        if category(o) == cat:
+            for c in o.bound_box:
+                w = o.matrix_world @ Vector(c); zs.append(w.z); ps.append(w)
+    return (min(zs), max(zs), sum(ps, Vector()) / len(ps)) if zs else (0, 1, Vector())
+
+
+# ---------------------------------------------------------------- lighting rig
+AREAS = [o for o in sc.objects if o.type == "LIGHT" and o.data.type == "AREA"]
+AREA_E = {o.name: o.data.energy for o in AREAS}
+
+
+def make_sun(name):
+    ob = bpy.data.objects.get(name)
+    if ob is None:
+        ld = bpy.data.lights.new(name, "SUN"); ob = bpy.data.objects.new(name, ld); sc.collection.objects.link(ob)
+    ob.data.angle = math.radians(1.0)
+    if hasattr(ob.data, "use_shadow"):
+        ob.data.use_shadow = True
+    return ob
+
+
+SUN, MOON = make_sun("PlateSun"), make_sun("PlateMoon")
+b_lo, b_hi, b_c = bounds("building")
+lamp = bpy.data.objects.get("PlateInterior")
+if lamp is None:
+    ld = bpy.data.lights.new("PlateInterior", "POINT"); lamp = bpy.data.objects.new("PlateInterior", ld)
+    sc.collection.objects.link(lamp)
+lamp.location = (b_c.x, b_c.y, b_lo + (b_hi - b_lo) * 0.35)
+lamp.data.color = (1.0, 0.72, 0.45); lamp.data.shadow_soft_size = 0.01
+
+
+def aim(ob, alt, az):
+    a, z = math.radians(alt), math.radians(az + NORTH_DEG)
+    to_sun = Vector((math.sin(z) * math.cos(a), math.cos(z) * math.cos(a), math.sin(a)))
+    ob.rotation_euler = (-to_sun).to_track_quat("-Z", "Y").to_euler()
+
+
+def world(horizon, zenith, strength):
+    w = bpy.data.worlds.get("PlateWorld") or bpy.data.worlds.new("PlateWorld")
+    w.use_nodes = True
+    nt = w.node_tree; nt.nodes.clear()
+    tc = nt.nodes.new("ShaderNodeTexCoord"); sp = nt.nodes.new("ShaderNodeSeparateXYZ")
+    mr = nt.nodes.new("ShaderNodeMapRange"); mx = nt.nodes.new("ShaderNodeMix"); mx.data_type = "RGBA"
+    bg = nt.nodes.new("ShaderNodeBackground"); out = nt.nodes.new("ShaderNodeOutputWorld")
+    nt.links.new(tc.outputs["Generated"], sp.inputs[0])
+    nt.links.new(sp.outputs["Z"], mr.inputs["Value"])
+    mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = 0.0, 0.6
+    nt.links.new(mr.outputs["Result"], mx.inputs["Factor"])
+    mx.inputs["A"].default_value = (*horizon, 1); mx.inputs["B"].default_value = (*zenith, 1)
+    nt.links.new(mx.outputs["Result"], bg.inputs["Color"])
+    bg.inputs["Strength"].default_value = strength
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+    sc.world = w
+
+
+def light_for(alt, night=False):
+    """Sun + sky + fill for a given sun altitude (degrees)."""
+    day = smooth(-4, 12, alt)                 # 0 night .. 1 full day
+    gold = smooth(-2, 4, alt) * (1 - smooth(6, 20, alt))   # strongest just above the horizon
+    SUN.data.energy = 4.0 * smooth(-1, 8, alt)
+    SUN.data.color = lerp3((1.0, 0.95, 0.88), (1.0, 0.55, 0.28), gold)
+    MOON.data.energy = 0.12 * (1 - day); MOON.data.color = (0.6, 0.7, 1.0); aim(MOON, 40, 150)
+    for o in AREAS:
+        o.data.energy = AREA_E[o.name] * (0.03 + 0.32 * day)
+    lamp.data.energy = 3.0 * (1 - smooth(-6, 2, alt))     # interior lights come on at dusk
+    zen = lerp3((0.004, 0.006, 0.016), (0.20, 0.38, 0.75), day)
+    hor = lerp3(lerp3((0.01, 0.012, 0.025), (0.55, 0.65, 0.80), day), (0.95, 0.50, 0.30), gold)
+    world(hor, zen, 0.6 + 0.6 * day)
+
+
+# ---------------------------------------------------------------- plates
+def plates(test=False):
+    d = os.path.join(OUT, "plates"); os.makedirs(d, exist_ok=True)
+    t0 = datetime.datetime.combine(REF_DATE, datetime.time(5, 0))
+    times = [t0 + datetime.timedelta(minutes=15 * i) for i in range(4 * 17)]       # 05:00-21:45
+    alts = [sun_alt_az(t)[0] for t in times]
+    keep = [t for t, a in zip(times, alts) if a > -7]                             # ~30 min of twilight each side
+    if test:
+        keep = [keep[1], keep[len(keep) // 3], keep[len(keep) // 2], keep[-4], keep[-1]]
+    man = []
+    for t in keep:
+        alt, az = sun_alt_az(t)
+        aim(SUN, max(alt, 0.5), az); light_for(alt)
+        name = t.strftime("%H%M") + ".jpg"
+        sc.render.filepath = os.path.join(d, name); bpy.ops.render.render(write_still=True)
+        man.append({"file": name, "time": t.strftime("%H:%M"), "alt": round(alt, 2), "az": round(az, 1)})
+        print(f"PLATE {name} alt {alt:6.2f} az {az:6.1f}", flush=True)
+    aim(SUN, -10, 0); light_for(-20)
+    sc.render.filepath = os.path.join(d, "night.jpg"); bpy.ops.render.render(write_still=True)
+    man.append({"file": "night.jpg", "time": "night", "alt": -20, "az": None})
+    print("PLATE night.jpg", flush=True)
+    json.dump({"location": [LAT, LON], "date": str(REF_DATE), "north_deg": NORTH_DEG, "plates": man},
+              open(os.path.join(d, "manifest.json"), "w"), indent=1)
+
+
+# ---------------------------------------------------------------- passes
+def emit_mat(name, build):
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    nt = m.node_tree; nt.nodes.clear()
+    em = nt.nodes.new("ShaderNodeEmission"); out = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(em.outputs[0], out.inputs["Surface"])
+    build(nt, em)
+    return m
+
+
+def flat(c):
+    def b(nt, em):
+        em.inputs["Color"].default_value = (*c, 1)
+    return b
+
+
+def scalar(fn):
+    """Emission colour = a grey value computed by fn(nt) -> output socket."""
+    def b(nt, em):
+        nt.links.new(fn(nt), em.inputs["Color"])
+    return b
+
+
+def depth_sock(nt):
+    cam = nt.nodes.new("ShaderNodeCameraData"); mr = nt.nodes.new("ShaderNodeMapRange")
+    mr.inputs["From Max"].default_value = DEPTH_MAX
+    nt.links.new(cam.outputs["View Distance"], mr.inputs["Value"]); return mr.outputs["Result"]
+
+
+def up_sock(nt):
+    g = nt.nodes.new("ShaderNodeNewGeometry"); sp = nt.nodes.new("ShaderNodeSeparateXYZ")
+    mr = nt.nodes.new("ShaderNodeMapRange")
+    nt.links.new(g.outputs["Normal"], sp.inputs[0]); nt.links.new(sp.outputs["Z"], mr.inputs["Value"])
+    return mr.outputs["Result"]                       # clamps <0 to 0
+
+
+def height_sock(lo, hi):
+    def f(nt):
+        g = nt.nodes.new("ShaderNodeNewGeometry"); sp = nt.nodes.new("ShaderNodeSeparateXYZ")
+        mr = nt.nodes.new("ShaderNodeMapRange")
+        mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = lo, hi
+        nt.links.new(g.outputs["Position"], sp.inputs[0]); nt.links.new(sp.outputs["Z"], mr.inputs["Value"])
+        return mr.outputs["Result"]
+    return f
+
+
+def assign(per_cat, default):
+    for o in MESHES:
+        m = per_cat.get(category(o), default)
+        o.data.materials.clear(); o.data.materials.append(m)
+        for p in o.data.polygons:
+            p.material_index = 0
+
+
+def passes():
+    d = os.path.join(OUT, "passes"); os.makedirs(d, exist_ok=True)
+    vs = sc.view_settings; vs.view_transform = "Standard"; vs.look = "None"; vs.exposure = 0; vs.gamma = 1
+    sc.render.dither_intensity = 0.0          # exact ID colours, no noise
+    for o in sc.objects:
+        if o.type == "LIGHT":
+            o.hide_render = True
+    world((0, 0, 0), (0, 0, 0), 0)
+    if hasattr(sc.render, "film_transparent"):
+        sc.render.film_transparent = False
+    sc.render.image_settings.file_format = "PNG"; sc.render.image_settings.color_mode = "RGB"
+    black = emit_mat("P_black", flat((0, 0, 0)))
+
+    def shoot(name, bit16=False, crisp=False):
+        sc.render.image_settings.color_depth = "16" if bit16 else "8"
+        sc.render.filter_size = 0.0 if crisp else 1.5
+        if hasattr(sc.eevee, "taa_render_samples"):
+            sc.eevee.taa_render_samples = 1 if crisp else 16
+        sc.render.filepath = os.path.join(d, name); bpy.ops.render.render(write_still=True)
+        print("PASS", name, flush=True)
+
+    assign({k: emit_mat("P_" + k, flat(c)) for k, c in ID_COLOURS.items()}, black); shoot("id.png", crisp=True)
+    dm = emit_mat("P_depth", scalar(depth_sock)); assign({}, dm); shoot("depth.png", bit16=True)
+    um = emit_mat("P_up", scalar(up_sock)); assign({}, um); shoot("up.png")
+    assign({"water": emit_mat("P_water", flat((1, 1, 1)))}, black); shoot("water.png")
+    t_lo, t_hi, _ = bounds("tree"); s_lo, s_hi, _ = bounds("bush")
+    assign({"tree": emit_mat("P_tsway", scalar(height_sock(t_lo, t_hi))),
+            "bush": emit_mat("P_bsway", scalar(height_sock(s_lo, s_hi)))}, black); shoot("sway.png")
+    json.dump({"id_colours": {k: [int(255 * v) for v in c] for k, c in ID_COLOURS.items()},
+               "depth_max_m": DEPTH_MAX * 100, "size": [sc.render.resolution_x * 3 // 4, sc.render.resolution_y * 3 // 4]},
+              open(os.path.join(d, "passes.json"), "w"), indent=1)
+
+
+if "--plates" in ARGS:
+    plates(test="--test" in ARGS)
+if "--passes" in ARGS:
+    passes()
