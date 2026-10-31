@@ -180,13 +180,13 @@ leaf = [
 # v7: the cluster gets its OWN hinge (C) at the leaf's free edge. Closed it reaches out to the
 # right like the photo; folded it swings 180 deg and tucks between the leaf and the facade.
 # It sits behind the leaf plane (+y) and above z 0.05 so the fold clears front_blade and fin_b.
-cluster = [  # v8: raised to z 0.095-0.15 (photo) and starts 3 mm off the leaf edge (no visible gap)
+cluster = [  # v9: depth 0.05 -> 0.035 so it clears front_blade MID-fold (frames 130-133); v8: raised to z 0.095-0.15 (photo) and starts 3 mm off the leaf edge (no visible gap)
     panel("cluster_front", (0.138, 0.19), 0.003, (0.118, 0.15)),
-    panel("cluster_mid", (0.143, 0.19), 0.025, (0.095, 0.14)),
-    panel("cluster_back", (0.138, 0.185), 0.047, (0.113, 0.15)),
-    panel("cluster_x1", 0.16, (0.001, 0.05), (0.1, 0.15), plane="YZ"),
-    panel("cluster_x2", 0.18, (0.001, 0.05), (0.095, 0.145), plane="YZ"),
-    panel("cluster_floor", (0.138, 0.19), (0.001, 0.05), 0.104, plane="XY"),
+    panel("cluster_mid", (0.143, 0.19), 0.0175, (0.095, 0.14)),
+    panel("cluster_back", (0.138, 0.185), 0.032, (0.113, 0.15)),
+    panel("cluster_x1", 0.16, (0.001, 0.035), (0.1, 0.15), plane="YZ"),
+    panel("cluster_x2", 0.18, (0.001, 0.035), (0.095, 0.145), plane="YZ"),
+    panel("cluster_floor", (0.138, 0.19), (0.001, 0.035), 0.104, plane="XY"),
 ]
 
 # 9. Lower-left sawtooth stair (seen in every video frame, hidden in the front photo).
@@ -295,6 +295,38 @@ if hasattr(scene.eevee, "use_gtao"):
     scene.eevee.use_gtao = True  # contact shadows separate stacked white panels
 scene.view_settings.view_transform = "AgX" if "AgX" in [v.identifier for v in scene.view_settings.bl_rna.properties["view_transform"].enum_items] else "Filmic"
 
+# ---------------------------------------------------------------- M2: the opening sequence
+# Separate scene so the orbit and the opening never fight over the timeline.
+# Holds at each state give the website room to put copy on screen while nothing moves.
+OPEN_KEYS = [  # (frame, state)
+    (1, "closed"), (18, "closed"),     # hold closed
+    (66, "open"), (90, "open"),        # 2 s swing, 1 s hold
+    (138, "folded"), (156, "folded"),  # fold finishes, hold
+]
+OPEN_END = OPEN_KEYS[-1][0]
+
+
+def key_open_sequence():
+    """Keyframe the three hinges. Eased (Bezier) on purpose: a hand-moved model speeds up and
+    settles, and the website's scroll maps to frames, so easing is baked in, not added in JS."""
+    for frame, st in OPEN_KEYS:
+        set_state(st)
+        for h in (hinge_A, hinge_B, hinge_C):
+            h.keyframe_insert("rotation_euler", index=2, frame=frame)
+    for h in (hinge_A, hinge_B, hinge_C):
+        for fc in _fcurves(h):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "BEZIER"
+
+
+def _fcurves(ob):
+    act = ob.animation_data.action
+    if hasattr(act, "fcurves") and len(act.fcurves):
+        return act.fcurves
+    from bpy_extras import anim_utils  # Blender 4.4+ slotted actions
+    return anim_utils.action_get_channelbag_for_slot(act, ob.animation_data.action_slot).fcurves
+
+
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "3d", "cousin_model.blend"))
 print("panels:", len(coll.objects))
 
@@ -305,7 +337,7 @@ if "--collide" in ARGS:
     moving = {o.name for o in hinge_A.children_recursive if o.type == "MESH"}
     meshes = [o for o in coll.objects if o.type == "MESH"]
     dg = bpy.context.evaluated_depsgraph_get()
-    for st in STATES:
+    for st in ("closed", "open", "folded"):
         set_state(st)
         dg = bpy.context.evaluated_depsgraph_get()
         trees = {}
@@ -320,9 +352,46 @@ if "--collide" in ARGS:
         print(f"COLLIDE {st}: {len(real)} real {real} | {len(seam)} seam contacts")
     set_state("closed")
 
+if "--collide-anim" in ARGS:
+    # Same BVH test, sampled every 3 frames THROUGH the motion: end states can be clean while
+    # a panel passes through another mid-swing.
+    from mathutils.bvhtree import BVHTree
+    pivot.animation_data_clear()
+    key_open_sequence()
+    moving = {o.name for o in hinge_A.children_recursive if o.type == "MESH"}
+    meshes = [o for o in coll.objects if o.type == "MESH"]
+    bad = {}
+    for f in range(1, OPEN_END + 1):
+        scene.frame_set(f)
+        dg = bpy.context.evaluated_depsgraph_get()
+        trees = {}
+        for o in meshes:
+            bm = bmesh.new(); bm.from_object(o, dg); bm.transform(o.matrix_world)
+            trees[o.name] = BVHTree.FromBMesh(bm); bm.free()
+        for m in moving:
+            for n in trees:
+                if n in moving or not trees[m].overlap(trees[n]):
+                    continue
+                pair = tuple(sorted((m, n)))
+                if "slab_right" in pair and any(k in pair[0] for k in ("slab_left", "shard_")):
+                    continue  # hinge seam
+                bad.setdefault(pair, []).append(f)
+    print("COLLIDE-ANIM:", "clean" if not bad else {k: (v[0], v[-1]) for k, v in bad.items()})
+
+if "--open-seq" in ARGS:
+    # Fixed 3/4 camera, hinges animated. PNG frames: the site scrubs an image sequence on canvas.
+    pivot.animation_data_clear()
+    pivot.rotation_euler = (0, 0, math.radians(float(os.environ.get("OPEN_CAM_DEG", "25"))))
+    key_open_sequence()
+    scene.frame_start, scene.frame_end = 1, OPEN_END
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.filepath = os.path.join(OUT, "open_seq", "")
+    bpy.ops.render.render(animation=True)
+    print("open sequence written:", OPEN_END, "frames")
+
 if "--states" in ARGS:
     pivot.animation_data_clear()
-    for st in STATES:
+    for st in ("closed", "open", "folded"):
         set_state(st)
         for view, deg in (("front", 0), ("tq", 30)):
             pivot.rotation_euler = (0, 0, math.radians(deg))
@@ -339,10 +408,9 @@ if "--stills" in ARGS:
     print("stills written")
 
 if "--orbit" in ARGS:
-    scene.render.resolution_x, scene.render.resolution_y = 1280, 720
-    scene.render.image_settings.file_format = "FFMPEG"
-    scene.render.ffmpeg.format = "MPEG4"
-    scene.render.ffmpeg.codec = "H264"
-    scene.render.filepath = os.path.join(OUT, "orbit_")
+    set_state("closed")
+    scene.frame_start, scene.frame_end = 1, FPS * SECONDS
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.filepath = os.path.join(OUT, "orbit", "")
     bpy.ops.render.render(animation=True)
     print("orbit written")
