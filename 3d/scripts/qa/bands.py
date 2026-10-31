@@ -7,6 +7,7 @@ def cls(n):
     if n.startswith("rock_"): return "rocks"
     if n.startswith(("cliff","ledge_","edge_rock")): return "cliff"
     if n.startswith("tree"): return "trees"
+    if n.startswith("bush"): return "bushes"
     if n.startswith("bark"): return "bark"
     if n in {o.name for o in bpy.data.collections["Model"].objects}: return "building"
     return "other:"+n

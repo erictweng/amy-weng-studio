@@ -45,7 +45,11 @@ END = BEATS["B8"][1]
 # B6: ground drops away -> building stands on a rock cliff above water; nature grows in
 # B7: camera descends to a person's eye level on the shore, looking up   B8: hold
 AIM = Vector((0.0, 0.0, 0.16))   # middle of the model
-GROUND_Z, WATER_Z = -0.155, -0.165  # after B6: riverbank 16 cm (16 m real) below the building's base
+CLIFF_H = 0.0244                    # Eric: 8 ft = 2.44 m real = 2.44 cm at 1:100 (was 16 m)
+GROUND_Z, WATER_Z = -CLIFF_H, -CLIFF_H - 0.01  # riverbank at the cliff's foot; water 1 cm (1 m) lower
+END_X, END_Y = 0.10, -1.14          # the viewer's spot: river's edge, ~1.15 m (115 m) from the cliff
+END_ANG, END_DIST = math.degrees(math.atan2(END_X, -END_Y)), math.hypot(END_X, END_Y)
+END_EYE_Z = WATER_Z + 0.002 + 0.016  # low bank right by the water + 1.6 m eyes
 SHIFT_R, SHIFT_L = -0.14, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
 
 
@@ -89,9 +93,10 @@ def camera_at(f):
         ang, dist, h, sx = lerp(62, 20, t), lerp(1.10, 1.38, t), lerp(0.20, 0.13, t), lerp(SHIFT_L, 0.0, t)
     else:  # B7-B8: down to a person on the far shore. 1:100 scale, so 1.6 m eyes = 1.6 cm above the land
         t = ease(span(min(f, BEATS["B7"][1]), "B7"))
-        eye_h = (-0.159 + 0.016) - AIM.z  # ground measured at -0.159 under the end spot (ray cast); eyes 1.6 m up
-        # looking up the river at the cliff: the river becomes the leading line into the shot
-        ang, dist, h, sx = lerp(20, 11, t), lerp(1.38, 0.76, t), lerp(0.13, eye_h, t), 0.0  # 30 deg off-axis shows the curving shore
+        eye_h = END_EYE_Z - AIM.z
+        # standing at the river's edge, looking straight up the river at the cliff: the river is the
+        # leading line from the bottom of the frame to the cliff's foot
+        ang, dist, h, sx = lerp(20, END_ANG, t), lerp(1.38, END_DIST, t), lerp(0.13, eye_h, t), 0.0  # 30 deg off-axis shows the curving shore
     return ang, dist, h, sx
 
 
@@ -333,7 +338,7 @@ bmesh.ops.create_grid(bm, x_segments=200, y_segments=200, size=6.0)
 for v in bm.verts:
     x, y = v.co.x, v.co.y
     r_ = math.hypot(x, y)
-    z = GROUND_Z + 0.07 * max(0.0, min(1.0, (r_ - 1.4) / 1.6))  # hills from 1.4 m out
+    z = GROUND_Z + 0.07 * max(0.0, min(1.0, (r_ - 1.4) / 1.6)) + 0.35 * max(0.0, (r_ - 2.6) / 3.0) ** 1.5  # hills, then real slopes
     d = river_dist(x, y)
     hw = RIVER_HALF(-y)
     if d < hw:
@@ -343,7 +348,7 @@ for v in bm.verts:
         # isn't hidden behind a bank lip when you look along it from eye height
         z = lerp(WATER_Z + 0.002, z, ease((d - hw) / 0.28))
     v.co.z = z
-ground = lumpy("ground", bm, GRASS, 0.006, 0.08)
+ground = lumpy("ground", bm, GRASS, 0.02, 0.4)  # broad lumps: the far edge reads as hills, not a ruler line
 ground.modifiers["sub"].levels = ground.modifiers["sub"].render_levels = 0
 ground.modifiers["disp"].direction = "Z"
 
@@ -363,6 +368,8 @@ for i in range(30):
     hw = RIVER_HALF(-yy)
     xx = side * (hw + random.uniform(-0.01, 0.05))
     rr = random.uniform(0.012, 0.035)
+    if math.hypot(xx - END_X, yy - END_Y) < 0.3:
+        continue  # no boulder right in front of the lens (it hid the river)
     bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=rr)
     for v in bm.verts:
         v.co.z *= 0.7
@@ -390,10 +397,13 @@ def tree(name, x, y, z, h, r):
 
 
 def in_camera_lane(x, y):
-    """True if a tree at (x, y) would sit in the camera's descent lane (B6-B8 angles 20-30 deg,
-    measured like camera_at: 0 = -y side). A tree there wipes across the lens on the way down."""
+    """True if (x, y) is in the camera's descent corridor (angles ~5-20 deg, 1.0-1.6 m out) or in
+    the sightline from the end spot to the river/cliff. A tree there wipes across the lens."""
     phi = math.degrees(math.atan2(x, -y))
-    return -20 < phi < 70 and math.hypot(x, y) < 2.7
+    r_ = math.hypot(x, y)
+    corridor = -2 < phi < 27 and 0.95 < r_ < 1.65
+    sightline = abs(x - END_X * (-y) / -END_Y) < 0.13 and END_Y < y < -0.3  # cone from the eye to the cliff foot
+    return corridor or sightline
 
 
 # On the cliff top, around (not under) the building and bark; along the river, framing the end shot.
@@ -403,17 +413,45 @@ trees = [tree(f"tree_cliff_{i}", x, y, -0.001, hh, rr) for i, (x, y, hh, rr) in 
     (-0.25, 0.22, 0.12, 0.03), (0.22, 0.23, 0.13, 0.032), (-0.02, 0.23, 0.10, 0.026),
     (0.39, 0.0, 0.14, 0.034)])]
 # Foreground: near the viewer's end spot, on the bank, framing the left edge and the right.
-trees += [tree("tree_fg_L", -0.24, -0.62, GROUND_Z - 0.004, 0.22, 0.05), tree("tree_fg_R", 0.45, -0.52, GROUND_Z, 0.19, 0.045)]
+trees += [tree("tree_fg_L", -0.30, -0.80, GROUND_Z, 0.24, 0.055), tree("tree_fg_R", 0.42, -0.78, GROUND_Z, 0.22, 0.05)]
+def bush(name, x, y, z, r):
+    """Blocking bush: a squashed lumpy blob, 0.5-1.5 m tall at 1:100."""
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r)
+    for v in bm.verts:
+        v.co.z *= 0.65
+    bmesh.ops.translate(bm, vec=(x, y, z + r * 0.4), verts=bm.verts)
+    ob = lumpy(name, bm, LEAF, r * 0.4, r)
+    pe = bpy.data.objects.new(name + "_p", None); nat.objects.link(pe); ob.parent = pe
+    return pe
+
+
+# Eric: the right side gets bushes and trees too (as seen from the viewer: x > river).
+random.seed(23)
+k = 0
+while k < 45:
+    x_, y_ = random.uniform(0.18, 0.75), random.uniform(-0.92, -0.3)  # the right third of the end frame
+    if river_dist(x_, y_) < RIVER_HALF(-y_) + 0.02 or in_camera_lane(x_, y_) or (abs(x_) < 0.55 and abs(y_) < 0.38):
+        continue
+    if math.hypot(x_ - END_X, y_ - END_Y) < 0.25:
+        continue
+    trees.append(bush(f"bush_R_{k}", x_, y_, GROUND_Z, random.uniform(0.018, 0.04)))
+    k += 1
+for j, (x_, y_, hh) in enumerate([(0.35, -0.55, 0.2), (0.6, -0.65, 0.24), (0.5, -0.42, 0.18), (0.75, -0.9, 0.22)]):
+    if not in_camera_lane(x_, y_):
+        trees.append(tree(f"tree_R_{j}", x_, y_, GROUND_Z, hh, hh * 0.23))
+
 # Woods on both banks and the hills: random, but never in the river, the cliff, or the camera lane.
 random.seed(7)
 n = 0
-while n < 55:
+while n < 110:
     x_, y_ = random.uniform(-2.6, 2.6), random.uniform(-2.6, 2.6)
     if abs(x_) < 0.55 and abs(y_) < 0.38:            # cliff footprint (+ margin)
         continue
     if river_dist(x_, y_) < RIVER_HALF(-y_) + 0.05:   # river + bank
         continue
-    if in_camera_lane(x_, y_) or math.hypot(x_, y_) > 2.8:
+    if in_camera_lane(x_, y_) or math.hypot(x_, y_) > 3.2:
+        continue
+    if n < 40 and not (-1.3 < y_ < -0.3 and abs(x_) < 0.9):  # first 40: thicken the near banks
         continue
     r_ = math.hypot(x_, y_)
     s = random.uniform(0.7, 1.3) * (1.3 if r_ > 1.4 else 1.0)
@@ -447,6 +485,8 @@ floor = bpy.data.objects["stage_floor"]
 floor.keyframe_insert("location", frame=B6a)
 floor.location.z = -0.60
 floor.keyframe_insert("location", frame=B6a + 30)
+floor.hide_render = False; floor.keyframe_insert("hide_render", frame=B6a + 30)
+floor.hide_render = True; floor.keyframe_insert("hide_render", frame=B6a + 31)  # its edge showed as a white wedge
 for i, tr in enumerate(trees):
     s0 = B6a + (i * 7) % 7
     tr.scale = (0.001, 0.001, 0.001); tr.keyframe_insert("scale", frame=s0)
@@ -477,10 +517,10 @@ for f in range(1, END + 1):
 
 B7a, B7b = BEATS["B7"]
 aim.keyframe_insert("location", frame=B7a)
-aim.location = Vector((0.0, 0.0, 0.06))  # ~15 deg up from eye level  # aim above eye level = looking up; low enough to keep water + grass in frame
+aim.location = Vector((0.0, 0.0, 0.04))  # ~3 deg up; with a low cliff the building is close to eye level  # aim above eye level = looking up; low enough to keep water + grass in frame
 aim.keyframe_insert("location", frame=B7b)
 cam_data.keyframe_insert("lens", frame=B7a)
-cam_data.lens = 20  # wide: building top, cliff and the river in front all fit while looking up
+cam_data.lens = 34  # longer lens = building bigger in frame (it was 4-5%)
 cam_data.keyframe_insert("lens", frame=B7b)
 
 hinge_keys()
