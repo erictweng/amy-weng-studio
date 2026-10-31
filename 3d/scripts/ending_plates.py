@@ -30,6 +30,7 @@ REF_DATE = datetime.date(2027, 3, 20)
 NORTH_DEG = 0.0          # compass bearing of +Y (0 = +Y points north)
 DEPTH_MAX = 4.0          # scene units (1:100, so 400 m) mapped to depth 1.0; sky = 1.0 (far)
 FINAL_FRAME = 600
+AMBIENT = 0.35           # how much the sky lights the scene (the camera still sees it at full strength)
 
 ID_COLOURS = {"building": (1, 0, 0), "tree": (0, 1, 0), "bush": (0, 0, 1), "rock": (1, 1, 0)}
 
@@ -119,7 +120,7 @@ if lamp is None:
     ld = bpy.data.lights.new("PlateInterior", "POINT"); lamp = bpy.data.objects.new("PlateInterior", ld)
     sc.collection.objects.link(lamp)
 lamp.location = (b_c.x, b_c.y, b_lo + (b_hi - b_lo) * 0.35)
-lamp.data.color = (1.0, 0.72, 0.45); lamp.data.shadow_soft_size = 0.01
+lamp.data.color = (1.0, 0.52, 0.22)   # amber; lamp.data.shadow_soft_size = 0.01
 
 
 def aim(ob, alt, az):
@@ -140,7 +141,11 @@ def world(horizon, zenith, strength, stars=0.0, moon=None):
     mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = 0.0, 0.6
     L(mr.outputs["Result"], mx.inputs["Factor"])
     mx.inputs["A"].default_value = (*horizon, 1); mx.inputs["B"].default_value = (*zenith, 1)
-    L(mx.outputs["Result"], bg.inputs["Color"]); bg.inputs["Strength"].default_value = strength
+    L(mx.outputs["Result"], bg.inputs["Color"])
+    # the camera sees the full sky, but the sky lights the scene at only AMBIENT x (keeps sun shadows readable)
+    lp = N("ShaderNodeLightPath"); st = N("ShaderNodeMath"); st.operation = "MULTIPLY_ADD"
+    L(lp.outputs["Is Camera Ray"], st.inputs[0]); st.inputs[1].default_value = strength * (1 - AMBIENT)
+    st.inputs[2].default_value = strength * AMBIENT; L(st.outputs[0], bg.inputs["Strength"])
     shader = bg.outputs["Background"]
     if stars > 0:
         # Voronoi cells on the view direction: a star where the point is near the cell centre,
@@ -150,9 +155,9 @@ def world(horizon, zenith, strength, stars=0.0, moon=None):
         core = N("ShaderNodeMapRange"); core.inputs["From Min"].default_value, core.inputs["From Max"].default_value = 0.14, 0.0
         L(vo.outputs["Distance"], core.inputs["Value"])
         sep = N("ShaderNodeSeparateColor"); L(vo.outputs["Color"], sep.inputs[0])
-        pick = N("ShaderNodeMapRange"); pick.inputs["From Min"].default_value, pick.inputs["From Max"].default_value = 0.65, 1.0
+        pick = N("ShaderNodeMapRange"); pick.inputs["From Min"].default_value, pick.inputs["From Max"].default_value = 0.78, 1.0   # ~22% of cells, varied brightness
         L(sep.outputs[0], pick.inputs["Value"])
-        hz = N("ShaderNodeMapRange"); hz.inputs["From Min"].default_value, hz.inputs["From Max"].default_value = 0.03, 0.25
+        hz = N("ShaderNodeMapRange"); hz.inputs["From Min"].default_value, hz.inputs["From Max"].default_value = 0.08, 0.5     # thin out towards the horizon
         L(sp.outputs["Z"], hz.inputs["Value"])
         m1 = N("ShaderNodeMath"); m1.operation = "MULTIPLY"; L(core.outputs["Result"], m1.inputs[0]); L(pick.outputs["Result"], m1.inputs[1])
         m2 = N("ShaderNodeMath"); m2.operation = "MULTIPLY"; L(m1.outputs[0], m2.inputs[0]); L(hz.outputs["Result"], m2.inputs[1])
@@ -167,11 +172,12 @@ def world(horizon, zenith, strength, stars=0.0, moon=None):
         disc.inputs["From Min"].default_value = math.cos(math.radians(1.25)); disc.inputs["From Max"].default_value = math.cos(math.radians(1.05))
         L(dot.outputs["Value"], disc.inputs["Value"])
         halo = N("ShaderNodeMapRange")
-        halo.inputs["From Min"].default_value = math.cos(math.radians(9)); halo.inputs["From Max"].default_value = 1.0
+        halo.inputs["From Min"].default_value = math.cos(math.radians(3.2)); halo.inputs["From Max"].default_value = 1.0   # ~2.5x the disc
         L(dot.outputs["Value"], halo.inputs["Value"])
         hp = N("ShaderNodeMath"); hp.operation = "POWER"; L(halo.outputs["Result"], hp.inputs[0]); hp.inputs[1].default_value = 3.0
+        hk = N("ShaderNodeMath"); hk.operation = "MULTIPLY"; L(hp.outputs[0], hk.inputs[0]); hk.inputs[1].default_value = 0.35
         sm = N("ShaderNodeMath"); sm.operation = "MULTIPLY_ADD"; L(disc.outputs["Result"], sm.inputs[0])
-        sm.inputs[1].default_value = 12.0; L(hp.outputs[0], sm.inputs[2])
+        sm.inputs[1].default_value = 10.0; L(hk.outputs[0], sm.inputs[2])
         mb = N("ShaderNodeBackground"); mb.inputs["Color"].default_value = (0.9, 0.93, 1.0, 1); L(sm.outputs[0], mb.inputs["Strength"])
         ad = N("ShaderNodeAddShader"); L(shader, ad.inputs[0]); L(mb.outputs[0], ad.inputs[1]); shader = ad.outputs[0]
     L(shader, out.inputs["Surface"])
@@ -206,20 +212,20 @@ def light_for(alt, evening=True):
     day = smooth(-2, 15, alt)                              # 0 night .. 1 full day
     tw = smooth(-9, -1, alt) * (1 - smooth(2, 12, alt))    # twilight glow, peaks around sunrise/sunset
     gold = smooth(-1, 3, alt) * (1 - smooth(8, 22, alt))   # warm low sun
-    SUN.data.energy = 7.0 * smooth(-0.5, 2, alt) * (1 + 0.5 * gold)   # stronger low golden sun
-    SUN.data.color = lerp3((1.0, 0.96, 0.9), (1.0, 0.58, 0.30), gold)
+    SUN.data.energy = 7.0 * smooth(-0.5, 2, alt) * (1 + 1.0 * gold)   # stronger low golden sun
+    SUN.data.color = lerp3((1.0, 0.96, 0.9), (1.0, 0.45, 0.16), gold)
     SUN.data.angle = math.radians(0.6)
     night = 1 - smooth(-10, -4, alt)
     MOON.data.energy = 0.9 * night; MOON.data.color = (0.62, 0.72, 1.0); aim(MOON, MOON_ALT, MOON_AZ)   # light comes FROM the visible moon
     for o in AREAS:                                        # soft fill = skylight; small so the sun shadows show
         o.data.energy = AREA_E[o.name] * (0.015 + 0.02 * night + 0.05 * tw + 0.10 * day)
-    lamp.data.energy = (3.0 * (1 - smooth(-7, 1, alt))) if evening else 0.0   # lights on at dusk, off at dawn
+    lamp.data.energy = (1.1 * (1 - smooth(-7, 1, alt))) if evening else 0.0   # lights on at dusk, off at dawn
     night_z, night_h = (0.006, 0.009, 0.025), (0.012, 0.016, 0.035)
     zen = lerp3(lerp3(night_z, (0.06, 0.09, 0.22), tw), (0.18, 0.36, 0.75), day)
     hor = lerp3(lerp3(night_h, (0.85, 0.48, 0.38) if not evening else (0.75, 0.42, 0.45), tw), (0.60, 0.70, 0.85), day)
     hor = lerp3(hor, (1.0, 0.55, 0.30), gold * 0.8)
     stars = 1 - smooth(-14, -5, alt)                       # first stars at deep dusk, full at night
-    world(hor, zen, 0.35 + 0.35 * tw + 0.4 * day, stars=stars, moon=MOON_D if night > 0.05 else None)
+    world(hor, zen, 0.35 + 0.35 * tw + 0.4 * day, stars=stars, moon=MOON_D if alt < -9 else None)    # moon only once it's properly dark
 
 
 # ---------------------------------------------------------------- plates
