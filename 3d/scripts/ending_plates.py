@@ -28,7 +28,7 @@ OUT = os.path.join(ROOT, "3d", "out", "ending")
 LAT, LON, UTC_OFF = 36.600, -121.895, -7
 REF_DATE = datetime.date(2027, 3, 20)
 NORTH_DEG = 0.0          # compass bearing of +Y (0 = +Y points north)
-DEPTH_MAX = 2.5          # scene units (1:100, so 250 m) mapped to depth 1.0
+DEPTH_MAX = 4.0          # scene units (1:100, so 400 m) mapped to depth 1.0; sky = 1.0 (far)
 FINAL_FRAME = 600
 
 ID_COLOURS = {"building": (1, 0, 0), "tree": (0, 1, 0), "bush": (0, 0, 1), "rock": (1, 1, 0)}
@@ -146,19 +146,24 @@ def world(horizon, zenith, strength):
     sc.world = w
 
 
-def light_for(alt, night=False):
-    """Sun + sky + fill for a given sun altitude (degrees)."""
-    day = smooth(-4, 12, alt)                 # 0 night .. 1 full day
-    gold = smooth(-2, 4, alt) * (1 - smooth(6, 20, alt))   # strongest just above the horizon
-    SUN.data.energy = 4.0 * smooth(-1, 8, alt)
-    SUN.data.color = lerp3((1.0, 0.95, 0.88), (1.0, 0.55, 0.28), gold)
-    MOON.data.energy = 0.12 * (1 - day); MOON.data.color = (0.6, 0.7, 1.0); aim(MOON, 40, 150)
-    for o in AREAS:
-        o.data.energy = AREA_E[o.name] * (0.03 + 0.32 * day)
-    lamp.data.energy = 3.0 * (1 - smooth(-6, 2, alt))     # interior lights come on at dusk
-    zen = lerp3((0.004, 0.006, 0.016), (0.20, 0.38, 0.75), day)
-    hor = lerp3(lerp3((0.01, 0.012, 0.025), (0.55, 0.65, 0.80), day), (0.95, 0.50, 0.30), gold)
-    world(hor, zen, 0.6 + 0.6 * day)
+def light_for(alt, evening=True):
+    """Sun + sky + fill for a given sun altitude (degrees). Ambient is kept LOW against the sun so
+    shadows read; twilight (sun -8..0 deg) keeps a lit sky so dawn/dusk differ from night."""
+    day = smooth(-2, 15, alt)                              # 0 night .. 1 full day
+    tw = smooth(-9, -1, alt) * (1 - smooth(2, 12, alt))    # twilight glow, peaks around sunrise/sunset
+    gold = smooth(-1, 3, alt) * (1 - smooth(8, 22, alt))   # warm low sun
+    SUN.data.energy = 7.0 * smooth(-0.5, 3, alt)
+    SUN.data.color = lerp3((1.0, 0.96, 0.9), (1.0, 0.58, 0.30), gold)
+    SUN.data.angle = math.radians(0.6)
+    MOON.data.energy = 0.35 * (1 - smooth(-10, -4, alt)); MOON.data.color = (0.55, 0.68, 1.0); aim(MOON, 40, 150)
+    for o in AREAS:                                        # soft fill = skylight; small so the sun shadows show
+        o.data.energy = AREA_E[o.name] * (0.015 + 0.05 * tw + 0.10 * day)
+    lamp.data.energy = (3.0 * (1 - smooth(-7, 1, alt))) if evening else 0.0   # lights on at dusk, off at dawn
+    night_z, night_h = (0.006, 0.009, 0.025), (0.012, 0.016, 0.035)
+    zen = lerp3(lerp3(night_z, (0.06, 0.09, 0.22), tw), (0.18, 0.36, 0.75), day)
+    hor = lerp3(lerp3(night_h, (0.85, 0.48, 0.38) if not evening else (0.75, 0.42, 0.45), tw), (0.60, 0.70, 0.85), day)
+    hor = lerp3(hor, (1.0, 0.55, 0.30), gold * 0.8)
+    world(hor, zen, 0.35 + 0.35 * tw + 0.4 * day)
 
 
 # ---------------------------------------------------------------- plates
@@ -170,15 +175,16 @@ def plates(test=False):
     keep = [t for t, a in zip(times, alts) if a > -7]                             # ~30 min of twilight each side
     if test:
         keep = [keep[1], keep[len(keep) // 3], keep[len(keep) // 2], keep[-4], keep[-1]]
+        keep = sorted(set(keep + [t for t in times if t.strftime('%H%M') in ('0915', '1600')]))
     man = []
     for t in keep:
         alt, az = sun_alt_az(t)
-        aim(SUN, max(alt, 0.5), az); light_for(alt)
+        aim(SUN, max(alt, 0.5), az); light_for(alt, evening=t.hour >= 13)
         name = t.strftime("%H%M") + ".jpg"
         sc.render.filepath = os.path.join(d, name); bpy.ops.render.render(write_still=True)
         man.append({"file": name, "time": t.strftime("%H:%M"), "alt": round(alt, 2), "az": round(az, 1)})
         print(f"PLATE {name} alt {alt:6.2f} az {az:6.1f}", flush=True)
-    aim(SUN, -10, 0); light_for(-20)
+    aim(SUN, -10, 0); light_for(-20, evening=True)
     sc.render.filepath = os.path.join(d, "night.jpg"); bpy.ops.render.render(write_still=True)
     man.append({"file": "night.jpg", "time": "night", "alt": -20, "az": None})
     print("PLATE night.jpg", flush=True)
@@ -262,7 +268,8 @@ def passes():
         print("PASS", name, flush=True)
 
     assign({k: emit_mat("P_" + k, flat(c)) for k, c in ID_COLOURS.items()}, black); shoot("id.png", crisp=True)
-    dm = emit_mat("P_depth", scalar(depth_sock)); assign({}, dm); shoot("depth.png", bit16=True)
+    dm = emit_mat("P_depth", scalar(depth_sock)); assign({}, dm)
+    world((1, 1, 1), (1, 1, 1), 1); shoot("depth.png", bit16=True); world((0, 0, 0), (0, 0, 0), 0)
     um = emit_mat("P_up", scalar(up_sock)); assign({}, um); shoot("up.png")
     assign({"water": emit_mat("P_water", flat((1, 1, 1)))}, black); shoot("water.png")
     t_lo, t_hi, _ = bounds("tree"); s_lo, s_hi, _ = bounds("bush")
