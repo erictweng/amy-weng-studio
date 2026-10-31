@@ -120,3 +120,11 @@ Costs are for **one 10-second clip at 1080p** unless noted.
 - Opening beat (B3, ~9-12 s): camera pans clockwise (right to left) in sync with the opening. Then textures (B5), then terrain + descent (B6-B8, 8 m ledge).
 - Update (Eric, 2026-10-30 late): NO right-side contact bar any more. Final frame: lake left, viewer on right shore, rock in lake, building on 8 m ledge with bark mounts, flowering bush, apple tree on grass right of the cliff 10 m from the viewer. These 4 are the clickables.
 - Reference (Eric, 2026-10-31): AI ending try 4 (`gen/m3/end_try4.mp4`, film v8) is the kept reference. No further AI tests now; next = interactive ending E1 (Blender plates + passes).
+
+## Decisions (Eric, 2026-10-31)
+- Camera faces roughly north-west (sunset to the left): confirmed for the real site.
+- Phones: first tap writes the label, second tap opens the page: confirmed.
+- Phones (portrait): swipe sideways to pan the final scene.
+- Rain: live Monterey weather, plus a forced-rain switch for demos.
+- Film: five lighting versions (dawn 07:00, day 13:15, golden 18:45, dusk 19:45, night), chosen by Monterey's sun altitude; each version's last frame == its plate (diff 0).
+- Scroll page `site/index.html`: scroll scrubs the film; the last 8% hands off to the live ending (exact current-time plates fade in over the final frame); hover only at the bottom.

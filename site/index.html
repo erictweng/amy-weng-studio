@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>portfolio (private prototype)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="film.css">
+</head>
+<body>
+<!-- The page is a timeline: scrolling scrubs the film (the version for Monterey's current time of
+     day), and at the bottom the film hands off to the live ending (same camera, same frame). -->
+<div class="track" id="track">
+  <div class="sticky">
+    <video id="film" muted playsinline preload="auto" aria-hidden="true"></video>
+
+    <main class="stage" id="stage" aria-label="Interactive landscape. Choose the building, tree, bush or rock.">
+      <img class="plate" id="plateA" alt="">
+      <img class="plate" id="plateB" alt="">
+      <svg class="scribe" id="scribe" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+      <nav class="hotspots" id="hotspots">
+        <a data-id="building" href="#/projects" tabindex="-1">projects</a>
+        <a data-id="tree" href="#/bio" tabindex="-1">me</a>
+        <a data-id="bush" href="#/blog" tabindex="-1">blog</a>
+        <a data-id="rock" href="#/hobbies" tabindex="-1">fun stuff</a>
+      </nav>
+      <div class="clock" id="clock"></div>
+    </main>
+  </div>
+</div>
+<p class="private">private prototype</p>
+<script>window.ENDING_CFG = { base: "ending/", active: false };</script>
+<script src="ending/ending.js"></script>
+<script src="film.js"></script>
+</body>
+</html>

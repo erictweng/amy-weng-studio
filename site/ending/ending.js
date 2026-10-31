@@ -2,7 +2,10 @@
 // Data comes from Blender (3d/scripts/ending_plates.py): plates/manifest.json + passes/id.png.
 // Test overrides:  ?time=19:30   ?speed=60 (clock runs 60 min per second)
 (() => {
-  const ASSETS = "assets/";
+  // Embeddable: the scroll page sets window.ENDING_CFG = { base: "ending/", active: false } and flips
+  // .active when the film has handed off (hover stays off while the film is playing).
+  const CFG = window.ENDING_CFG || { base: "", active: true };
+  const ASSETS = CFG.base + "assets/";
   const W = 960, H = 540;                       // render size of plates and passes
   const TZ = "America/Los_Angeles";             // Monterey
   const LABELS = {                              // Eric's mapping
@@ -104,13 +107,14 @@
   }
   function onMove(ev) { if (ev.pointerType === "mouse") setHover(idAt(ev)); }
   function onClick(ev) {
-    const id = idAt(ev);
+    const id = CFG.active ? idAt(ev) : "";
     if (!id) { setHover(""); tapped = ""; return; }
     // touch: first tap previews, second tap on the same object opens it
     if (ev.pointerType !== "mouse" && tapped !== id) { tapped = id; setHover(id); return; }
     location.href = LABELS[id].href;
   }
   function setHover(id) {
+    if (!CFG.active) id = "";
     if (id === hovered) return;
     hovered = id;
     stage.classList.toggle("pointer", !!id);
@@ -125,7 +129,7 @@
   // Strokes are revealed in writing order, at a hand's pace; erasing scrubs an eraser across the words.
   const NS = "http://www.w3.org/2000/svg";
   let FONT = null;
-  fetch("vendor/SatisfySL.json").then((r) => r.json()).then((f) => (FONT = f));
+  fetch(CFG.base + "vendor/SatisfySL.json").then((r) => r.json()).then((f) => (FONT = f));
   const NIB = { copies: 9, width: 2.3, angle: -40, stroke: 0.5 };    // in font units: heavier down-strokes
   const SPEED = 95;                                                   // font units per second of pen travel
   const live = new Map();                                             // id -> {g, mask, alive}
