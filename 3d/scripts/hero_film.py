@@ -91,9 +91,9 @@ def ground_z(x, y):
 
 # The final view is narrow (the lake fills the bottom), so the clickables sit where the eye already
 # is: tree + bush on the ledge top either side of the building, the rock in the lake in front.
-HOT_TREE = (0.36, -0.37, 0.18)      # (x, y, height) big apple tree, ledge top left (17 m at 1:100)
+HOT_TREE = (0.433, -0.781, 0.065)      # (x, y, height) apple tree 10 m from the viewer (Eric), 6.5 m tall
 HOT_ROCK = (0.22, -0.6, 0.032)      # (x, y, radius) one rock standing in the lake
-HOT_BUSH = (0.33, -0.6, 0.028)      # (x, y, radius) flowering bush, ledge top right (left of the contact bar)
+HOT_BUSH = (0.396, -0.708, 0.022)      # (x, y, radius) flowering bush on the right shore, in front of the tree
 S2_ANG = 70                          # S2 ends here (camera has moved right)
 ANG_OPEN = 45                        # S3: angle when the building is fully open (pan keeps going)
 SHIFT_END = 0.17                     # B5-B8: building left of centre; the right ~25% stays free for the contact bar
@@ -827,7 +827,7 @@ aim.keyframe_insert("location", frame=B7a)
 aim.location = Vector((0.0, 0.0, AIM_END_Z))  # look up at the building  # aim above eye level = looking up; low enough to keep water + grass in frame
 aim.keyframe_insert("location", frame=B7b)
 cam_data.keyframe_insert("lens", frame=B7a)
-cam_data.lens = 30  # wider: building, ledge, lake and the 3 clickables all in frame; longer lens = building bigger in frame (it was 4-5%)
+cam_data.lens = 24  # wider: building, ledge, lake and the 3 clickables all in frame; longer lens = building bigger in frame (it was 4-5%)
 cam_data.keyframe_insert("lens", frame=B7b)
 
 hinge_keys()
