@@ -74,6 +74,7 @@ float streaks(vec2 px, float width, float len, float speed, float dens, float se
   float a = smoothstep(width * 0.5, 0., x) * smoothstep(0., L * 0.25, y) * smoothstep(L, L * 0.55, y);
   return a * (0.55 + 0.45 * h(c + seed + 9.));
 }
+uniform float DROPS;
 float ripples(vec2 px){
   // sparse drops on a jittered grid: each ring has its own size, start and short life, and is
   // flattened (the lake is seen at a low angle). Near water (lower on screen) gets bigger rings.
@@ -86,7 +87,7 @@ float ripples(vec2 px){
     vec2 c = floor(pp / g), f = fract(pp / g) - 0.5;
     float life = 0.7 + 0.8 * h(c + fi * 5.3);
     float ph = fract(t / life + h(c + fi * 3.1));
-    float on = step(h(c + fi * 11.7 + floor(t / life + h(c + fi * 3.1))), 0.45);   // ~45% of cells per cycle
+    float on = step(h(c + fi * 11.7 + floor(t / life + h(c + fi * 3.1))), DROPS);   // share of cells with a drop
     vec2 o = (vec2(h(c + 1.), h(c + 2.)) - 0.5) * 0.5;
     float R = (0.25 + 0.2 * h(c + 4.)) * ph;
     float d = length((f - o) * vec2(1., g.y / g.x * 2.8));
@@ -115,7 +116,12 @@ void main(){
   // rain: overcast and wet. Darken gently (less in low light so dusk/night don't go muddy) and pull
   // a little of the sky's colour into everything, as overcast light does.
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  vec3 sky = plate(vec2(uv.x, 0.04));
+  // sky colour above this pixel, averaged over a wide patch (a single texel picked up stars at night
+  // and drew a full-height bright line under each one)
+  vec3 sky = vec3(0.);
+  for (int i = 0; i < 5; i++) for (int j = 0; j < 3; j++)
+    sky += plate(vec2(clamp(uv.x + (float(i) - 2.) * 0.03, 0.01, 0.99), 0.05 + float(j) * 0.05));
+  sky /= 15.;
   float skyL = dot(sky, vec3(0.333));
   col = mix(col, vec3(lum), 0.18 * rain) * (1. - rain * (0.06 + 0.12 * smoothstep(0.15, 0.6, lum)));
   col = mix(col, col * (0.6 + 0.8 * sky / max(skyL, 0.05)), 0.12 * rain);
@@ -133,7 +139,7 @@ void main(){
   float r3 = streaks(px, 1.1, 9. * heavy, 600., min(0.85, 0.5 * heavy), 1.) * step(150., dm) * 0.28
            + streaks(px, 1.7, 18. * heavy, 950., min(0.6, 0.32 * heavy), 2.) * step(40., dm) * 0.5
            + streaks(px, 2.6, 40. * heavy, 1500., min(0.25, 0.12 * heavy), 3.) * step(10., dm) * 0.85;
-  col += r3 * rain * (0.16 + 0.55 * skyL);
+  col += r3 * rain * (0.24 + 0.5 * skyL);
   gl_FragColor = vec4(col, 1.);
 }`;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -161,7 +167,7 @@ void main(){
       if (srcA && srcB) {
         gl.uniform1f(U("k"), +plateB.style.opacity || 0);
         gl.uniform1f(U("t"), (now - t0) / 1000);
-        gl.uniform1f(U("rain"), W.rain); gl.uniform1f(U("wind"), W.wind); gl.uniform1f(U("dir"), W.dir);
+        gl.uniform1f(U("rain"), W.rain); gl.uniform1f(U("DROPS"), 0.25 + 0.5 * W.rain); gl.uniform1f(U("wind"), W.wind); gl.uniform1f(U("dir"), W.dir);
         gl.uniform1f(U("still"), reduce ? 1 : 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         cv.classList.add("on");
