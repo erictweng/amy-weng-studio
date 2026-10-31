@@ -59,19 +59,28 @@ def setattr_path(owner, path, v):
         head, attr = path.rsplit(".", 1); obj = owner.path_resolve(head)
     setattr(obj, attr, v)
 
-ramp(SUN.data, "energy", 0.0, SUN.data.energy)
-ramp(MOON.data, "energy", 0.0, MOON.data.energy)
+# Eric: the time of day must show from the moment the assets start generating -> the sun / moon /
+# fill reach their target within the first second of the build, not at its end
+L0, L1 = GEN_A - 12, GEN_A + 24
+ramp(SUN.data, "energy", 0.0, SUN.data.energy, L0, L1)
+ramp(MOON.data, "energy", 0.0, MOON.data.energy, L0, L1)
 # the interior lamp and the night exposure arrive WITH the sky (a lit window in the grey studio read wrong)
 ramp(lamp.data, "energy", 0.0, lamp.data.energy, GEN_A + 96, GEN_B)   # after the sky starts (was ahead at 440)
 for o in AREAS:
-    ramp(o.data, "energy", AREA_E[o.name], o.data.energy)
-ramp(sc, "view_settings.exposure", 0.0, sc.view_settings.exposure, GEN_A + 72, GEN_B)
+    ramp(o.data, "energy", AREA_E[o.name], o.data.energy, L0, L1)
+ramp(sc, "view_settings.exposure", 0.0, sc.view_settings.exposure, L0, L1)
 
 # ---- sky: studio void -> this time's sky (stars + moon included), the sky still lands last
 w = sc.world; nt = w.node_tree
 out = next(n for n in nt.nodes if n.bl_idname == "ShaderNodeOutputWorld")
 sky = out.inputs["Surface"].links[0].from_socket
-studio = nt.nodes.new("ShaderNodeBackground"); studio.inputs["Color"].default_value = (0.035, 0.035, 0.037, 1)
+studio = nt.nodes.new("ShaderNodeBackground")
+# the studio void takes the time's tint as the build starts (the real sky still lands last)
+TINT = {"dawn": (0.070, 0.062, 0.078), "day": (0.050, 0.064, 0.085), "golden": (0.085, 0.055, 0.030),
+        "dusk": (0.050, 0.030, 0.060), "night": (0.010, 0.014, 0.032)}[name]
+sv = studio.inputs["Color"]
+sv.default_value = (0.035, 0.035, 0.037, 1); sv.keyframe_insert("default_value", frame=L0)
+sv.default_value = (*TINT, 1); sv.keyframe_insert("default_value", frame=L1)
 mix = nt.nodes.new("ShaderNodeMixShader")
 nt.links.new(studio.outputs[0], mix.inputs[1]); nt.links.new(sky, mix.inputs[2])
 nt.links.new(mix.outputs[0], out.inputs["Surface"])
