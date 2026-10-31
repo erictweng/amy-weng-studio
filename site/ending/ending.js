@@ -146,10 +146,12 @@
     // like Vara: each glyph is placed by its real ink box and advanced by its ink width, so script
     // letters join up instead of floating apart. Returns strokes in font units (baseline y = 0).
     const probe = document.createElementNS(NS, "g"); svg.appendChild(probe);
-    const out = []; let x = 0;
+    const out = []; let x = 0, prev = "";
     for (const ch of text) {
       if (ch === " ") { x += FONT.p.space * 0.8; continue; }
       const gl = FONT.c[ch.charCodeAt(0)]; if (!gl) continue;
+      if (ch === ">" && prev === "-") x -= 1.6;          // kern the arrow: shaft meets its head
+      prev = ch;
       const g = document.createElementNS(NS, "g"); probe.appendChild(g);
       gl.paths.forEach((p) => { const e = document.createElementNS(NS, "path"); e.setAttribute("d", p.d);
         e.setAttribute("transform", `translate(${p.mx} ${-p.my})`); g.appendChild(e); });
