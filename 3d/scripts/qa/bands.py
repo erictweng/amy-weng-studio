@@ -11,7 +11,7 @@ def cls(n):
     if n.startswith("bark"): return "bark"
     if n in {o.name for o in bpy.data.collections["Model"].objects}: return "building"
     return "other:"+n
-for f in (637,649,661,673,685,756):
+for f in (336,384,432,480,528,576,600):
     sc.frame_set(f); dg=bpy.context.evaluated_depsgraph_get()
     tr,br,bl,tl=[cam.matrix_world@p for p in cam.data.view_frame(scene=sc)]; o=cam.matrix_world.translation
     c=collections.Counter(); N=0

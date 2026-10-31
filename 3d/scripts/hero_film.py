@@ -39,9 +39,18 @@ set_state, hinges = G["set_state"], (G["hinge_A"], G["hinge_B"], G["hinge_C"])
 OUT = os.path.join(G["ROOT"], "3d", "out")
 
 FPS = 24
-BEATS = {"B1": (1, 144), "B2": (145, 216), "B3": (217, 288), "B4": (289, 396), "B5": (397, 516),
-         "B6": (517, 612), "B7": (613, 708), "B8": (709, 756)}
-END = BEATS["B8"][1]
+# Eric's 3 stages (24 fps):
+#  S1   1-144  pan around the building; ends with the building on the RIGHT of frame
+#  S2 145-264  camera moves right -> the building ends on the LEFT of frame
+#  S3 265-600  building opens while the camera pans LEFT (clockwise); once fully open (336) the
+#              assets (rocks, cliff, river, trees) generate bottom-to-top while the camera keeps
+#              panning and comes down to the final low view; 576-600 settle on the final screen.
+S1, S2, S3 = (1, 144), (145, 264), (265, 600)
+OPEN_A, OPEN_B = 265, 336            # hinges closed -> fully open (stays open)
+GEN_A, GEN_B = 336, 432              # bottom-to-top generation + texture fade + daylight
+DESC_B = 576                         # camera reaches the final view
+END = S3[1]
+BEATS = {"B1": S1}                   # (span() helper)
 # B6: ground drops away -> building stands on a rock cliff above water; nature grows in
 # B7: camera descends to a person's eye level on the shore, looking up   B8: hold
 AIM = Vector((0.0, 0.0, 0.16))   # middle of the model
@@ -51,7 +60,8 @@ RIVER_HALF = lambda d: 0.025 + 0.10 * min(1.0, max(0.0, d - 0.3) / 1.2)  # narro
 END_X, END_Y = 0.10, -1.14          # the viewer's spot: river's edge, ~1.15 m (115 m) from the cliff
 END_ANG, END_DIST = math.degrees(math.atan2(END_X, -END_Y)), math.hypot(END_X, END_Y)
 END_EYE_Z = WATER_Z + 0.002 + 0.016  # low bank right by the water + 1.6 m eyes
-PAN_END = 5                          # B3 clockwise pan: 35 -> 5 deg while the building opens
+S2_ANG = 70                          # S2 ends here (camera has moved right)
+ANG_OPEN = 45                        # S3: angle when the building is fully open (pan keeps going)
 SHIFT_END = 0.12                     # B5-B8: building left of centre; the right ~25% stays free for the contact bar
 AIM_END_Z = 0.09                     # end aim height: ~9 deg up from the eye
 SHIFT_R, SHIFT_L = -0.14, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
@@ -77,40 +87,37 @@ def span(f, beat):
 
 
 def camera_at(f):
-    """(angle deg, distance m, height above AIM m, lens shift_x) for frame f."""
-    if f <= BEATS["B1"][1]:
+    """(angle deg, distance m, height above AIM m, lens shift_x) for frame f.
+    Angle: 0 = in front (-y); increasing = camera moves to its RIGHT (counter-clockwise from above)."""
+    if f <= S1[1]:   # S1: circle + zoom out, building drifts to the right of frame
         t = span(f, "B1")
-        ang = lerp(-45, 35, ease_out(t))          # 80 degrees of circling
-        dist = lerp(0.62, 1.10, 1 - (1 - t) ** 2)  # close-up (0.30 m was inside the fins) -> full model; front-loaded so the top clears by ~f60
-        h = lerp(0.0, 0.13, 1 - (1 - t) ** 2)     # eye level in the middle -> slightly above
-        sx = lerp(0.0, SHIFT_R, ease(t))          # model drifts to the right of frame
-    elif f <= BEATS["B2"][1]:
-        ang, dist, h, sx = 35, 1.10, 0.13, SHIFT_R
-    elif f <= BEATS["B3"][1]:
-        # Eric: pan CLOCKWISE (camera moves right -> left, angle decreases) together with the opening.
-        # Same frames and same ease curve as the hinges (keyed B2 end -> B3 end), so they move as one.
-        t = ease(span(f, "B3"))
-        ang, dist, h, sx = lerp(35, PAN_END, t), 1.10, lerp(0.13, 0.20, t), lerp(SHIFT_R, SHIFT_L, t)
-    elif f <= BEATS["B4"][1]:
-        ang, dist, h, sx = PAN_END, 1.10, 0.20, SHIFT_L
-    elif f <= BEATS["B5"][1]:  # B5: centre up and drift slowly so the new materials catch the light
-        t = ease(span(f, "B5"))
-        ang, dist, h, sx = lerp(PAN_END, 20, t), lerp(1.10, 1.38, t), lerp(0.20, 0.13, t), lerp(SHIFT_L, SHIFT_END, t)
-    elif f <= BEATS["B6"][1]:  # B6: hold while the terrain appears
-        ang, dist, h, sx = 20, 1.38, 0.13, SHIFT_END
-    else:  # B7-B8: down to a person on the far shore. 1:100 scale, so 1.6 m eyes = 1.6 cm above the land
-        t = ease(span(min(f, BEATS["B7"][1]), "B7"))
-        eye_h = END_EYE_Z - AIM.z
-        # standing at the river's edge, looking straight up the river at the cliff: the river is the
-        # leading line from the bottom of the frame to the cliff's foot
-        ang, dist, h, sx = lerp(20, END_ANG, t), lerp(1.38, END_DIST, t), lerp(0.13, eye_h, t), SHIFT_END  # 30 deg off-axis shows the curving shore
-    return ang, dist, h, sx
+        ang = lerp(-45, 35, ease_out(t))
+        dist = lerp(0.62, 1.10, 1 - (1 - t) ** 2)
+        h = lerp(0.0, 0.13, 1 - (1 - t) ** 2)
+        sx = lerp(0.0, SHIFT_R, ease(t))
+        return ang, dist, h, sx
+    if f <= S2[1]:   # S2: camera moves right, building slides to the left of frame
+        t = ease((f - S2[0]) / (S2[1] - S2[0]))
+        return lerp(35, S2_ANG, t), 1.10, lerp(0.13, 0.20, t), lerp(SHIFT_R, SHIFT_L, t)
+    # S3: one continuous clockwise pan. While the building opens (OPEN_A-OPEN_B) it eases in and
+    # reaches cruising speed; after that it keeps going at the same speed and eases out as the
+    # camera comes down to the final view (DESC_B). Speeds match at OPEN_B: no hitch.
+    v = (S2_ANG - ANG_OPEN) / ((OPEN_B - OPEN_A) - 12)          # deg/frame at cruise
+    if f <= OPEN_B:
+        x = f - OPEN_A
+        d = v * x * x / 48 if x < 24 else v * (x - 12)
+        return S2_ANG - d, 1.10, 0.20, SHIFT_L
+    t = min(1.0, (f - OPEN_B) / (DESC_B - OPEN_B))
+    p = v * (DESC_B - OPEN_B) / (ANG_OPEN - END_ANG)             # ease-out power that matches v
+    ang = ANG_OPEN - (ANG_OPEN - END_ANG) * (1 - (1 - t) ** p)
+    te = ease(t)
+    eye_h = END_EYE_Z - AIM.z
+    return ang, lerp(1.10, END_DIST, te), lerp(0.20, eye_h, te), lerp(SHIFT_L, SHIFT_END, te)
 
 
 def hinge_keys():
-    """Closed until B3, open by end of B3 (camera pans clockwise with it), hold, closed by end of B4."""
-    keys = [(1, "closed"), (BEATS["B2"][1], "closed"), (BEATS["B3"][1], "open"),
-            (BEATS["B4"][0] + 59, "open"), (BEATS["B4"][1], "closed")]  # 2.5 s open hold, 2 s close
+    """Closed through S1-S2; opens OPEN_A-OPEN_B while the camera pans left; stays open."""
+    keys = [(1, "closed"), (OPEN_A, "closed"), (OPEN_B, "open")]
     for h in hinges:
         h.animation_data_clear()
     for f, st in keys:
@@ -130,7 +137,7 @@ def hinge_keys():
 # photos only show white foam), openings stay dark voids.
 import bmesh
 
-B5a, B5b = BEATS["B5"]
+B5a, B5b = GEN_A, GEN_B
 
 
 def bark_material():
@@ -201,20 +208,6 @@ pieces = [
     bark("bark_R_front", (0.17, -0.145, 0.022), (0.11, 0.05, 0.045), (0, 0, -10)),
 ]
 
-# Rise from under the floor (the floor hides them), staggered, during the first 60% of B5.
-rise_end = B5a + int((B5b - B5a) * 0.6)
-for i, ob in enumerate(pieces):
-    final = ob.location.copy()
-    start_f = B5a + i * 4
-    ob.location = final - Vector((0, 0, 0.3))
-    ob.keyframe_insert("location", frame=start_f)
-    ob.location = final
-    ob.keyframe_insert("location", frame=min(rise_end, start_f + 36))
-    for fc in G["_fcurves"](ob):
-        for kp in fc.keyframe_points:
-            kp.interpolation = "BEZIER"
-
-
 def foam_to_concrete(mat):
     """Rebuild the foam material as foam + concrete, crossfaded by one keyframed value during B5."""
     nt = mat.node_tree
@@ -250,8 +243,8 @@ def foam_to_concrete(mat):
     nt.links.new(conc.outputs["BSDF"], m1.inputs[2])
     nt.links.new(m1.outputs["Shader"], out.inputs["Surface"])
     v = fade.outputs[0]
-    v.default_value = 0.0; v.keyframe_insert("default_value", frame=B5a + 12)
-    v.default_value = 1.0; v.keyframe_insert("default_value", frame=B5b - 12)  # ~4 s, eased (Bezier)
+    v.default_value = 0.0; v.keyframe_insert("default_value", frame=GEN_A)
+    v.default_value = 1.0; v.keyframe_insert("default_value", frame=GEN_B)  # fades in while the assets generate
 
 
 foam_to_concrete(bpy.data.materials["FoamBoard"])
@@ -264,7 +257,7 @@ import collections
 
 
 def interior_faces():
-    a_, d_, h_, _s = camera_at(BEATS["B4"][0] + 20)
+    a_, d_, h_, _s = camera_at(OPEN_B + 20)
     eye = AIM + Vector((d_ * math.sin(math.radians(a_)), -d_ * math.cos(math.radians(a_)), h_))
     model = [o for o in G["coll"].objects if o.type == "MESH"]
     names = {o.name for o in model}
@@ -301,12 +294,7 @@ interior_faces()
 key = next(o for o in bpy.data.objects if o.type == "LIGHT" and o.data.energy == 50)
 key.data.size = 1.2
 key.data.energy = 40
-key.data.color = (1, 1, 1); key.data.keyframe_insert("color", frame=B5a)
-key.data.color = (1.0, 0.86, 0.72); key.data.keyframe_insert("color", frame=B5b)
-# Ending: back to cool neutral daylight, so the concrete stays grey (AI try 2 drifted to beige
-# with an orange glow inside the fins: it copies the warm light).
-key.data.keyframe_insert("color", frame=BEATS["B6"][0])
-key.data.color = (0.93, 0.97, 1.0); key.data.keyframe_insert("color", frame=BEATS["B6"][0] + 48)
+key.data.color = (0.93, 0.97, 1.0)  # cool neutral: warm light made the AI pass paint the concrete beige
 for attr in ("use_raytracing", "use_shadows"):
     if hasattr(scene.eevee, attr):
         setattr(scene.eevee, attr, True)  # better contact shadows / AO in EEVEE Next
@@ -314,7 +302,7 @@ for attr in ("use_raytracing", "use_shadows"):
 
 # ---------------------------------------------------------------- B6: cliff, water, nature
 # Blocking only: readable shapes + material intent. The AI video pass makes it real.
-B6a, B6b = BEATS["B6"]
+B6a = GEN_A
 
 
 def flat_mat(name, rgb, rough=0.9):
@@ -504,7 +492,7 @@ def tree(name, x, y, z, h, r):
 
 
 _PATH = []
-for _f in range(BEATS["B6"][0], END + 1, 3):
+for _f in range(GEN_A, END + 1, 3):
     _a, _d, _h, _s = camera_at(_f)
     _PATH.append((_d * math.sin(math.radians(_a)), -_d * math.cos(math.radians(_a))))
 
@@ -518,7 +506,7 @@ def in_camera_lane(x, y, clear=0.32):
     return corridor or sightline
 
 
-_VIEWS = [camera_at(_f) for _f in range(BEATS["B6"][0], END + 1, 6)]
+_VIEWS = [camera_at(_f) for _f in range(GEN_A, END + 1, 6)]
 
 
 def blocks_view(x, y, half=0.42):
@@ -617,23 +605,43 @@ wnt.links.new(mp.outputs["Result"], ramp.inputs["Fac"])
 wnt.links.new(ramp.outputs["Color"], mixw.inputs["B"])
 wnt.links.new(mixw.outputs["Result"], bg.inputs["Color"])
 fw = mixw.inputs["Factor"]
-fw.default_value = 0.0; fw.keyframe_insert("default_value", frame=B6a + 16)
-fw.default_value = 1.0; fw.keyframe_insert("default_value", frame=B6a + 48)
+fw.default_value = 0.0; fw.keyframe_insert("default_value", frame=GEN_A)
+fw.default_value = 1.0; fw.keyframe_insert("default_value", frame=GEN_A + 36)
 
-# Animation (Eric): the floor sinks and the cliff, river AND trees all appear together, then the
-# camera goes down. Trees grow over the same 30 frames the floor takes to sink (tiny 0-6 frame jitter
-# so they don't look stamped).
-SINK = 48  # 2 s: long enough to read as the ground falling away, not a pop
+# Generation (Eric): once the building is fully open, every asset is built from the BOTTOM UP: a
+# horizontal "build line" rises from below the river to above the highest treetop; below it things
+# exist, above it they don't yet. One number per material (reveal_z), keyed identically, so it's a
+# single wipe across rocks, cliff, ground, water, trees and bark. The studio floor fades out first.
+REVEAL = (-0.13, 0.50)
+
+
+def add_reveal(mat):
+    nt = mat.node_tree
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    src = out.inputs["Surface"].links[0].from_socket
+    geo = nt.nodes.new("ShaderNodeNewGeometry"); sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    cmp_ = nt.nodes.new("ShaderNodeMath"); cmp_.operation = "GREATER_THAN"
+    val = nt.nodes.new("ShaderNodeValue"); val.name = "reveal_z"
+    tr_ = nt.nodes.new("ShaderNodeBsdfTransparent"); mx = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(geo.outputs["Position"], sep.inputs["Vector"])
+    nt.links.new(sep.outputs["Z"], cmp_.inputs[0]); nt.links.new(val.outputs["Value"], cmp_.inputs[1])
+    nt.links.new(cmp_.outputs["Value"], mx.inputs["Fac"])
+    nt.links.new(src, mx.inputs[1]); nt.links.new(tr_.outputs["BSDF"], mx.inputs[2])
+    nt.links.new(mx.outputs["Shader"], out.inputs["Surface"])
+    for attr, v_ in (("surface_render_method", "DITHERED"), ("blend_method", "HASHED")):
+        if hasattr(mat, attr):
+            setattr(mat, attr, v_)
+    o_ = val.outputs[0]
+    o_.default_value = REVEAL[0]; o_.keyframe_insert("default_value", frame=GEN_A)
+    o_.default_value = REVEAL[1]; o_.keyframe_insert("default_value", frame=GEN_B)
+
+
+for m_ in {ROCK, GRASS, LEAF, TRUNK, WATER, BARK}:
+    add_reveal(m_)
+
 floor = bpy.data.objects["stage_floor"]
-floor.keyframe_insert("location", frame=B6a)
-floor.location.z = -0.60
-floor.keyframe_insert("location", frame=B6a + SINK)
-floor.hide_render = False; floor.keyframe_insert("hide_render", frame=B6a + SINK)
-floor.hide_render = True; floor.keyframe_insert("hide_render", frame=B6a + SINK + 1)  # its edge showed as a white wedge
-for i, tr in enumerate(trees):
-    s0 = B6a + (i * 7) % 7
-    tr.scale = (0.001, 0.001, 0.001); tr.keyframe_insert("scale", frame=s0)
-    tr.scale = (1, 1, 1); tr.keyframe_insert("scale", frame=s0 + SINK)
+floor.hide_render = False; floor.keyframe_insert("hide_render", frame=GEN_A)
+floor.hide_render = True; floor.keyframe_insert("hide_render", frame=GEN_A + 1)  # the dark floor goes as the build line starts
 
 # Aim + lens for the low shot: look a bit lower (cliff + water in frame) and go wider.
 
@@ -658,7 +666,7 @@ for f in range(1, END + 1):
     cam.keyframe_insert("location", frame=f)
     cam_data.keyframe_insert("shift_x", frame=f)
 
-B7a, B7b = BEATS["B7"]
+B7a, B7b = OPEN_B, DESC_B
 aim.keyframe_insert("location", frame=B7a)
 aim.location = Vector((0.0, 0.0, AIM_END_Z))  # look up at the building  # aim above eye level = looking up; low enough to keep water + grass in frame
 aim.keyframe_insert("location", frame=B7b)
@@ -685,7 +693,7 @@ if "--collide" in ARGS:
     for o in [o for o in nat.objects if o.type == "MESH" and o.name not in ("water", "ground")] + list(bark_coll.objects):
         bm = bmesh.new(); bm.from_object(o, dg); bm.transform(o.matrix_world)
         static[o.name] = BVHTree.FromBMesh(bm); bm.free()
-    frames = list(range(BEATS["B2"][1], BEATS["B4"][1] + 1)) + list(range(BEATS["B6"][0], BEATS["B7"][1] + 1))
+    frames = list(range(OPEN_A, END + 1))
     for f in frames:
         scene.frame_set(f)
         dg = bpy.context.evaluated_depsgraph_get()
@@ -693,7 +701,7 @@ if "--collide" in ARGS:
         for o in meshes:
             bm = bmesh.new(); bm.from_object(o, dg); bm.transform(o.matrix_world)
             trees[o.name] = BVHTree.FromBMesh(bm); bm.free()
-        if f >= BEATS["B6"][0]:
+        if True:  # building opens and stays open over the cliff-top trees and bark
             trees.update(static)
         for m in moving:
             for n in trees:
