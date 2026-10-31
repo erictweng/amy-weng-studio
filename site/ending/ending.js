@@ -6,10 +6,11 @@
   const W = 960, H = 540;                       // render size of plates and passes
   const TZ = "America/Los_Angeles";             // Monterey
   const LABELS = {                              // Eric's mapping
-    building: { text: "Projects", href: "#/projects" },
-    tree:     { text: "Bio",      href: "#/bio" },       // contact info, form, ...
-    bush:     { text: "Blog",     href: "#/blog" },
-    rock:     { text: "Hobbies",  href: "#/hobbies" },
+    // Eric: all lower case, informal
+    building: { text: "projects",     href: "#/projects" },
+    tree:     { text: "me",           href: "#/bio" },       // bio: contact info, form, ...
+    bush:     { text: "blog",         href: "#/blog" },
+    rock:     { text: "-> fun stuff", href: "#/hobbies" },
   };
 
   const $ = (id) => document.getElementById(id);
@@ -127,8 +128,7 @@
     if (id === hovered) return;
     hovered = id;
     stage.classList.toggle("pointer", !!id);
-    const g = glow.getContext("2d"); g.clearRect(0, 0, W, H);
-    if (id) { g.drawImage(glowImgs[id], 0, 0); glow.classList.add("on"); } else glow.classList.remove("on");
+    // Eric: no glow, the hand-written label is the only indicator
     [...svg.querySelectorAll("text.write")].forEach((t) => { t.classList.replace("write", "erase"); setTimeout(() => t.remove(), 220); });
     if (id) write(id);
   }
@@ -137,7 +137,7 @@
   let maskN = 0;
   function write(id) {
     const b = boxes[id], label = LABELS[id].text;
-    const size = Math.max(34, Math.min(62, (b.x1 - b.x0) * 0.42));
+    const size = 0.75 * Math.max(34, Math.min(62, (b.x1 - b.x0) * 0.42));   // Eric: 25% smaller
     let cx = (b.x0 + b.x1) / 2;
     // y is the text BASELINE: lift it by the descender (the "j" in Projects) + the slant so the gap is real
     let y = b.y0 - 30 - size * 0.32;

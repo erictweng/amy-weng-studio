@@ -94,3 +94,8 @@ Result: the hover masks, the 4 lighting plates and the end of the video all desc
 1. **Hover card text** for each of the 4 objects (short line each).
 2. **The rock's** eventual destination.
 3. **Mobile:** is tap-once-to-preview, tap-twice-to-go OK?
+
+## Hover labels (Eric, 2026-10-31, latest)
+- No glow. The hand-written label is the only hover indicator.
+- All lower case, informal: building = "projects", tree = "me" (bio: contact info, form), bush = "blog", rock = "-> fun stuff" (hobbies).
+- Lettering 25% smaller than the first prototype.

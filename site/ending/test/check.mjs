@@ -30,7 +30,7 @@ for (const id of ["tree", "bush", "rock", "building"]) {
   await page.waitForTimeout(900);
   results.hover[id] = await page.evaluate(() => ({
     label: [...document.querySelectorAll("#scribe text.write")].map((t) => t.textContent).join("|"),
-    glow: document.getElementById("glow").classList.contains("on"), pointer: document.getElementById("stage").classList.contains("pointer") }));
+    glow: document.getElementById("glow").classList.contains("on"), /* expected false now */ pointer: document.getElementById("stage").classList.contains("pointer") }));
   await page.screenshot({ path: OUT + `hover_${id}.png` });
 }
 await page.mouse.move(spots.building.x, spots.building.y); await page.waitForTimeout(400);
