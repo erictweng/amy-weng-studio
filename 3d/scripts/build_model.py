@@ -125,8 +125,9 @@ panel("core_right", 0.065, (0, 0.07), (0, 0.21), plane="YZ",
 panel("slab_left", (-0.07, 0.0), -0.004, (0, 0.285),
       cuts=[((-0.065, -0.03), (0.277, 0.283)),          # long thin slot
             ((-0.025, 0.0), (0.232, 0.247)),             # left half of the big window
-            ((-0.05, -0.008), (0.098, 0.108)),           # lower windows
-            ((-0.05, -0.008), (0.084, 0.094))])
+            ((-0.055, -0.012), (0.098, 0.108)),          # lower double-bar window
+            ((-0.055, -0.012), (0.084, 0.094)),
+            ((-0.012, -0.008), (0.084, 0.108))])         # its vertical slot
 panel("slab_left_step1", (-0.07, -0.045), -0.004, (0.285, 0.30))
 panel("slab_left_step2", (-0.045, -0.02), -0.004, (0.285, 0.315))
 panel("slab_left_step3", (-0.02, 0.0), -0.004, (0.285, 0.33))
@@ -142,8 +143,8 @@ panel("back_tower_cap", (0.0, 0.065), (0.0, 0.075), 0.33, plane="XY")
 # 4. Left cantilever: a long panel shooting out sideways, sitting on a thin tray.
 panel("cantilever", (-0.19, -0.07), 0.02, (0.12, 0.185))
 panel("cantilever_tray", (-0.18, -0.07), (0.02, 0.06), 0.12, plane="XY")
-panel("upper_arm", (-0.115, -0.07), 0.01, (0.252, 0.265))
-panel("upper_arm_drop", (-0.09, -0.08), 0.01, (0.235, 0.252))
+panel("upper_arm", (-0.115, -0.07), 0.01, (0.24, 0.252))
+panel("upper_arm_drop", (-0.09, -0.08), 0.01, (0.225, 0.24))
 
 # 5. Lower left box (open top) behind the cantilever.
 panel("lowbox_front", (-0.155, -0.075), 0.035, (0, 0.13))
@@ -153,22 +154,30 @@ panel("lowbox_left", -0.155, (0.035, 0.08), (0, 0.13), plane="YZ")
 panel("fin_a", (-0.07, -0.01), -0.06, (0, 0.17))
 panel("fin_b", -0.04, (-0.095, -0.025), (0, 0.17), plane="YZ")
 # ...and the open stepped box it carries.
-panel("finbox_front", (-0.085, -0.02), -0.095, (0.10, 0.165))
-panel("finbox_left", -0.085, (-0.095, -0.06), (0.10, 0.175), plane="YZ")
-panel("finbox_right", -0.02, (-0.095, -0.06), (0.09, 0.16), plane="YZ")
+panel("finbox_front", (-0.15, -0.075), -0.07, (0.10, 0.165))
+panel("finbox_left", -0.15, (-0.07, -0.035), (0.10, 0.175), plane="YZ")
+panel("finbox_right", -0.075, (-0.07, -0.035), (0.09, 0.16), plane="YZ")
 
 # 7. The folded zig-zag shards between the slabs (the sharp triangles in every photo).
-tri("shard_a", [(-0.075, 0.0, 0.215), (-0.04, -0.05, 0.235), (0.0, 0.0, 0.21)])
-tri("shard_b", [(-0.075, 0.0, 0.17), (-0.035, -0.045, 0.19), (0.0, 0.0, 0.165)])
+def chevron(name, z_edge, z_tip):
+    """A folded V: two triangles meeting in a valley at x -0.04, 1.5 cm below the outer edges."""
+    tip = (-0.04, -0.07, z_tip)
+    valley = (-0.04, 0.0, z_edge - 0.015)
+    tri(name + "_l", [(-0.075, 0.0, z_edge), valley, tip])
+    tri(name + "_r", [valley, (0.0, 0.0, z_edge), tip])
+
+
+chevron("shard_a", 0.19, 0.205)
+chevron("shard_b", 0.14, 0.155)
 # Tall blade seen edge-on in front of the left slab (missing in v1).
 panel("front_blade", -0.065, (-0.06, 0.0), (0, 0.26), plane="YZ")
 
 # 8. Right floating cluster: interlocking panels hanging off the core at mid-height.
-panel("cluster_front", (0.10, 0.19), 0.005, (0.15, 0.19))
+panel("cluster_front", (0.10, 0.19), 0.005, (0.135, 0.17))
 panel("cluster_mid", (0.11, 0.20), 0.035, (0.09, 0.16))
-panel("cluster_back", (0.09, 0.17), 0.06, (0.155, 0.20))
-panel("cluster_x1", 0.125, (-0.005, 0.07), (0.07, 0.185), plane="YZ")
-panel("cluster_x2", 0.165, (-0.005, 0.07), (0.06, 0.19), plane="YZ")
+panel("cluster_back", (0.09, 0.17), 0.06, (0.135, 0.175))
+panel("cluster_x1", 0.125, (-0.005, 0.07), (0.07, 0.165), plane="YZ")
+panel("cluster_x2", 0.165, (-0.005, 0.07), (0.06, 0.17), plane="YZ")
 panel("cluster_floor", (0.07, 0.19), (0.0, 0.06), 0.09, plane="XY")
 panel("cluster_drop", (0.15, 0.19), 0.04, (0.06, 0.11))
 panel("right_wing", (0.065, 0.10), 0.0, (0, 0.165))
