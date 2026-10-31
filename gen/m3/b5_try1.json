@@ -1,0 +1,10 @@
+{
+ "prompt": "Photoreal architectural film shot. Follow the reference video exactly: the same camera path, the same building silhouette and proportions, the same timing. The white foam-board architectural model transforms from the ground up into a real, full-scale board-formed concrete building with dark recessed window openings, standing on a rugged landscape of dark weathered rock that matches the dark bark shapes around it. Warm low evening sun, soft natural shadows, light haze, cinematic and calm. Keep the building's stepped top, folded facade fins and right-hand cantilevered cluster. No people, no text, no extra buildings, no camera shake.",
+ "reference_video_urls": [
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793418356610-z584ay0ji0m.mp4"
+ ],
+ "resolution": "480p",
+ "aspect_ratio": "16:9",
+ "duration": 7,
+ "generate_audio": false
+}

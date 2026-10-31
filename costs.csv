@@ -1,2 +1,3 @@
 date,model,input,out,credits,usd,note
 2026-10-31T02:20:53.903Z,bytedance/seedance-2-5,gen/m0/test.json,gen/m0/test.mp4,140.0,0.700,M0 smoke: t2v 5s 480p no audio
+2026-10-31T03:51:52.452Z,bytedance/seedance-2-5,gen/m3/b5_try1.json,gen/m3/b5_try1.mp4,238.0,1.190,M3 B5 realism v2v-ish 480p 7s + 7s ref
