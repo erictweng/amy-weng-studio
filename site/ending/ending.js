@@ -177,7 +177,7 @@
     if (!FONT) return;
     const prev = live.get(id); if (prev) { prev.alive = false; prev.g.remove(); prev.mask.remove(); }
     const b = boxes[id], label = LABELS[id].text;
-    const size = 0.75 * Math.max(34, Math.min(62, (b.x1 - b.x0) * 0.42));     // Eric: 25% smaller than v1
+    const size = 0.6 * 0.75 * Math.max(34, Math.min(62, (b.x1 - b.x0) * 0.42));   // Eric: 25% smaller than v1, then 40% smaller
     const k = size / FONT.p.lh * 1.15;                                         // font units -> render px
     const { strokes, width } = layoutText(label);
     const wpx = width * k, asc = 22 * k, desc = (/[gjpqyf]/.test(label) ? 10 : 2) * k;
@@ -237,7 +237,8 @@
       seq.forEach((s) => s.copies.forEach((p) => (p.style.strokeDashoffset = 0))); return;
     }
     const total = seq.reduce((a, s) => a + s.len, 0);
-    const dur = Math.max(650, Math.min(1700, (total / SPEED) * 1000));
+    const SIZE0 = 0.75 * Math.max(34, Math.min(62, (b.x1 - b.x0) * 0.42)) / FONT.p.lh * 1.15;   // pace of the previous size
+    const dur = Math.max(650, Math.min(1700, ((total * SIZE0 / k) / SPEED) * 1000)) / 2;          // Eric: 2x faster
     const t0 = performance.now();
     const step = (now) => {
       if (!entry.alive) return;
@@ -259,7 +260,7 @@
     live.delete(id); e.alive = false;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) { e.g.remove(); e.mask.remove(); return; }
     // Eric: keep the erasing motion, no eraser drawn: the ink is rubbed out along a scrubbing path
-    const T = Math.max(900, Math.min(1600, e.ib.width * 9));
+    const T = Math.max(900, Math.min(1600, (e.ib.width / 0.6) * 9)) / 2;   // Eric: 2x faster (pace of the previous size)
     const x0 = e.ib.x - 4, x1 = e.ib.x + e.ib.width + 4;
     const r = Math.max(8, e.ib.height * 0.3);
     const yTop = e.ib.y + r * 0.55, yBot = e.ib.y + e.ib.height - r * 0.55;     // scrub covers the whole ink box
