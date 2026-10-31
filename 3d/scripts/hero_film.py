@@ -42,7 +42,7 @@ FPS = 24
 BEATS = {"B1": (1, 144), "B2": (145, 216), "B3": (217, 288), "B4": (289, 396), "B5": (397, 516), "B6": (517, 564)}
 END = BEATS["B6"][1]
 AIM = Vector((0.0, 0.0, 0.16))   # middle of the model
-SHIFT_R, SHIFT_L = -0.17, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
+SHIFT_R, SHIFT_L = -0.14, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
 
 
 def ease(t):  # smoothstep: starts and stops gently
@@ -69,7 +69,7 @@ def camera_at(f):
     if f <= BEATS["B1"][1]:
         t = span(f, "B1")
         ang = lerp(-45, 35, ease_out(t))          # 80 degrees of circling
-        dist = lerp(0.52, 1.10, 1 - (1 - t) ** 2)  # close-up (0.30 m was inside the fins) -> full model; front-loaded so the top clears by ~f60
+        dist = lerp(0.62, 1.10, 1 - (1 - t) ** 2)  # close-up (0.30 m was inside the fins) -> full model; front-loaded so the top clears by ~f60
         h = lerp(0.0, 0.13, 1 - (1 - t) ** 2)     # eye level in the middle -> slightly above
         sx = lerp(0.0, SHIFT_R, ease(t))          # model drifts to the right of frame
     elif f <= BEATS["B2"][1]:
@@ -77,12 +77,12 @@ def camera_at(f):
     elif f <= BEATS["B3"][1]:
         # orbit 15 deg toward the hinge side while it opens, so the gap behind the slab faces the lens
         t = ease(span(f, "B3"))
-        ang, dist, h, sx = lerp(35, 50, t), 1.10, lerp(0.13, 0.20, t), lerp(SHIFT_R, SHIFT_L, t)
+        ang, dist, h, sx = lerp(35, 62, t), 1.10, lerp(0.13, 0.20, t), lerp(SHIFT_R, SHIFT_L, t)
     elif f <= BEATS["B4"][1]:
-        ang, dist, h, sx = 50, 1.10, 0.20, SHIFT_L
+        ang, dist, h, sx = 62, 1.10, 0.20, SHIFT_L
     else:  # B5-B6: centre up and drift slowly so the new materials catch the light
         t = ease(span(min(f, BEATS["B5"][1]), "B5"))
-        ang, dist, h, sx = lerp(50, 20, t), lerp(1.10, 1.25, t), lerp(0.20, 0.13, t), lerp(SHIFT_L, 0.0, t)
+        ang, dist, h, sx = lerp(62, 20, t), lerp(1.10, 1.38, t), lerp(0.20, 0.13, t), lerp(SHIFT_L, 0.0, t)
     return ang, dist, h, sx
 
 
@@ -121,12 +121,19 @@ def bark_material():
     vor = nt.nodes.new("ShaderNodeTexVoronoi"); vor.inputs["Scale"].default_value = 40
     vor.feature = "DISTANCE_TO_EDGE"
     ramp = nt.nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].color = (0.05, 0.035, 0.025, 1)   # dark cracks
-    ramp.color_ramp.elements[1].color = (0.30, 0.25, 0.20, 1)     # grey-brown plates
+    ramp.color_ramp.elements[0].color = (0.015, 0.011, 0.008, 1)  # deep cracks
+    ramp.color_ramp.elements[1].color = (0.068, 0.050, 0.035, 1)  # #4A3F35 plates (linear)
+    warm = ramp.color_ramp.elements.new(0.8); warm.color = (0.147, 0.070, 0.040, 1)  # #6B4A38 rusty patches
     bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.9
-    nt.links.new(tex.outputs["Object"], noise.inputs["Vector"])
-    nt.links.new(tex.outputs["Object"], vor.inputs["Vector"])
-    nt.links.new(vor.outputs["Distance"], ramp.inputs["Fac"])
+    # stretch the pattern 4:1 along the plate (x) so cracks run as long fibrous furrows
+    mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (0.25, 1.0, 1.0)
+    nt.links.new(tex.outputs["Object"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], noise.inputs["Vector"])
+    nt.links.new(noise.outputs["Color"], vor.inputs["Vector"])  # noise-warped cells = organic plates
+    mixf = nt.nodes.new("ShaderNodeMath"); mixf.operation = "MULTIPLY"
+    nt.links.new(vor.outputs["Distance"], mixf.inputs[0]); mixf.inputs[1].default_value = 1.0
+    nt.links.new(noise.outputs["Fac"], mixf.inputs[1])
+    nt.links.new(mixf.outputs["Value"], ramp.inputs["Fac"])
     nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
     nt.links.new(vor.outputs["Distance"], bump.inputs["Height"])
     nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
@@ -168,9 +175,9 @@ pieces = [
     bark("bark_L5", (-0.245, -0.055, 0.175), (0.16, 0.07, 0.025), (0, -2, -4)),   # the overhanging ledge
     bark("bark_L6", (-0.30, -0.09, 0.03), (0.07, 0.06, 0.06), (0, 0, 30)),
     # right: a slab leaning up toward +x behind the cluster, a chunk propping it, one in front
-    bark("bark_R_lean", (0.22, 0.10, 0.06), (0.25, 0.09, 0.025), (0, -22, 0)),
+    bark("bark_R_lean", (0.22, 0.10, 0.06), (0.25, 0.18, 0.038), (0, -22, 0)),
     bark("bark_R_prop", (0.29, 0.10, 0.03), (0.06, 0.07, 0.06), (0, 0, 15)),
-    bark("bark_R_front", (0.13, -0.11, 0.022), (0.11, 0.05, 0.045), (0, 0, -10)),
+    bark("bark_R_front", (0.17, -0.145, 0.022), (0.11, 0.05, 0.045), (0, 0, -10)),
 ]
 
 # Rise from under the floor (the floor hides them), staggered, during the first 60% of B5.
@@ -199,13 +206,13 @@ def foam_to_concrete(mat):
     tex = nt.nodes.new("ShaderNodeTexCoord")
     # board-formed concrete: horizontal board bands (wave) + mottling (noise)
     wave = nt.nodes.new("ShaderNodeTexWave"); wave.wave_type = "BANDS"; wave.bands_direction = "Z"
-    wave.inputs["Scale"].default_value = 40; wave.inputs["Distortion"].default_value = 2
-    noise = nt.nodes.new("ShaderNodeTexNoise"); noise.inputs["Scale"].default_value = 90
+    wave.inputs["Scale"].default_value = 350; wave.inputs["Distortion"].default_value = 0.4  # ~2.5 mm boards = ~25 cm at 1:100
+    noise = nt.nodes.new("ShaderNodeTexNoise"); noise.inputs["Scale"].default_value = 25
     mixc = nt.nodes.new("ShaderNodeMix"); mixc.data_type = "RGBA"; mixc.blend_type = "MULTIPLY"
-    mixc.inputs["Factor"].default_value = 0.25
+    mixc.inputs["Factor"].default_value = 0.12
     ramp = nt.nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].color = (0.42, 0.40, 0.37, 1)
-    ramp.color_ramp.elements[1].color = (0.66, 0.64, 0.60, 1)
+    ramp.color_ramp.elements[0].color = (0.17, 0.16, 0.145, 1)   # weathered patches
+    ramp.color_ramp.elements[1].color = (0.26, 0.245, 0.22, 1)   # ~#8A857D: clearly darker than the foam
     bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.25
     nt.links.new(tex.outputs["Object"], wave.inputs["Vector"])
     nt.links.new(tex.outputs["Object"], noise.inputs["Vector"])
@@ -221,20 +228,20 @@ def foam_to_concrete(mat):
     line = nt.nodes.new("ShaderNodeValue"); line.name = "wipe_z"
     sub = nt.nodes.new("ShaderNodeMath"); sub.operation = "SUBTRACT"
     fac = nt.nodes.new("ShaderNodeMapRange")
-    fac.inputs["From Min"].default_value, fac.inputs["From Max"].default_value = 0.003, -0.003
+    fac.inputs["From Min"].default_value, fac.inputs["From Max"].default_value = 0.004, -0.004
     nt.links.new(geo.outputs["Position"], sep.inputs["Vector"])
     nt.links.new(sep.outputs["Z"], sub.inputs[0])
     nt.links.new(line.outputs["Value"], sub.inputs[1])
     nt.links.new(sub.outputs["Value"], fac.inputs["Value"])
     # warm band right at the line
     band = nt.nodes.new("ShaderNodeMapRange")
-    band.inputs["From Min"].default_value, band.inputs["From Max"].default_value = 0.0, 0.006
+    band.inputs["From Min"].default_value, band.inputs["From Max"].default_value = 0.0, 0.011
     band.inputs["To Min"].default_value, band.inputs["To Max"].default_value = 1.0, 0.0
     absn = nt.nodes.new("ShaderNodeMath"); absn.operation = "ABSOLUTE"
     nt.links.new(sub.outputs["Value"], absn.inputs[0])
     nt.links.new(absn.outputs["Value"], band.inputs["Value"])
     glow = nt.nodes.new("ShaderNodeEmission")
-    glow.inputs["Color"].default_value = (1.0, 0.55, 0.25, 1); glow.inputs["Strength"].default_value = 4
+    glow.inputs["Color"].default_value = (1.0, 0.42, 0.12, 1); glow.inputs["Strength"].default_value = 6
     m1 = nt.nodes.new("ShaderNodeMixShader")
     m2 = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(fac.outputs["Result"], m1.inputs["Fac"])
@@ -251,6 +258,16 @@ def foam_to_concrete(mat):
 
 
 foam_to_concrete(bpy.data.materials["FoamBoard"])
+
+# Light: softer key (smaller floor hotspot); it warms up as the building becomes real.
+key = next(o for o in bpy.data.objects if o.type == "LIGHT" and o.data.energy == 50)
+key.data.size = 1.2
+key.data.energy = 40
+key.data.color = (1, 1, 1); key.data.keyframe_insert("color", frame=B5a)
+key.data.color = (1.0, 0.86, 0.72); key.data.keyframe_insert("color", frame=B5b)
+for attr in ("use_raytracing", "use_shadows"):
+    if hasattr(scene.eevee, attr):
+        setattr(scene.eevee, attr, True)  # better contact shadows / AO in EEVEE Next
 
 # ---------------------------------------------------------------- camera rig
 cam_data = bpy.data.cameras.new("HeroCam")
