@@ -116,18 +116,18 @@ def tri(name, pts):
 
 # 1. Core: a square tube, the "spine" everything else hangs off. Open top.
 # v5: the video shows empty space behind the opened right slab above ~16 cm, so the core stops there.
-panel("core_front", (-0.005, 0.065), 0.0, (0, 0.16))
-panel("core_back", (-0.005, 0.065), 0.07, (0, 0.16))
-panel("core_left", -0.005, (0, 0.07), (0, 0.16), plane="YZ")
-panel("core_right", 0.065, (0, 0.07), (0, 0.16), plane="YZ")
+# v6: moved behind the LEFT slab; at x>0 the video shows empty space once the right slab swings.
+panel("core_back", (-0.07, -0.005), 0.07, (0, 0.16))
+panel("core_left", -0.07, (0, 0.07), (0, 0.16), plane="YZ")
+panel("core_right", -0.005, (0, 0.07), (0, 0.16), plane="YZ")
 
 # 2. The two tall front slabs that rise past the core: stepped top on the left, hook on the right.
 panel("slab_left", (-0.07, 0.0), -0.004, (0, 0.285),
       cuts=[((-0.065, -0.03), (0.277, 0.283)),          # long thin slot
             ((-0.025, 0.0), (0.232, 0.247)),             # left half of the big window
-            ((-0.055, -0.012), (0.072, 0.080)),          # lower double-bar window
-            ((-0.055, -0.012), (0.058, 0.066)),
-            ((-0.012, -0.008), (0.058, 0.080))])         # its vertical slot
+            ((-0.055, -0.012), (0.098, 0.108)),          # lower double-bar window (heights disputed:
+            ((-0.055, -0.012), (0.084, 0.094)),          #  photo reads ~0.06-0.11, video ~0.12-0.135)
+            ((-0.012, -0.008), (0.084, 0.108))])         # its vertical slot
 panel("slab_left_step1", (-0.07, -0.045), -0.004, (0.285, 0.30))
 panel("slab_left_step2", (-0.045, -0.02), -0.004, (0.285, 0.315))
 panel("slab_left_step3", (-0.02, 0.0), -0.004, (0.285, 0.33))
@@ -152,7 +152,7 @@ panel("lowbox_left", -0.155, (0.035, 0.08), (0, 0.11), plane="YZ")
 
 # 6. Front cross fin: two panels crossing in plan, landing on the ground (an "X" footprint).
 panel("fin_a", (-0.07, -0.01), -0.06, (0, 0.045))
-panel("fin_b", -0.04, (-0.095, -0.025), (0, 0.045), plane="YZ")
+panel("fin_b", -0.04, (-0.065, -0.025), (0, 0.045), plane="YZ")
 # ...and the open stepped box it carries.
 panel("finbox_front", (-0.15, -0.075), -0.07, (0.10, 0.165))
 panel("finbox_left", -0.15, (-0.07, -0.035), (0.10, 0.175), plane="YZ")
@@ -167,22 +167,23 @@ def chevron(name, z_edge, z_tip):
     tri(name + "_r", [valley, (0.0, 0.0, z_edge), tip])
 
 
-chevron("shard_a", 0.19, 0.205)
-chevron("shard_b", 0.095, 0.11)
+chevron("shard_a", 0.225, 0.24)
+chevron("shard_b", 0.18, 0.195)  # above the folded leaf (0.165)
 # Tall blade seen edge-on in front of the left slab (missing in v1).
 panel("front_blade", -0.065, (-0.06, 0.0), (0, 0.26), plane="YZ")
 
 # 8. Right leaf + the cluster riding on it. In the video the leaf folds across the front and
 # the cluster ends up hidden BEHIND it, so the cluster sits on the camera side (-y) of the leaf.
 leaf = [
-    panel("right_wing", (0.065, 0.135), -0.004, (0, 0.165)),
-    panel("cluster_front", (0.10, 0.19), -0.012, (0.135, 0.17)),
-    panel("cluster_mid", (0.11, 0.20), -0.03, (0.09, 0.16)),
-    panel("cluster_back", (0.09, 0.17), -0.05, (0.135, 0.175)),
-    panel("cluster_x1", 0.125, (-0.055, -0.007), (0.07, 0.165), plane="YZ"),
-    panel("cluster_x2", 0.165, (-0.055, -0.007), (0.06, 0.17), plane="YZ"),
-    panel("cluster_floor", (0.07, 0.19), (-0.055, -0.007), 0.09, plane="XY"),
-    panel("cluster_drop", (0.15, 0.19), -0.04, (0.06, 0.11)),
+    # v6: cluster kept inside x <= 0.125 so, folded, it fits between front_blade and the seam.
+    panel("right_wing", (0.065, 0.135), -0.004, (0, 0.165)),  # 0.075 wide hit finbox when folded
+    panel("cluster_front", (0.08, 0.125), -0.012, (0.135, 0.165)),
+    panel("cluster_mid", (0.085, 0.125), -0.03, (0.09, 0.16)),
+    panel("cluster_back", (0.075, 0.12), -0.05, (0.135, 0.165)),
+    panel("cluster_x1", 0.09, (-0.055, -0.007), (0.07, 0.165), plane="YZ"),
+    panel("cluster_x2", 0.115, (-0.055, -0.007), (0.06, 0.165), plane="YZ"),
+    panel("cluster_floor", (0.07, 0.125), (-0.055, -0.007), 0.09, plane="XY"),
+    panel("cluster_drop", (0.10, 0.125), -0.04, (0.06, 0.11)),
 ]
 
 # 9. Lower-left sawtooth stair (seen in every video frame, hidden in the front photo).
@@ -289,6 +290,28 @@ scene.view_settings.view_transform = "AgX" if "AgX" in [v.identifier for v in sc
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "3d", "cousin_model.blend"))
 print("panels:", len(coll.objects))
+
+if "--collide" in ARGS:
+    # Numeric check: do any MOVING parts intersect any STATIC parts in each state?
+    # BVH overlap tests triangles, so it catches pass-throughs a render can hide.
+    from mathutils.bvhtree import BVHTree
+    moving = {o.name for o in hinge_A.children_recursive if o.type == "MESH"}
+    meshes = [o for o in coll.objects if o.type == "MESH"]
+    dg = bpy.context.evaluated_depsgraph_get()
+    for st in STATES:
+        set_state(st)
+        dg = bpy.context.evaluated_depsgraph_get()
+        trees = {}
+        for o in meshes:
+            bm = bmesh.new(); bm.from_object(o, dg); bm.transform(o.matrix_world)
+            trees[o.name] = BVHTree.FromBMesh(bm); bm.free()
+        hits = sorted({tuple(sorted((m, n))) for m in moving for n in trees
+                       if n not in moving and trees[m].overlap(trees[n])})
+        # Parts that meet slab_right along the hinge seam (x = 0) touch by design.
+        seam = [h for h in hits if "slab_right" in h and any(k in h[0] for k in ("slab_left", "shard_"))]
+        real = [h for h in hits if h not in seam]
+        print(f"COLLIDE {st}: {len(real)} real {real} | {len(seam)} seam contacts")
+    set_state("closed")
 
 if "--states" in ARGS:
     pivot.animation_data_clear()
