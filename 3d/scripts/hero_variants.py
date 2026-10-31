@@ -62,7 +62,7 @@ def setattr_path(owner, path, v):
 ramp(SUN.data, "energy", 0.0, SUN.data.energy)
 ramp(MOON.data, "energy", 0.0, MOON.data.energy)
 # the interior lamp and the night exposure arrive WITH the sky (a lit window in the grey studio read wrong)
-ramp(lamp.data, "energy", 0.0, lamp.data.energy, GEN_A + 72, GEN_B)
+ramp(lamp.data, "energy", 0.0, lamp.data.energy, GEN_A + 96, GEN_B)   # after the sky starts (was ahead at 440)
 for o in AREAS:
     ramp(o.data, "energy", AREA_E[o.name], o.data.energy)
 ramp(sc, "view_settings.exposure", 0.0, sc.view_settings.exposure, GEN_A + 72, GEN_B)
