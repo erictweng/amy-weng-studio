@@ -113,3 +113,8 @@ Costs are for **one 10-second clip at 1080p** unless noted.
 - vidirect.org (Wan API rates); lilting.ch (Wan on M1 Max benchmark)
 - perkstack.co (Hailuo 2.3 Pro); costgoat.com (Sora 2 shutdown)
 - cozyclay.org, seedance.tv (clay/white-model references for camera control)
+
+## Rules from Eric (2026-10-30)
+- No kie.ai/AI generation until Eric approves the Blender blocking. Blender first, always.
+- Site layout: keep the right side of the hero free for a "Let's build" contact bar (building stays left of ~0.6 frame width from B4 on).
+- Opening beat (B3, ~9-12 s): camera pans clockwise (right to left) in sync with the opening. Then textures (B5), then terrain + descent (B6-B8, 8 m ledge).
