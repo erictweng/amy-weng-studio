@@ -1,0 +1,10 @@
+{
+ "prompt": "Photoreal architectural film shot. Follow the reference video exactly: the same camera path and timing, the same building silhouette and proportions, the same positions of every object. A real board-formed grey concrete building, its hinged wing swung open, stands on a natural rock ledge about 8 metres high, flanked by large stacked rock formations. The landscape builds up from the bottom: a calm lake at the foot of the ledge, a green grass meadow, then soft daylight sky. The camera glides down to a person's eye level on the lake's right shore. In the final view: the lake on the left with a single grey boulder standing in the water, the building on its ledge in the centre, a small pink flowering bush on the shore, and one apple tree with red apples on the grass to the right of the ledge, about 10 metres from the camera. Clear neutral daylight, realistic scale, calm and minimal, cinematic. No people, no text, no extra buildings, no extra trees, no miniature or tabletop look, no camera shake.",
+ "reference_video_urls": [
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793429934859-c1yvj792fwp.mp4"
+ ],
+ "resolution": "480p",
+ "aspect_ratio": "16:9",
+ "duration": 10,
+ "generate_audio": false
+}
