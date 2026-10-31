@@ -256,6 +256,47 @@ def foam_to_concrete(mat):
 
 foam_to_concrete(bpy.data.materials["FoamBoard"])
 
+
+# Opening readability: whatever the opening REVEALS gets a darker interior tone, so when it swings
+# open a dark "inside" appears instead of white-on-white. Found by ray casting from the open-hold
+# camera: faces visible with the model open but not with it closed = newly revealed.
+import collections
+
+
+def interior_faces():
+    a_, d_, h_, _s = camera_at(BEATS["B4"][0] + 20)
+    eye = AIM + Vector((d_ * math.sin(math.radians(a_)), -d_ * math.cos(math.radians(a_)), h_))
+    model = [o for o in G["coll"].objects if o.type == "MESH"]
+    names = {o.name for o in model}
+
+    def visible(state):
+        set_state(state); bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        seen = collections.Counter()
+        for i in range(160):
+            for j in range(160):
+                tgt = Vector((-0.22 + 0.44 * i / 159, -0.11 + 0.22 * ((i * 7 + j) % 160) / 159, 0.34 * j / 159))
+                hit, loc, n_, idx, ob, _ = scene.ray_cast(dg, eye, (tgt - eye).normalized())
+                if hit and ob.name in names:
+                    seen[(ob.name, idx)] += 1
+        return seen
+    vo, vc = visible("open"), visible("closed")
+    # a face counts as revealed if the opening at least doubles how much of it the camera sees
+    revealed = {k for k, n_ in vo.items() if n_ >= 4 and n_ >= 2 * vc.get(k, 0)}
+    set_state("closed")
+    inner = FOAM.copy(); inner.name = "FoamInterior"
+    inner.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.16, 0.155, 0.15, 1)  # ~45% grey
+    for o in model:
+        o.data.materials.append(inner)
+    for name, idx in revealed:
+        o = bpy.data.objects[name]
+        o.data.polygons[idx].material_index = len(o.data.materials) - 1
+    print("interior faces:", len(revealed))
+
+
+FOAM = bpy.data.materials["FoamBoard"]
+interior_faces()
+
 # Light: softer key (smaller floor hotspot); it warms up as the building becomes real.
 key = next(o for o in bpy.data.objects if o.type == "LIGHT" and o.data.energy == 50)
 key.data.size = 1.2
@@ -359,6 +400,20 @@ for cx, cy in [(-0.35, -0.30), (0.30, -0.31), (-0.46, 0.05), (0.46, -0.12), (0.1
             v.co.z *= sq; v.co.x *= random.uniform(0.9, 1.3) if False else 1.15
         bmesh.ops.translate(bm, vec=(x_, y_, GROUND_Z + rr * sq * 0.4), verts=bm.verts)
         lumpy(f"boulder_{k}", bm, ROCK, rr * 0.35, max(0.01, rr * 0.6)); k += 1
+
+
+# Rock masses straddling the ledge's top edge (Eric's 8 m ledge must not read as a wall): they rise
+# 0.5-1.5 m above the top line and bulge in and out, all well outside the building's footprint.
+random.seed(41)
+for i, (x_, y_) in enumerate([(-0.36, -0.255), (-0.22, -0.26), (0.05, -0.262), (0.26, -0.258), (0.38, -0.25),
+                              (-0.405, -0.12), (0.405, 0.05), (-0.405, 0.15)]):
+    rr = random.uniform(0.022, 0.038)
+    rise = random.uniform(0.005, 0.015)
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=rr)
+    for v in bm.verts:
+        v.co.z *= 1.6                                   # taller than wide: a rock spur, not a ball
+    bmesh.ops.translate(bm, vec=(x_, y_, rise - rr * 1.6), verts=bm.verts)
+    lumpy(f"edge_spur_{i}", bm, ROCK, rr * 0.3, 0.015)
 
 # rock lumps breaking the cliff's top edge (kept clear of the building and bark; collision-checked)
 for i, (x, y, r_) in enumerate([(-0.02, -0.24, 0.035), (0.17, -0.235, 0.03), (0.33, -0.12, 0.04)]):
