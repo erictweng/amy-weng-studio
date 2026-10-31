@@ -126,7 +126,7 @@
   const NS = "http://www.w3.org/2000/svg";
   let FONT = null;
   fetch("vendor/SatisfySL.json").then((r) => r.json()).then((f) => (FONT = f));
-  const NIB = { copies: 6, width: 1.25, angle: -45, stroke: 0.42 };   // in font units
+  const NIB = { copies: 9, width: 2.3, angle: -40, stroke: 0.5 };    // in font units: heavier down-strokes
   const SPEED = 95;                                                   // font units per second of pen travel
   const live = new Map();                                             // id -> {g, mask, alive}
   let uid = 0;
@@ -143,14 +143,21 @@
   }
 
   function layoutText(text) {
-    // returns [{d, x, y}] in font units with baseline at y = 0, plus total width
+    // like Vara: each glyph is placed by its real ink box and advanced by its ink width, so script
+    // letters join up instead of floating apart. Returns strokes in font units (baseline y = 0).
+    const probe = document.createElementNS(NS, "g"); svg.appendChild(probe);
     const out = []; let x = 0;
     for (const ch of text) {
-      if (ch === " ") { x += FONT.p.space; continue; }
-      const g = FONT.c[ch.charCodeAt(0)]; if (!g) continue;
-      for (const p of g.paths) out.push({ d: p.d, x: x + p.mx, y: -p.my });
-      x += g.w + 1.2;
+      if (ch === " ") { x += FONT.p.space * 0.8; continue; }
+      const gl = FONT.c[ch.charCodeAt(0)]; if (!gl) continue;
+      const g = document.createElementNS(NS, "g"); probe.appendChild(g);
+      gl.paths.forEach((p) => { const e = document.createElementNS(NS, "path"); e.setAttribute("d", p.d);
+        e.setAttribute("transform", `translate(${p.mx} ${-p.my})`); g.appendChild(e); });
+      const bb = g.getBBox();
+      for (const p of gl.paths) out.push({ d: p.d, x: x - bb.x + p.mx, y: -p.my });
+      x += bb.width + 0.35;
     }
+    probe.remove();
     return { strokes: out, width: x };
   }
 
@@ -162,9 +169,12 @@
     const k = size / FONT.p.lh * 1.15;                                         // font units -> render px
     const { strokes, width } = layoutText(label);
     const wpx = width * k, asc = 22 * k, desc = (/[gjpqyf]/.test(label) ? 10 : 2) * k;
-    // placement: centred a clear gap above the object (measured from the descenders); beside the top if no room
+    // placement: centred a clear gap above the object (measured from the descenders); beside the top if
+    // there is no comfortable room above (the building's spire); the rock's label goes BELOW it, over
+    // the calm water, instead of over the busy cliff
     let x = (b.x0 + b.x1) / 2 - wpx / 2, y = b.y0 - 12 - desc;
-    if (y - asc < 8) {
+    if (id === "rock") { y = b.y1 + 26 + asc; x = b.x0 + 4; }
+    else if (y - asc < 40) {
       y = b.y0 + asc + 6;
       let edge = b.x0; const kk = names.indexOf(id);
       for (let yy = Math.max(0, (y - asc) | 0); yy < Math.min(H, y + 4); yy++)
@@ -242,16 +252,16 @@
       </g>`;
     svg.appendChild(er);
     const T = Math.max(900, Math.min(1600, e.wpx * 9));
-    const x0 = e.x - 6, x1 = e.x + e.wpx + 6, yTop = e.y - e.asc * 0.95, yBot = e.y + e.k * 6;
+    const x0 = e.x - 6, x1 = e.x + e.wpx + 6, yTop = e.y - e.asc * 0.75, yBot = e.y + e.k * 4;
     const strokesN = Math.max(4, Math.round(e.wpx / 14));
-    const r = Math.max(7, (yBot - yTop) * 0.34);
+    const r = Math.max(8, (yBot - yTop) * 0.42);
     let lastX = null, lastY = null;
     const t0 = performance.now();
     const step = (now) => {
       const u = Math.min(1, (now - t0) / T);
       const px = x0 + (x1 - x0) * u;
       const py = yTop + (yBot - yTop) * (0.5 - 0.5 * Math.cos(u * strokesN * Math.PI * 2));   // up-down scrub
-      er.setAttribute("transform", `translate(${px} ${py - sz * 0.2})`);
+      er.setAttribute("transform", `translate(${px} ${py})`);
       // rub out along the path since the last frame
       const steps = lastX == null ? 1 : Math.ceil(Math.hypot(px - lastX, py - lastY) / (r * 0.5)) || 1;
       for (let i = 1; i <= steps; i++) {
@@ -263,7 +273,7 @@
       lastX = px; lastY = py;
       if (u < 1) return requestAnimationFrame(step);
       e.g.remove(); e.mask.remove();
-      er.style.transition = "opacity .25s"; er.style.opacity = 0; setTimeout(() => er.remove(), 260);
+      er.remove();                                   // gone the moment the last ink is rubbed out
     };
     requestAnimationFrame(step);
   }
