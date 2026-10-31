@@ -240,7 +240,7 @@ def set_state(name):
     bpy.context.view_layer.update()
 
 # ---------------------------------------------------------------- stage
-bpy.ops.mesh.primitive_plane_add(size=4, location=(0, 0, 0))
+bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, 0))  # M2: big enough that no edge is in shot
 floor = bpy.context.object
 floor.name = "stage_floor"
 dark = bpy.data.materials.new("Backdrop")
@@ -262,7 +262,7 @@ fill.rotation_euler = (math.radians(75), 0, math.radians(65))
 world = bpy.data.worlds.new("World")
 scene.world = world
 world.use_nodes = True
-world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.02, 0.02, 0.022, 1)
+world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.035, 0.035, 0.037, 1)  # = floor, no horizon seam
 
 # Camera on an orbit: an Empty at the model's centre spins; the camera is its child.
 # Rotating one object (the pivot) is easier to reason about than animating a camera path.
@@ -378,15 +378,56 @@ if "--collide-anim" in ARGS:
                 bad.setdefault(pair, []).append(f)
     print("COLLIDE-ANIM:", "clean" if not bad else {k: (v[0], v[-1]) for k, v in bad.items()})
 
+def frame_union(frames, margin=0.10, elev=0.23):
+    """Aim at the centre of everything the model does over `frames`, then pull the camera back
+    until every vertex in every frame sits inside the frame with `margin` on each side.
+    One framing for the whole clip = no camera drift the visitor didn't ask for."""
+    from bpy_extras.object_utils import world_to_camera_view
+    meshes = [o for o in coll.objects if o.type == "MESH"]
+    pts = []
+    for f in frames:
+        scene.frame_set(f)
+        dg = bpy.context.evaluated_depsgraph_get()
+        for o in meshes:
+            ev = o.evaluated_get(dg)
+            pts += [ev.matrix_world @ v.co for v in ev.data.vertices]
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    pivot.location = (lo + hi) / 2
+    for _ in range(4):  # re-centre in screen space, then fit distance
+        for dist in [0.5 + 0.02 * i for i in range(80)]:
+            cam.location = (0, -dist, dist * elev)
+            bpy.context.view_layer.update()
+            uv = [world_to_camera_view(scene, cam, p) for p in pts]
+            xs, ys = [c.x for c in uv], [c.y for c in uv]
+            if min(xs) > margin and max(xs) < 1 - margin and min(ys) > margin and max(ys) < 1 - margin:
+                break
+        # nudge pivot so the union's screen centre lands at 0.5, 0.5
+        cx, cy = (min(xs) + max(xs)) / 2 - 0.5, (min(ys) + max(ys)) / 2 - 0.5
+        right = cam.matrix_world.to_3x3() @ Vector((1, 0, 0))
+        up = cam.matrix_world.to_3x3() @ Vector((0, 1, 0))
+        w = 2 * dist * math.tan(cam.data.angle / 2)
+        pivot.location += right * cx * w + up * cy * w * scene.render.resolution_y / scene.render.resolution_x
+    print(f"framed: dist {dist:.2f} m, x {min(xs):.2f}-{max(xs):.2f}, y {min(ys):.2f}-{max(ys):.2f}")
+
+
 if "--open-seq" in ARGS:
     # Fixed 3/4 camera, hinges animated. PNG frames: the site scrubs an image sequence on canvas.
+    # +35 deg: the swinging slab keeps a visible face the whole way (at 25 it went edge-on).
     pivot.animation_data_clear()
-    pivot.rotation_euler = (0, 0, math.radians(float(os.environ.get("OPEN_CAM_DEG", "25"))))
+    pivot.rotation_euler = (0, 0, math.radians(float(os.environ.get("OPEN_CAM_DEG", "35"))))
     key_open_sequence()
+    frame_union(range(1, OPEN_END + 1, 6))
     scene.frame_start, scene.frame_end = 1, OPEN_END
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = os.path.join(OUT, "open_seq", "")
-    bpy.ops.render.render(animation=True)
+    if "--preview" in ARGS:  # just the 12 review frames
+        for f in range(1, OPEN_END + 1, 13):
+            scene.frame_set(f)
+            scene.render.filepath = os.path.join(OUT, "open_seq_pv", f"{f:04d}.png")
+            bpy.ops.render.render(write_still=True)
+    else:
+        bpy.ops.render.render(animation=True)
     print("open sequence written:", OPEN_END, "frames")
 
 if "--states" in ARGS:
