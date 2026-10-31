@@ -216,14 +216,15 @@ def light_for(alt, evening=True):
     SUN.data.color = lerp3((1.0, 0.96, 0.9), (1.0, 0.45, 0.16), gold)
     SUN.data.angle = math.radians(0.6)
     night = 1 - smooth(-10, -4, alt)
-    MOON.data.energy = 1.3 * night; MOON.data.color = (0.62, 0.72, 1.0); aim(MOON, MOON_ALT, MOON_AZ)   # light comes FROM the visible moon
+    MOON.data.energy = 2.4 * night; MOON.data.color = (0.62, 0.72, 1.0); aim(MOON, MOON_ALT, MOON_AZ)   # light comes FROM the visible moon
     for o in AREAS:                                        # soft fill = skylight; small so the sun shadows show
-        o.data.energy = AREA_E[o.name] * (0.015 + 0.045 * night + 0.05 * tw + 0.10 * day)
+        o.data.energy = AREA_E[o.name] * (0.015 + 0.11 * night + 0.08 * tw + 0.10 * day)
     lamp.data.energy = (1.1 * (1 - smooth(-7, 1, alt))) if evening else 0.0   # lights on at dusk, off at dawn
-    night_z, night_h = (0.006, 0.009, 0.025), (0.012, 0.016, 0.035)
+    night_z, night_h = (0.012, 0.018, 0.045), (0.03, 0.04, 0.075)   # moonlit navy, not black
     zen = lerp3(lerp3(night_z, (0.06, 0.09, 0.22), tw), (0.18, 0.36, 0.75), day)
     hor = lerp3(lerp3(night_h, (0.85, 0.48, 0.38) if not evening else (0.75, 0.42, 0.45), tw), (0.60, 0.70, 0.85), day)
     hor = lerp3(hor, (1.0, 0.55, 0.30), gold * 0.8)
+    sc.view_settings.exposure = 1.0 * night + 0.4 * tw   # night/twilight camera exposure lift (like a night photo)
     stars = 1 - smooth(-14, -5, alt)                       # first stars at deep dusk, full at night
     world(hor, zen, 0.35 + 0.35 * tw + 0.4 * day, stars=stars, moon=MOON_D if alt < -9 else None)    # moon only once it's properly dark
 
