@@ -5,3 +5,4 @@ date,model,input,out,credits,usd,note
 2026-10-31T03:56:00Z,seedream/5-pro-image-to-image,gen/m3/still_2.json,(lost: run interrupted),14.0,0.070,M3 still 2 charged but file not saved (credit delta 1447->1433)
 2026-10-31T04:12:36.956Z,bytedance/seedance-2-5,gen/m3/end_try1.json,gen/m3/end_try1.mp4,340.0,1.700,M3 ending (cliff/water/nature/low POV) 480p 10s + 10s ref
 2026-10-31T05:06:00Z,bytedance/seedance-2-5,gen/m3/end_try2.json,(lost: tool timeout killed the waiter; no task id saved),340.0,1.700,charged (credits 1093->753) but result not downloaded
+2026-10-31T05:15:02.574Z,bytedance/seedance-2-5,gen/m3/end_try2.json,gen/m3/end_try2.mp4,340.0,1.700,M3 ending v6 retry (8 m ledge; river; bushes) 480p 10s+10s ref
