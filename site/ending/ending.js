@@ -153,9 +153,19 @@
       const g = document.createElementNS(NS, "g"); probe.appendChild(g);
       gl.paths.forEach((p) => { const e = document.createElementNS(NS, "path"); e.setAttribute("d", p.d);
         e.setAttribute("transform", `translate(${p.mx} ${-p.my})`); g.appendChild(e); });
-      const bb = g.getBBox();
-      for (const p of gl.paths) out.push({ d: p.d, x: x - bb.x + p.mx, y: -p.my });
-      x += bb.width + 0.35;
+      // place by the letter BODY (ink at or above the baseline), not the full box: descender loops of
+      // p / j / g / f swing far left and would push the letter away from its neighbour ("pro jects")
+      let lo = Infinity, hi = -Infinity;
+      for (const e of g.children) {
+        const L = e.getTotalLength(), m = e.transform.baseVal.consolidate()?.matrix;
+        for (let i = 0; i <= 40; i++) {
+          const pt = e.getPointAtLength((L * i) / 40), px = pt.x + (m ? m.e : 0), py = pt.y + (m ? m.f : 0);
+          if (py <= 1.5) { lo = Math.min(lo, px); hi = Math.max(hi, px); }
+        }
+      }
+      if (!isFinite(lo)) { const bb = g.getBBox(); lo = bb.x; hi = bb.x + bb.width; }
+      for (const p of gl.paths) out.push({ d: p.d, x: x - lo + p.mx, y: -p.my });
+      x += hi - lo + 0.6;
     }
     probe.remove();
     return { strokes: out, width: x };
@@ -215,7 +225,10 @@
       copies.forEach((p) => { p.style.strokeDasharray = len + 0.5; p.style.strokeDashoffset = len + 0.5; });
       return { copies, len };
     });
-    const entry = { g: outer, mask, alive: true, x, y, wpx, asc, k };
+    // the eraser follows the REAL ink box (descender loops and the arrow can reach past the layout box)
+    const ib = outer.getBBox();
+    bg.setAttribute("x", ib.x - 30); bg.setAttribute("y", ib.y - 30); bg.setAttribute("width", ib.width + 60); bg.setAttribute("height", ib.height + 60);
+    const entry = { g: outer, mask, alive: true, x, y, wpx, asc, k, ib };
     live.set(id, entry);
 
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -251,27 +264,42 @@
         <rect x="${-sz * 0.32}" y="${-sz * 0.12}" width="${sz * 0.64}" height="${sz * 0.62}" rx="${sz * 0.05}" fill="#3e6fb0" stroke="#22406a" stroke-width="1"/>
       </g>`;
     svg.appendChild(er);
-    const T = Math.max(900, Math.min(1600, e.wpx * 9));
-    const x0 = e.x - 6, x1 = e.x + e.wpx + 6, yTop = e.y - e.asc * 0.75, yBot = e.y + e.k * 4;
-    const strokesN = Math.max(4, Math.round(e.wpx / 14));
-    const r = Math.max(8, (yBot - yTop) * 0.42);
-    let lastX = null, lastY = null;
+    const T = Math.max(900, Math.min(1600, e.ib.width * 9));
+    const x0 = e.ib.x - 4, x1 = e.ib.x + e.ib.width + 4;
+    const r = Math.max(8, e.ib.height * 0.3);
+    const yTop = e.ib.y + r * 0.55, yBot = e.ib.y + e.ib.height - r * 0.55;     // scrub covers the whole ink box
+    const strokesN = Math.max(4, Math.ceil((x1 - x0) / (r * 1.2)));   // each up/down pass overlaps the last
+    let lastU = null;
     const t0 = performance.now();
     const step = (now) => {
       const u = Math.min(1, (now - t0) / T);
-      const px = x0 + (x1 - x0) * u;
-      const py = yTop + (yBot - yTop) * (0.5 - 0.5 * Math.cos(u * strokesN * Math.PI * 2));   // up-down scrub
+      const at = (v) => [x0 + (x1 - x0) * v, yTop + (yBot - yTop) * (0.5 - 0.5 * Math.cos(v * strokesN * Math.PI * 2))];
+      const [px, py] = at(u);
       er.setAttribute("transform", `translate(${px} ${py})`);
-      // rub out along the path since the last frame
-      const steps = lastX == null ? 1 : Math.ceil(Math.hypot(px - lastX, py - lastY) / (r * 0.5)) || 1;
-      for (let i = 1; i <= steps; i++) {
-        const cx = lastX == null ? px : lastX + ((px - lastX) * i) / steps, cy = lastY == null ? py : lastY + ((py - lastY) * i) / steps;
+      // rub out along the TRUE zig-zag since the last frame (sampled finely, so slow frames can't cut corners)
+      const from = lastU == null ? u : lastU;
+      const n = Math.max(1, Math.ceil(((u - from) * strokesN * 2 * (yBot - yTop + (x1 - x0) / strokesN)) / (r * 0.4)));
+      for (let i = lastU == null ? 0 : 1; i <= n; i++) {
+        const [cx, cy] = at(from + ((u - from) * i) / n);
         const c = document.createElementNS(NS, "circle");
         c.setAttribute("cx", cx); c.setAttribute("cy", cy); c.setAttribute("r", r); c.setAttribute("fill", "#000");
         e.mask.appendChild(c);
       }
-      lastX = px; lastY = py;
+      lastU = u;
       if (u < 1) return requestAnimationFrame(step);
+      if (q.has("debug")) {          // QA: count ink samples the eraser never touched
+        const cs = [...e.mask.querySelectorAll("circle")].map((c) => [+c.getAttribute("cx"), +c.getAttribute("cy")]);
+        const svgM = svg.getScreenCTM().inverse(); let miss = 0, tot = 0;
+        e.g.querySelectorAll("path").forEach((p, i) => {
+          if (i % NIB.copies) return;
+          const L = p.getTotalLength(), M = svgM.multiply(p.getScreenCTM());
+          for (let j = 0; j <= 20; j++) {
+            const pt = p.getPointAtLength((L * j) / 20), x = M.a * pt.x + M.c * pt.y + M.e, y = M.b * pt.x + M.d * pt.y + M.f; tot++;
+            if (!cs.some(([cx, cy]) => (cx - x) ** 2 + (cy - y) ** 2 <= r * r)) miss++;
+          }
+        });
+        console.log(`ERASE ${id} missed ${miss}/${tot}`);
+      }
       e.g.remove(); e.mask.remove();
       er.remove();                                   // gone the moment the last ink is rubbed out
     };
