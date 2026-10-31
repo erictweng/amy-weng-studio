@@ -22,7 +22,7 @@ FIRST = GEN_A - 12                     # a little overlap with the shared openin
 VARIANTS = {
     "dawn":   ("07:00", False),
     "day":    ("13:15", True),
-    "golden": ("18:30", True),
+    "golden": ("18:45", True),       # sun ~6 deg: warmer and lower than 18:30 (still a plate time)
     "dusk":   ("19:45", True),
     "night":  (None, True),
 }
@@ -61,10 +61,11 @@ def setattr_path(owner, path, v):
 
 ramp(SUN.data, "energy", 0.0, SUN.data.energy)
 ramp(MOON.data, "energy", 0.0, MOON.data.energy)
-ramp(lamp.data, "energy", 0.0, lamp.data.energy)
+# the interior lamp and the night exposure arrive WITH the sky (a lit window in the grey studio read wrong)
+ramp(lamp.data, "energy", 0.0, lamp.data.energy, GEN_A + 72, GEN_B)
 for o in AREAS:
     ramp(o.data, "energy", AREA_E[o.name], o.data.energy)
-ramp(sc, "view_settings.exposure", 0.0, sc.view_settings.exposure)
+ramp(sc, "view_settings.exposure", 0.0, sc.view_settings.exposure, GEN_A + 72, GEN_B)
 
 # ---- sky: studio void -> this time's sky (stars + moon included), the sky still lands last
 w = sc.world; nt = w.node_tree
