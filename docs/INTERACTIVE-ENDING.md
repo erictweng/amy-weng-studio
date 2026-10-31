@@ -63,9 +63,11 @@ The two axes are independent, so 4 lighting states × 6 weather types need only 
    - Fog will be the most common state (the marine layer), so it gets the most polish.
 2. **Hotspots (updated 2026-10-31, final scene has exactly 4):**
    - Building → **Projects**.
-   - Apple tree → **Contact** (contact information).
-   - Flowering bush → **Hobbies**.
-   - Rock in the lake → **placeholder** (link TBD).
+   - Apple tree → **Bio** (contact info, form, etc.).
+   - Flowering bush → **Blog**.
+   - Rock in the lake → **Hobbies**.
+   - (Updated by Eric 2026-10-31; supersedes Contact/Hobbies/placeholder.)
+3. **Hover lettering (Eric):** on hover, the label is hand-written on top of the object in a scribe-like hand (printed handwriting, not joined cursive), animated as if being written. Prototype: Kalam font, outline traced + left-to-right pen wipe, then ink fills; soft glow on the object.
 3. **Restyle so it matches the AI video.** Approach: **"the still comes first, the video lands on it"** (below).
 
 ## Alignment: still first, video second

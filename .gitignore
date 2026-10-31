@@ -4,3 +4,4 @@ node_modules/
 source/
 3d/out/
 *.blend1
+site/ending/test/*.webm

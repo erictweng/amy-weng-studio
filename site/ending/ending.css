@@ -1,0 +1,50 @@
+:root {
+  --scribe-font: "Kalam", "Segoe Print", "Bradley Hand", cursive;
+  --ink: #fffaf0;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0b0d12; overflow: hidden; }
+
+/* the stage keeps the render's 16:9 and covers the window (same crop as the plates) */
+.stage { position: fixed; inset: 0; }
+.plate, .glow, .scribe { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.plate { transition: none; user-select: none; -webkit-user-drag: none; }
+.glow { pointer-events: none; opacity: 0; transition: opacity .25s ease; mix-blend-mode: screen; }
+.glow.on { opacity: 1; }
+.stage.pointer { cursor: pointer; }
+
+/* scribe lettering: outline is traced first (pen), then ink fills in */
+.scribe { pointer-events: none; overflow: visible; }
+.scribe text {
+  font-family: var(--scribe-font);
+  font-weight: 400;
+  fill: var(--ink);
+  fill-opacity: 0;
+  stroke: var(--ink);
+  stroke-width: .9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.55));
+}
+.scribe text.write { animation: trace 1.1s cubic-bezier(.45,.05,.4,1) forwards, ink .35s ease-out .8s forwards; }
+.scribe text.erase { animation: fadeout .2s ease-in forwards; }
+@keyframes trace { from { stroke-dashoffset: var(--len); } to { stroke-dashoffset: 0; } }
+@keyframes ink { to { fill-opacity: 1; } }
+@keyframes fadeout { to { opacity: 0; } }
+
+/* keyboard links: invisible boxes over each object, visible focus ring */
+.hotspots a {
+  position: absolute; color: transparent; text-decoration: none; border-radius: 12px;
+  outline-offset: 2px;
+}
+.hotspots a:focus-visible { outline: 2px dashed var(--ink); }
+
+.clock {
+  position: absolute; left: 16px; bottom: 12px; color: rgba(255,255,255,.7);
+  font: 12px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scribe text.write { animation: ink .01s forwards; stroke-dasharray: none !important; }
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interactive ending: prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- Scribe-style hand lettering (printed handwriting, not joined cursive). Swap in one place: --scribe-font -->
+<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@300;400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="ending.css">
+</head>
+<body>
+<main class="stage" id="stage" aria-label="Interactive landscape. Choose the building, tree, bush or rock.">
+  <!-- two stacked plates crossfade between the nearest times of day -->
+  <img class="plate" id="plateA" alt="">
+  <img class="plate" id="plateB" alt="">
+  <canvas class="glow" id="glow" aria-hidden="true"></canvas>
+  <svg class="scribe" id="scribe" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+
+  <!-- real links for keyboard + screen readers; positioned over each object at load -->
+  <nav class="hotspots" id="hotspots">
+    <a data-id="building" href="#/projects">Projects</a>
+    <a data-id="tree" href="#/bio">Bio</a>
+    <a data-id="bush" href="#/blog">Blog</a>
+    <a data-id="rock" href="#/hobbies">Hobbies</a>
+  </nav>
+  <div class="clock" id="clock"></div>
+</main>
+<script src="ending.js"></script>
+</body>
+</html>
