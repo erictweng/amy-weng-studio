@@ -258,14 +258,7 @@
     const e = live.get(id); if (!e || !e.alive) return;
     live.delete(id); e.alive = false;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) { e.g.remove(); e.mask.remove(); return; }
-    // the eraser: a small pink rubber block in a blue sleeve, scrubbing left -> right in short strokes
-    const er = document.createElementNS(NS, "g");
-    const sz = Math.max(16, e.asc * 0.9);
-    er.innerHTML = `<g transform="rotate(-28)">
-        <rect x="${-sz * 0.32}" y="${-sz * 0.5}" width="${sz * 0.64}" height="${sz * 0.42}" rx="${sz * 0.07}" fill="#f2a6a6" stroke="#7a4a4a" stroke-width="1"/>
-        <rect x="${-sz * 0.32}" y="${-sz * 0.12}" width="${sz * 0.64}" height="${sz * 0.62}" rx="${sz * 0.05}" fill="#3e6fb0" stroke="#22406a" stroke-width="1"/>
-      </g>`;
-    svg.appendChild(er);
+    // Eric: keep the erasing motion, no eraser drawn: the ink is rubbed out along a scrubbing path
     const T = Math.max(900, Math.min(1600, e.ib.width * 9));
     const x0 = e.ib.x - 4, x1 = e.ib.x + e.ib.width + 4;
     const r = Math.max(8, e.ib.height * 0.3);
@@ -277,7 +270,6 @@
       const u = Math.min(1, (now - t0) / T);
       const at = (v) => [x0 + (x1 - x0) * v, yTop + (yBot - yTop) * (0.5 - 0.5 * Math.cos(v * strokesN * Math.PI * 2))];
       const [px, py] = at(u);
-      er.setAttribute("transform", `translate(${px} ${py})`);
       // rub out along the TRUE zig-zag since the last frame (sampled finely, so slow frames can't cut corners)
       const from = lastU == null ? u : lastU;
       const n = Math.max(1, Math.ceil(((u - from) * strokesN * 2 * (yBot - yTop + (x1 - x0) / strokesN)) / (r * 0.4)));
@@ -303,7 +295,6 @@
         console.log(`ERASE ${id} missed ${miss}/${tot}`);
       }
       e.g.remove(); e.mask.remove();
-      er.remove();                                   // gone the moment the last ink is rubbed out
     };
     requestAnimationFrame(step);
   }

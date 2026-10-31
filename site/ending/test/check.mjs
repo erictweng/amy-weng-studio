@@ -39,7 +39,7 @@ for (const id of ["tree", "bush", "rock", "building"]) {
   await page.screenshot({ path: OUT + `hover_${id}.png` });
 }
 await page.mouse.move(640, 30); await page.waitForTimeout(250);
-results.erasing = await page.evaluate(() => document.querySelectorAll("#scribe > g:not([mask])").length);   // eraser visible
+results.eraserDrawn = await page.evaluate(() => document.querySelectorAll("#scribe > g:not([mask])").length);   // expect 0
 await page.waitForTimeout(2200);
 results.afterErase = await page.evaluate(() => document.querySelectorAll("#scribe > g").length);
 await page.goto(BASE + "?time=23:00"); await page.waitForTimeout(1200);
