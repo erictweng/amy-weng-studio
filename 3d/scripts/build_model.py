@@ -119,34 +119,35 @@ panel("core_front", (-0.005, 0.065), 0.0, (0, 0.21))
 panel("core_back", (-0.005, 0.065), 0.07, (0, 0.21))
 panel("core_left", -0.005, (0, 0.07), (0, 0.21), plane="YZ")
 panel("core_right", 0.065, (0, 0.07), (0, 0.21), plane="YZ",
-      cuts=[((0.005, 0.012), (0.17, 0.195)), ((0.017, 0.024), (0.17, 0.195))])  # the small vertical slots
+      cuts=[((0.005, 0.012), (0.16, 0.18)), ((0.017, 0.024), (0.16, 0.18))])  # the small vertical slots
 
 # 2. The two tall front slabs that rise past the core: stepped top on the left, hook on the right.
 panel("slab_left", (-0.07, 0.0), -0.004, (0, 0.285),
-      cuts=[((-0.06, -0.012), (0.255, 0.26)),          # long thin slot
-            ((-0.055, -0.02), (0.125, 0.135)),          # lower windows
-            ((-0.055, -0.02), (0.105, 0.115))])
+      cuts=[((-0.065, -0.03), (0.277, 0.283)),          # long thin slot
+            ((-0.025, 0.0), (0.232, 0.247)),             # left half of the big window
+            ((-0.05, -0.008), (0.098, 0.108)),           # lower windows
+            ((-0.05, -0.008), (0.084, 0.094))])
 panel("slab_left_step1", (-0.07, -0.045), -0.004, (0.285, 0.30))
 panel("slab_left_step2", (-0.045, -0.02), -0.004, (0.285, 0.315))
 panel("slab_left_step3", (-0.02, 0.0), -0.004, (0.285, 0.33))
 panel("slab_right", (0.0, 0.065), -0.004, (0, 0.33),
-      cuts=[((0.01, 0.05), (0.205, 0.22))])               # the big dark window
+      cuts=[((0.0, 0.04), (0.232, 0.247))])               # right half of the big window
 panel("slab_right_hook", (0.065, 0.085), -0.004, (0.31, 0.33))
 panel("slab_right_hook_drop", (0.075, 0.085), -0.004, (0.285, 0.31))
 
 # 3. Tall back panel with a curled cap (seen in the white-background photo).
 panel("back_tower", (0.02, 0.09), 0.075, (0, 0.335))
-panel("back_tower_cap", (0.0, 0.10), (0.03, 0.08), 0.335, plane="XY")
+panel("back_tower_cap", (0.0, 0.065), (0.0, 0.075), 0.33, plane="XY")
 
 # 4. Left cantilever: a long panel shooting out sideways, sitting on a thin tray.
-panel("cantilever", (-0.21, -0.07), 0.02, (0.15, 0.205))
-panel("cantilever_tray", (-0.20, -0.07), (0.02, 0.06), 0.15, plane="XY")
-panel("upper_arm", (-0.13, -0.07), 0.01, (0.235, 0.245))
-panel("upper_arm_drop", (-0.13, -0.115), 0.01, (0.22, 0.235))
+panel("cantilever", (-0.19, -0.07), 0.02, (0.12, 0.185))
+panel("cantilever_tray", (-0.18, -0.07), (0.02, 0.06), 0.12, plane="XY")
+panel("upper_arm", (-0.115, -0.07), 0.01, (0.252, 0.265))
+panel("upper_arm_drop", (-0.09, -0.08), 0.01, (0.235, 0.252))
 
 # 5. Lower left box (open top) behind the cantilever.
-panel("lowbox_front", (-0.17, -0.075), 0.035, (0, 0.13))
-panel("lowbox_left", -0.17, (0.035, 0.08), (0, 0.13), plane="YZ")
+panel("lowbox_front", (-0.155, -0.075), 0.035, (0, 0.13))
+panel("lowbox_left", -0.155, (0.035, 0.08), (0, 0.13), plane="YZ")
 
 # 6. Front cross fin: two panels crossing in plan, landing on the ground (an "X" footprint).
 panel("fin_a", (-0.07, -0.01), -0.06, (0, 0.17))
@@ -157,17 +158,20 @@ panel("finbox_left", -0.085, (-0.095, -0.06), (0.10, 0.175), plane="YZ")
 panel("finbox_right", -0.02, (-0.095, -0.06), (0.09, 0.16), plane="YZ")
 
 # 7. The folded zig-zag shards between the slabs (the sharp triangles in every photo).
-tri("shard_a", [(-0.05, -0.01, 0.225), (0.0, -0.06, 0.27), (0.01, -0.01, 0.215)])
-tri("shard_b", [(0.0, -0.01, 0.215), (0.03, -0.055, 0.265), (0.05, -0.01, 0.22)])
+tri("shard_a", [(-0.075, 0.0, 0.215), (-0.04, -0.05, 0.235), (0.0, 0.0, 0.21)])
+tri("shard_b", [(-0.075, 0.0, 0.17), (-0.035, -0.045, 0.19), (0.0, 0.0, 0.165)])
+# Tall blade seen edge-on in front of the left slab (missing in v1).
+panel("front_blade", -0.065, (-0.06, 0.0), (0, 0.26), plane="YZ")
 
 # 8. Right floating cluster: interlocking panels hanging off the core at mid-height.
 panel("cluster_front", (0.10, 0.19), 0.005, (0.15, 0.19))
-panel("cluster_mid", (0.11, 0.20), 0.035, (0.135, 0.175))
+panel("cluster_mid", (0.11, 0.20), 0.035, (0.09, 0.16))
 panel("cluster_back", (0.09, 0.17), 0.06, (0.155, 0.20))
-panel("cluster_x1", 0.125, (-0.005, 0.07), (0.14, 0.185), plane="YZ")
-panel("cluster_x2", 0.165, (-0.005, 0.07), (0.13, 0.19), plane="YZ")
-panel("cluster_floor", (0.07, 0.19), (0.0, 0.06), 0.13, plane="XY")
-panel("right_wing", (0.065, 0.10), 0.0, (0, 0.205))
+panel("cluster_x1", 0.125, (-0.005, 0.07), (0.07, 0.185), plane="YZ")
+panel("cluster_x2", 0.165, (-0.005, 0.07), (0.06, 0.19), plane="YZ")
+panel("cluster_floor", (0.07, 0.19), (0.0, 0.06), 0.09, plane="XY")
+panel("cluster_drop", (0.15, 0.19), 0.04, (0.06, 0.11))
+panel("right_wing", (0.065, 0.10), 0.0, (0, 0.165))
 
 # ---------------------------------------------------------------- stage
 bpy.ops.mesh.primitive_plane_add(size=4, location=(0, 0, 0))
@@ -181,7 +185,7 @@ floor.data.materials.append(dark)
 
 bpy.ops.object.light_add(type="AREA", location=(-0.6, -0.5, 0.7))
 key = bpy.context.object
-key.data.energy = 120
+key.data.energy = 70
 key.data.size = 0.6
 key.rotation_euler = (math.radians(50), 0, math.radians(-50))
 bpy.ops.object.light_add(type="AREA", location=(0.7, -0.3, 0.3))
@@ -204,7 +208,7 @@ cam_data.lens = 50
 cam = bpy.data.objects.new("Cam", cam_data)
 scene.collection.objects.link(cam)
 cam.parent = pivot
-cam.location = (0, -1.05, 0.12)
+cam.location = (0, -1.10, 0.12)
 track = cam.constraints.new("TRACK_TO")
 track.target = pivot
 scene.camera = cam
@@ -221,6 +225,8 @@ pivot.keyframe_insert("rotation_euler", index=2, frame=FPS * SECONDS + 1)
 
 scene.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items] else "BLENDER_EEVEE"
 scene.render.resolution_x, scene.render.resolution_y = 1280, 720
+if hasattr(scene.eevee, "use_gtao"):
+    scene.eevee.use_gtao = True  # contact shadows separate stacked white panels
 scene.view_settings.view_transform = "AgX" if "AgX" in [v.identifier for v in scene.view_settings.bl_rna.properties["view_transform"].enum_items] else "Filmic"
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "3d", "cousin_model.blend"))
