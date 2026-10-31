@@ -3,7 +3,8 @@ import bpy, collections
 sc=bpy.context.scene; cam=sc.camera
 def cls(n):
     if n in ("water",): return "water"
-    if n=="shore": return "grass"
+    if n=="ground": return "ground"
+    if n.startswith("rock_"): return "rocks"
     if n.startswith(("cliff","ledge_","edge_rock")): return "cliff"
     if n.startswith("tree"): return "trees"
     if n.startswith("bark"): return "bark"

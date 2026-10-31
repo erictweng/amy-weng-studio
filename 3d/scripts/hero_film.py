@@ -45,7 +45,7 @@ END = BEATS["B8"][1]
 # B6: ground drops away -> building stands on a rock cliff above water; nature grows in
 # B7: camera descends to a person's eye level on the shore, looking up   B8: hold
 AIM = Vector((0.0, 0.0, 0.16))   # middle of the model
-WATER_Z, SHORE_Z = -0.08, -0.075  # after B6: water 8 cm (8 m real) below the building's base
+GROUND_Z, WATER_Z = -0.155, -0.165  # after B6: riverbank 16 cm (16 m real) below the building's base
 SHIFT_R, SHIFT_L = -0.14, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
 
 
@@ -89,8 +89,9 @@ def camera_at(f):
         ang, dist, h, sx = lerp(62, 20, t), lerp(1.10, 1.38, t), lerp(0.20, 0.13, t), lerp(SHIFT_L, 0.0, t)
     else:  # B7-B8: down to a person on the far shore. 1:100 scale, so 1.6 m eyes = 1.6 cm above the land
         t = ease(span(min(f, BEATS["B7"][1]), "B7"))
-        eye_h = (SHORE_Z + 0.016) - AIM.z
-        ang, dist, h, sx = lerp(20, 30, t), lerp(1.38, 0.99, t), lerp(0.13, eye_h, t), 0.0  # 30 deg off-axis shows the curving shore
+        eye_h = (-0.159 + 0.016) - AIM.z  # ground measured at -0.159 under the end spot (ray cast); eyes 1.6 m up
+        # looking up the river at the cliff: the river becomes the leading line into the shot
+        ang, dist, h, sx = lerp(20, 11, t), lerp(1.38, 0.76, t), lerp(0.13, eye_h, t), 0.0  # 30 deg off-axis shows the curving shore
     return ang, dist, h, sx
 
 
@@ -291,7 +292,7 @@ bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
 for v in bm.verts:
     top = v.co.z > 0
     k = 1.0 if top else 1.15  # tapered: 15% wider at the waterline, like a real outcrop
-    v.co.x *= 0.80 * k; v.co.y *= 0.50 * k; v.co.z = -0.001 if top else -0.16
+    v.co.x *= 0.80 * k; v.co.y *= 0.50 * k; v.co.z = -0.001 if top else -0.26  # 16 m cliff + buried foot
 cliff = lumpy("cliff", bm, ROCK, 0.05, 0.05)
 # Displace along the normals but weight the top corners 0: the faces break up into fractured
 # rock while the top under the building stays flat (no collisions).
@@ -301,9 +302,9 @@ for v in cliff.data.vertices:
 cliff.modifiers["disp"].direction = "NORMAL"
 cliff.modifiers["disp"].vertex_group = "sides"
 # Ledges: broken rock shelves stuck to the cliff face, so it reads as a cliff, not a plinth.
-for i, (x, y, z, sx, sy, sz) in enumerate([(-0.43, -0.05, -0.05, 0.07, 0.18, 0.03), (0.44, 0.06, -0.07, 0.07, 0.2, 0.04),
-                                           (-0.1, -0.285, -0.035, 0.22, 0.06, 0.025), (0.22, -0.295, -0.09, 0.18, 0.07, 0.035),
-                                           (-0.3, -0.295, -0.11, 0.14, 0.06, 0.04), (0.05, 0.29, -0.06, 0.25, 0.06, 0.03)]):
+for i, (x, y, z, sx, sy, sz) in enumerate([(-0.43, -0.05, -0.07, 0.07, 0.18, 0.03), (0.44, 0.06, -0.11, 0.07, 0.2, 0.04),
+                                           (-0.1, -0.285, -0.05, 0.22, 0.06, 0.025), (0.22, -0.295, -0.13, 0.18, 0.07, 0.035),
+                                           (-0.3, -0.295, -0.15, 0.14, 0.06, 0.04), (0.05, 0.29, -0.09, 0.25, 0.06, 0.03)]):
     bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
     for v in bm.verts:
         v.co.x = x + v.co.x * sx; v.co.y = y + v.co.y * sy; v.co.z = z + v.co.z * max(sz, 0.6 * min(sx, sy))  # chunky
@@ -316,22 +317,57 @@ for i, (x, y, r_) in enumerate([(-0.02, -0.24, 0.035), (0.17, -0.235, 0.03), (0.
     bmesh.ops.translate(bm, vec=(x, y, -0.004), verts=bm.verts)
     lumpy(f"edge_rock_{i}", bm, ROCK, r_ * 0.4, 0.02)
 
-# Water at -0.08 (hidden under the floor until the floor sinks past it).
-bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, WATER_Z))
-water = bpy.context.object; water.name = "water"; water.data.materials.append(WATER)
-for c in list(water.users_collection):
-    c.objects.unlink(water)
-nat.objects.link(water)
+# Ground at the cliff's foot, 16 cm (16 m real) below the building: rocky, wooded riverbanks with
+# a river that starts at the cliff and runs out toward (and past) the viewer. A grid we sculpt in
+# code: verts inside the river corridor are pushed below the water, the far edges rise into hills.
+RIVER_HALF = lambda d: 0.07 + 0.03 * min(1.0, d / 1.5)  # widens as it flows away
 
-# The far shore: a ring of land from 0.75 m out, so the person has somewhere to stand.
+
+def river_dist(x, y):
+    """Distance from the river's centre line (x = 0, running from the cliff toward -y)."""
+    return abs(x) if y < 0.0 else 9.0
+
+
 bm = bmesh.new()
-bmesh.ops.create_circle(bm, cap_ends=False, segments=96, radius=0.79)  # ~20 cm of grass in front of the viewer: grass 5%, water 10% of the final frame
-outer = bmesh.ops.create_circle(bm, cap_ends=False, segments=96, radius=3.0)
-bmesh.ops.bridge_loops(bm, edges=bm.edges[:])
+bmesh.ops.create_grid(bm, x_segments=200, y_segments=200, size=6.0)
 for v in bm.verts:
-    v.co.z = SHORE_Z if v.co.length < 1.0 else SHORE_Z + 0.08 * min(1, (v.co.length - 1.0) / 1.5)  # rises into hills
-shore = lumpy("shore", bm, GRASS, 0.02, 0.15)
-shore.modifiers["disp"].direction = "Z"
+    x, y = v.co.x, v.co.y
+    r_ = math.hypot(x, y)
+    z = GROUND_Z + 0.07 * max(0.0, min(1.0, (r_ - 1.4) / 1.6))  # hills from 1.4 m out
+    d = river_dist(x, y)
+    hw = RIVER_HALF(-y)
+    if d < hw:
+        z = WATER_Z - 0.012                                        # river bed
+    elif d < hw + 0.28:
+        # wide, low bank: from just above the water up to the ground over 28 cm, so the water
+        # isn't hidden behind a bank lip when you look along it from eye height
+        z = lerp(WATER_Z + 0.002, z, ease((d - hw) / 0.28))
+    v.co.z = z
+ground = lumpy("ground", bm, GRASS, 0.006, 0.08)
+ground.modifiers["sub"].levels = ground.modifiers["sub"].render_levels = 0
+ground.modifiers["disp"].direction = "Z"
+
+bm = bmesh.new()
+bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=1.0)
+for v in bm.verts:
+    v.co.x *= 0.24; v.co.y = -3.0 + v.co.y * 6.0; v.co.z = WATER_Z  # a strip: only the river holds water
+me = bpy.data.meshes.new("water"); bm.to_mesh(me); bm.free()
+water = bpy.data.objects.new("water", me); nat.objects.link(water); water.data.materials.append(WATER)
+
+# Rocks along both banks, some half in the water.
+import random
+random.seed(11)
+for i in range(30):
+    side = 1 if i % 2 else -1
+    yy = -random.uniform(0.32, 2.4)
+    hw = RIVER_HALF(-yy)
+    xx = side * (hw + random.uniform(-0.01, 0.05))
+    rr = random.uniform(0.012, 0.035)
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=rr)
+    for v in bm.verts:
+        v.co.z *= 0.7
+    bmesh.ops.translate(bm, vec=(xx, yy, WATER_Z + 0.002), verts=bm.verts)  # on the low bank by the water
+    lumpy(f"rock_{i}", bm, ROCK, rr * 0.35, 0.02)
 
 
 def tree(name, x, y, z, h, r):
@@ -360,33 +396,30 @@ def in_camera_lane(x, y):
     return -20 < phi < 70 and math.hypot(x, y) < 2.7
 
 
-# On the cliff top, around (not under) the building and bark; on the shore, framing the end shot.
+# On the cliff top, around (not under) the building and bark; along the river, framing the end shot.
 trees = [tree(f"tree_cliff_{i}", x, y, -0.001, hh, rr) for i, (x, y, hh, rr) in enumerate([
     (-0.36, 0.17, 0.18, 0.045), (-0.12, 0.21, 0.14, 0.035), (0.05, 0.22, 0.17, 0.04),
     (0.36, -0.20, 0.12, 0.03), (-0.37, -0.21, 0.11, 0.028), (0.38, 0.21, 0.16, 0.04),
     (-0.25, 0.22, 0.12, 0.03), (0.22, 0.23, 0.13, 0.032), (-0.02, 0.23, 0.10, 0.026),
     (0.39, 0.0, 0.14, 0.034)])]
-# Two big trees near the viewer's end position: foreground depth, one framing the left edge.
-trees += [tree("tree_fg_L", 0.19, -0.826, SHORE_Z, 0.20, 0.05), tree("tree_fg_R", 0.66, -0.50, SHORE_Z, 0.17, 0.045)]  # >=0.3 m from the camera path
-for i, (a_deg, rad, hh, rr) in enumerate([(-30, 0.95, 0.16, 0.04), (-8, 1.15, 0.2, 0.05), (35, 1.0, 0.15, 0.04),
-                                          (55, 1.3, 0.22, 0.055), (80, 1.1, 0.17, 0.045), (120, 1.4, 0.2, 0.05),
-                                          (160, 1.2, 0.18, 0.045), (200, 1.5, 0.22, 0.05), (240, 1.25, 0.16, 0.04),
-                                          (285, 1.35, 0.2, 0.05), (320, 1.05, 0.15, 0.04)]):
-    a = math.radians(a_deg)
-    x_, y_ = rad * math.sin(a), rad * math.cos(a)
-    if in_camera_lane(x_, y_):
-        continue
-    trees.append(tree(f"tree_shore_{i}", rad * math.sin(a), -rad * math.cos(a) * -1, SHORE_Z + 0.02, hh * 1.6, rr * 1.6))
-# a band of trees on the hills behind, so nature fills the horizon in the low shot
-import random
+# Foreground: near the viewer's end spot, on the bank, framing the left edge and the right.
+trees += [tree("tree_fg_L", -0.24, -0.62, GROUND_Z - 0.004, 0.22, 0.05), tree("tree_fg_R", 0.45, -0.52, GROUND_Z, 0.19, 0.045)]
+# Woods on both banks and the hills: random, but never in the river, the cliff, or the camera lane.
 random.seed(7)
-for i in range(28):
-    a = math.radians(random.uniform(-150, 150) + 180)  # mostly behind the building, as seen from the viewer
-    rad = random.uniform(1.6, 2.6)
-    s = random.uniform(0.7, 1.3)
-    if in_camera_lane(rad * math.sin(a), rad * math.cos(a)):
+n = 0
+while n < 55:
+    x_, y_ = random.uniform(-2.6, 2.6), random.uniform(-2.6, 2.6)
+    if abs(x_) < 0.55 and abs(y_) < 0.38:            # cliff footprint (+ margin)
         continue
-    trees.append(tree(f"tree_hill_{i}", rad * math.sin(a), rad * math.cos(a), SHORE_Z + 0.06, 0.25 * s, 0.06 * s))
+    if river_dist(x_, y_) < RIVER_HALF(-y_) + 0.05:   # river + bank
+        continue
+    if in_camera_lane(x_, y_) or math.hypot(x_, y_) > 2.8:
+        continue
+    r_ = math.hypot(x_, y_)
+    s = random.uniform(0.7, 1.3) * (1.3 if r_ > 1.4 else 1.0)
+    zz = GROUND_Z + 0.07 * max(0.0, min(1.0, (r_ - 1.4) / 1.6))
+    trees.append(tree(f"tree_wood_{n}", x_, y_, zz, 0.2 * s, 0.05 * s))
+    n += 1
 
 # Sky: the dark studio void becomes a daylight gradient while the floor sinks.
 wnt = scene.world.node_tree
@@ -407,15 +440,17 @@ fw = mixw.inputs["Factor"]
 fw.default_value = 0.0; fw.keyframe_insert("default_value", frame=B6a + 16)
 fw.default_value = 1.0; fw.keyframe_insert("default_value", frame=B6a + 48)
 
-# Animation: floor sinks (cliff + water appear), then the nature grows in, staggered.
+# Animation (Eric): the floor sinks and the cliff, river AND trees all appear together, then the
+# camera goes down. Trees grow over the same 30 frames the floor takes to sink (tiny 0-6 frame jitter
+# so they don't look stamped).
 floor = bpy.data.objects["stage_floor"]
 floor.keyframe_insert("location", frame=B6a)
-floor.location.z = -0.30
-floor.keyframe_insert("location", frame=B6a + 24)  # under the water before the sky brightens: no hard horizon
-for i, tr in enumerate(trees):  # shore is hidden under the floor until it sinks: no pop
-    s0 = B6a + 30 + (i % 9) * 5
+floor.location.z = -0.60
+floor.keyframe_insert("location", frame=B6a + 30)
+for i, tr in enumerate(trees):
+    s0 = B6a + (i * 7) % 7
     tr.scale = (0.001, 0.001, 0.001); tr.keyframe_insert("scale", frame=s0)
-    tr.scale = (1, 1, 1); tr.keyframe_insert("scale", frame=min(B6b, s0 + 30))
+    tr.scale = (1, 1, 1); tr.keyframe_insert("scale", frame=s0 + 30)
 
 # Aim + lens for the low shot: look a bit lower (cliff + water in frame) and go wider.
 
@@ -442,10 +477,10 @@ for f in range(1, END + 1):
 
 B7a, B7b = BEATS["B7"]
 aim.keyframe_insert("location", frame=B7a)
-aim.location = Vector((0.0, 0.0, 0.105))  # aim above eye level = looking up; low enough to keep water + grass in frame
+aim.location = Vector((0.0, 0.0, 0.06))  # ~15 deg up from eye level  # aim above eye level = looking up; low enough to keep water + grass in frame
 aim.keyframe_insert("location", frame=B7b)
 cam_data.keyframe_insert("lens", frame=B7a)
-cam_data.lens = 32
+cam_data.lens = 20  # wide: building top, cliff and the river in front all fit while looking up
 cam_data.keyframe_insert("lens", frame=B7b)
 
 hinge_keys()
@@ -486,7 +521,7 @@ if "--collide" in ARGS:
     mt = {o.name: tree(o) for o in meshes}
     hits = [(b, m) for b in bt for m in mt if bt[b].overlap(mt[m])]
     print("BARK vs MODEL:", "clean" if not hits else hits)
-    nt_ = {o.name: tree(o) for o in nat.objects if o.type == "MESH" and o.name not in ("water", "shore")}
+    nt_ = {o.name: tree(o) for o in nat.objects if o.type == "MESH" and o.name not in ("water", "ground")}
     hits = [(a, b) for a in nt_ for b in list(mt) + list(bt) if nt_[a].overlap({**mt, **bt}[b])]
     ground = [p for p in hits if p[0] == "cliff" and p[1].startswith("bark_")]  # bark settled into the ground: intended
     hits = [p for p in hits if p not in ground]
