@@ -32,8 +32,9 @@ for (const id of ["tree", "bush", "rock", "building"]) {
   results.hover[id] = await page.evaluate(() => {
     const gs = [...document.querySelectorAll("#scribe > g[mask]")];
     const paths = gs.flatMap((g) => [...g.querySelectorAll("path")]);
+    const bb = gs[0] && gs[0].getBoundingClientRect();
     const undrawn = paths.filter((p) => parseFloat(p.style.strokeDashoffset) > 0.6).length;
-    return { groups: gs.length, paths: paths.length, undrawn, ink: gs[0] && gs[0].getAttribute("stroke"),
+    return { box: bb && [bb.x|0, bb.y|0, bb.width|0, bb.height|0], groups: gs.length, paths: paths.length, undrawn, ink: gs[0] && gs[0].firstChild.getAttribute("stroke"),
              glowEl: !!document.getElementById("glow"), pointer: document.getElementById("stage").classList.contains("pointer") }; });
   await page.screenshot({ path: OUT + `hover_${id}.png` });
 }
@@ -43,7 +44,7 @@ await page.waitForTimeout(2200);
 results.afterErase = await page.evaluate(() => document.querySelectorAll("#scribe > g").length);
 await page.goto(BASE + "?time=23:00"); await page.waitForTimeout(1200);
 await page.mouse.move(spots.tree.x, spots.tree.y); await page.waitForTimeout(400);
-results.nightInk = await page.evaluate(() => document.querySelector("#scribe > g[mask]")?.getAttribute("stroke"));
+results.nightInk = await page.evaluate(() => document.querySelector("#scribe > g[mask]")?.firstChild.getAttribute("stroke"));
 await page.mouse.move(spots.building.x, spots.building.y); await page.waitForTimeout(400);
 await page.mouse.click(spots.building.x, spots.building.y); await page.waitForTimeout(200);
 results.clickHash = await page.evaluate(() => location.hash);

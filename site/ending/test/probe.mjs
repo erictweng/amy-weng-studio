@@ -1,0 +1,13 @@
+import { createRequire } from "module";
+const require = createRequire("/Users/aibert/projects/quest-coder-seed/package.json");
+const { chromium } = require("playwright-core");
+const b = await chromium.launch({ channel: "chrome", headless: true });
+const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+await p.goto("http://127.0.0.1:8765/ending/?time=12:00"); await p.waitForTimeout(1200);
+const id = process.argv[2] || "bush";
+const s = await p.evaluate((id) => { const r = document.querySelector(`.hotspots a[data-id="${id}"]`).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height * .6 }; }, id);
+await p.mouse.move(s.x, s.y); await p.waitForTimeout(2200);
+const info = await p.evaluate(() => [...document.querySelectorAll("#scribe > g[mask] path")].filter((_, i) => i % 6 === 0).map((q) => { const r = q.getBoundingClientRect(); return [r.x | 0, r.y | 0, r.width | 0, r.height | 0]; }));
+console.log(JSON.stringify(info));
+await p.screenshot({ path: `probe_${id}.png`, clip: { x: 0, y: 0, width: 1280, height: 720 } });
+await b.close();

@@ -159,11 +159,11 @@
     const prev = live.get(id); if (prev) { prev.alive = false; prev.g.remove(); prev.mask.remove(); }
     const b = boxes[id], label = LABELS[id].text;
     const size = 0.75 * Math.max(34, Math.min(62, (b.x1 - b.x0) * 0.42));     // Eric: 25% smaller than v1
-    const k = size / FONT.p.lh * 1.9;                                          // font units -> render px
+    const k = size / FONT.p.lh * 1.15;                                         // font units -> render px
     const { strokes, width } = layoutText(label);
-    const wpx = width * k, asc = 22 * k;
-    // placement: centred a clear gap above the object; beside the top if there is no room above
-    let x = (b.x0 + b.x1) / 2 - wpx / 2, y = b.y0 - 16;
+    const wpx = width * k, asc = 22 * k, desc = (/[gjpqyf]/.test(label) ? 10 : 2) * k;
+    // placement: centred a clear gap above the object (measured from the descenders); beside the top if no room
+    let x = (b.x0 + b.x1) / 2 - wpx / 2, y = b.y0 - 12 - desc;
     if (y - asc < 8) {
       y = b.y0 + asc + 6;
       let edge = b.x0; const kk = names.indexOf(id);
@@ -182,13 +182,15 @@
     mask.appendChild(bg);
     (svg.querySelector("defs") || svg.appendChild(document.createElementNS(NS, "defs"))).appendChild(mask);
 
+    // the mask must sit on an UNtransformed group: mask userSpace = the referencing element's own space
+    const outer = document.createElementNS(NS, "g");
+    outer.setAttribute("mask", `url(#${mask.id})`);
     const g = document.createElementNS(NS, "g");
-    g.setAttribute("mask", `url(#${mask.id})`);
     g.setAttribute("transform", `translate(${x} ${y}) scale(${k}) rotate(-3)`);
     g.setAttribute("fill", "none"); g.setAttribute("stroke", ink);
     g.setAttribute("stroke-linecap", "round"); g.setAttribute("stroke-linejoin", "round");
     g.setAttribute("stroke-width", NIB.stroke);
-    svg.appendChild(g);
+    outer.appendChild(g); svg.appendChild(outer);
     const rad = (NIB.angle * Math.PI) / 180;
     const seq = strokes.map((st) => {
       const copies = [];
@@ -203,7 +205,7 @@
       copies.forEach((p) => { p.style.strokeDasharray = len + 0.5; p.style.strokeDashoffset = len + 0.5; });
       return { copies, len };
     });
-    const entry = { g, mask, alive: true, x, y, wpx, asc, k };
+    const entry = { g: outer, mask, alive: true, x, y, wpx, asc, k };
     live.set(id, entry);
 
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
