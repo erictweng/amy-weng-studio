@@ -47,9 +47,15 @@ END = BEATS["B8"][1]
 AIM = Vector((0.0, 0.0, 0.16))   # middle of the model
 CLIFF_H = 0.08                      # Eric: 8 m real = 8 cm at 1:100
 GROUND_Z, WATER_Z = -CLIFF_H, -CLIFF_H - 0.01  # riverbank at the cliff's foot; water 1 cm (1 m) lower
+RIVER_HALF = lambda d: 0.025 + 0.10 * min(1.0, max(0.0, d - 0.3) / 1.2)  # narrow at the cliff foot, widens toward the viewer
 END_X, END_Y = 0.10, -1.14          # the viewer's spot: river's edge, ~1.15 m (115 m) from the cliff
 END_ANG, END_DIST = math.degrees(math.atan2(END_X, -END_Y)), math.hypot(END_X, END_Y)
 END_EYE_Z = WATER_Z + 0.002 + 0.016  # low bank right by the water + 1.6 m eyes
+# Eric: while the terrain generates (B6) the building opens, and the camera pulls out IN SYNC:
+# both start on the same frame and run on the same curve over the same OPEN6 frames.
+OPEN6 = 60                           # 2.5 s
+B6_POSE = (28, 1.85, 0.21)           # (angle, distance, height) the pull-out ends on
+AIM_END_Z = 0.09                     # end aim height: ~9 deg up from the eye
 SHIFT_R, SHIFT_L = -0.14, 0.17     # lens shift, fraction of frame width; tuned by the screen check to keep >=10% edge margin
 
 
@@ -88,22 +94,29 @@ def camera_at(f):
         ang, dist, h, sx = lerp(35, 62, t), 1.10, lerp(0.13, 0.20, t), lerp(SHIFT_R, SHIFT_L, t)
     elif f <= BEATS["B4"][1]:
         ang, dist, h, sx = 62, 1.10, 0.20, SHIFT_L
-    elif f <= BEATS["B6"][1]:  # B5-B6: centre up and drift slowly so the new materials catch the light
-        t = ease(span(min(f, BEATS["B5"][1]), "B5"))
+    elif f <= BEATS["B5"][1]:  # B5: centre up and drift slowly so the new materials catch the light
+        t = ease(span(f, "B5"))
         ang, dist, h, sx = lerp(62, 20, t), lerp(1.10, 1.38, t), lerp(0.20, 0.13, t), lerp(SHIFT_L, 0.0, t)
+    elif f <= BEATS["B6"][1]:  # B6: pull out while the building opens; same start frame, same ease
+        t = ease((f - BEATS["B6"][0]) / OPEN6)
+        ang, dist, h, sx = lerp(20, B6_POSE[0], t), lerp(1.38, B6_POSE[1], t), lerp(0.13, B6_POSE[2], t), 0.0
     else:  # B7-B8: down to a person on the far shore. 1:100 scale, so 1.6 m eyes = 1.6 cm above the land
         t = ease(span(min(f, BEATS["B7"][1]), "B7"))
         eye_h = END_EYE_Z - AIM.z
         # standing at the river's edge, looking straight up the river at the cliff: the river is the
         # leading line from the bottom of the frame to the cliff's foot
-        ang, dist, h, sx = lerp(20, END_ANG, t), lerp(1.38, END_DIST, t), lerp(0.13, eye_h, t), 0.0  # 30 deg off-axis shows the curving shore
+        ang, dist, h, sx = lerp(B6_POSE[0], END_ANG, t), lerp(B6_POSE[1], END_DIST, t), lerp(B6_POSE[2], eye_h, t), 0.0  # 30 deg off-axis shows the curving shore
     return ang, dist, h, sx
 
 
 def hinge_keys():
-    """Closed until B3, open by end of B3, hold, closed again by end of B4."""
+    """Closed until B3, open by end of B3, hold, closed again by end of B4. Then (Eric) it opens
+    again as the terrain generates (B6, synced to the camera pull-out) and closes during the
+    descent so the final hero view is the closed model."""
     keys = [(1, "closed"), (BEATS["B2"][1], "closed"), (BEATS["B3"][1], "open"),
-            (BEATS["B4"][0] + 59, "open"), (BEATS["B4"][1], "closed")]  # 2.5 s open hold, 2 s close
+            (BEATS["B4"][0] + 59, "open"), (BEATS["B4"][1], "closed"),  # 2.5 s open hold, 2 s close
+            (BEATS["B6"][0], "closed"), (BEATS["B6"][0] + OPEN6, "open"),
+            (BEATS["B7"][0], "open"), (BEATS["B7"][1], "closed")]
     for h in hinges:
         h.animation_data_clear()
     for f, st in keys:
@@ -255,6 +268,10 @@ key.data.size = 1.2
 key.data.energy = 40
 key.data.color = (1, 1, 1); key.data.keyframe_insert("color", frame=B5a)
 key.data.color = (1.0, 0.86, 0.72); key.data.keyframe_insert("color", frame=B5b)
+# Ending: back to cool neutral daylight, so the concrete stays grey (AI try 2 drifted to beige
+# with an orange glow inside the fins: it copies the warm light).
+key.data.keyframe_insert("color", frame=BEATS["B6"][0])
+key.data.color = (0.93, 0.97, 1.0); key.data.keyframe_insert("color", frame=BEATS["B6"][0] + 48)
 for attr in ("use_raytracing", "use_shadows"):
     if hasattr(scene.eevee, attr):
         setattr(scene.eevee, attr, True)  # better contact shadows / AO in EEVEE Next
@@ -306,31 +323,48 @@ for v in cliff.data.vertices:
     vg.add([v.index], 0.0 if v.co.z > -0.01 else 1.0, "REPLACE")
 cliff.modifiers["disp"].direction = "NORMAL"
 cliff.modifiers["disp"].vertex_group = "sides"
-# Ledges: broken rock shelves stuck to the cliff face, so it reads as a cliff, not a plinth.
-for i, (x, y, z, sx, sy, sz) in enumerate([(-0.43, -0.05, -0.07, 0.07, 0.18, 0.03), (0.44, 0.06, -0.11, 0.07, 0.2, 0.04),
-                                           (-0.1, -0.285, -0.05, 0.22, 0.06, 0.025), (0.22, -0.295, -0.13, 0.18, 0.07, 0.035),
-                                           (-0.3, -0.295, -0.15, 0.14, 0.06, 0.04), (0.05, 0.29, -0.09, 0.25, 0.06, 0.03)]):
+import random
+# Rock buttresses and fractured columns around the face (the old flat ledges read as a slab/bench
+# and the AI copied them). Uneven tops, varied widths, a few lean out: a natural 8 m rock ledge.
+random.seed(31)
+FACES = [("front", -0.25), ("back", 0.25), ("left", -0.40), ("right", 0.40)]
+for i in range(30):
+    side, c = FACES[i % 4]
+    w = random.uniform(0.03, 0.10)                     # 3-10 m wide
+    p = random.uniform(0.015, 0.045)                   # sticks out 1.5-4.5 m
+    top = -random.uniform(0.003, 0.03)                 # uneven top line, never above the building's base
+    if side in ("front", "back"):
+        x_ = random.uniform(-0.40, 0.40); y_ = c + (p / 2 if c > 0 else -p / 2) * 0.7
+        if side == "front" and abs(x_) < 0.05:
+            continue                                   # the river's source stays open
+        sx, sy = w, p
+    else:
+        y_ = random.uniform(-0.24, 0.24); x_ = c + (p / 2 if c > 0 else -p / 2) * 0.7
+        sx, sy = p, w
+    zb = GROUND_Z - 0.02
     bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
     for v in bm.verts:
-        v.co.x = x + v.co.x * sx; v.co.y = y + v.co.y * sy; v.co.z = z + v.co.z * max(sz, 0.6 * min(sx, sy))  # chunky
-    lumpy(f"ledge_{i}", bm, LEDGE, 0.02, 0.02)
-import random
-# Boulders piled at the cliff's foot: breaks the straight base edge so it reads as a rock ledge.
+        v.co.x = x_ + v.co.x * sx * (0.8 if v.co.z > 0 else 1.15)   # wider at the foot
+        v.co.y = y_ + v.co.y * sy * (0.8 if v.co.z > 0 else 1.15)
+        v.co.z = zb + (v.co.z + 0.5) * (top - zb)
+    ob = lumpy(f"buttress_{i}", bm, ROCK, 0.006, 0.012)
+    ob.rotation_euler.z = math.radians(random.uniform(-12, 12))
+# Boulders at the foot: a few big ones with smaller ones around them (log-spread sizes), not a
+# row of identical pebbles.
 random.seed(5)
-for i in range(22):
-    side = random.choice(("front", "back", "left", "right"))
-    if side in ("front", "back"):
-        x_, y_ = random.uniform(-0.42, 0.42), (-0.27 if side == "front" else 0.27) + random.uniform(-0.01, 0.02) * (-1 if side == "front" else 1)
-        if side == "front" and abs(x_) < 0.06:
-            continue  # leave the river's source open
-    else:
-        x_, y_ = (-0.43 if side == "left" else 0.43), random.uniform(-0.26, 0.26)
-    rr = random.uniform(0.018, 0.04)
-    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=rr)
-    for v in bm.verts:
-        v.co.z *= 0.8
-    bmesh.ops.translate(bm, vec=(x_, y_, GROUND_Z + rr * 0.3), verts=bm.verts)
-    lumpy(f"boulder_{i}", bm, ROCK, rr * 0.35, 0.02)
+k = 0
+for cx, cy in [(-0.35, -0.30), (0.30, -0.31), (-0.46, 0.05), (0.46, -0.12), (0.15, 0.31), (-0.2, 0.31), (-0.12, -0.31)]:
+    for j in range(4):
+        rr = 0.05 * (0.14 ** random.random()) if j else random.uniform(0.035, 0.055)
+        x_ = cx + random.uniform(-0.06, 0.06) * (j > 0); y_ = cy + random.uniform(-0.03, 0.03) * (j > 0)
+        if y_ < 0 and abs(x_) < RIVER_HALF(0.3) + rr:
+            continue
+        bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=rr)
+        sq = random.uniform(0.5, 0.9)
+        for v in bm.verts:
+            v.co.z *= sq; v.co.x *= random.uniform(0.9, 1.3) if False else 1.15
+        bmesh.ops.translate(bm, vec=(x_, y_, GROUND_Z + rr * sq * 0.4), verts=bm.verts)
+        lumpy(f"boulder_{k}", bm, ROCK, rr * 0.35, max(0.01, rr * 0.6)); k += 1
 
 # rock lumps breaking the cliff's top edge (kept clear of the building and bark; collision-checked)
 for i, (x, y, r_) in enumerate([(-0.02, -0.24, 0.035), (0.17, -0.235, 0.03), (0.33, -0.12, 0.04)]):
@@ -343,7 +377,6 @@ for i, (x, y, r_) in enumerate([(-0.02, -0.24, 0.035), (0.17, -0.235, 0.03), (0.
 # Ground at the cliff's foot, 16 cm (16 m real) below the building: rocky, wooded riverbanks with
 # a river that starts at the cliff and runs out toward (and past) the viewer. A grid we sculpt in
 # code: verts inside the river corridor are pushed below the water, the far edges rise into hills.
-RIVER_HALF = lambda d: 0.025 + 0.10 * min(1.0, max(0.0, d - 0.3) / 1.2)  # narrow at the cliff foot, widens toward the viewer
 
 
 def river_dist(x, y):
@@ -385,7 +418,7 @@ for i in range(30):
     yy = -random.uniform(0.32, 2.4)
     hw = RIVER_HALF(-yy)
     xx = side * (hw + random.uniform(-0.01, 0.05))
-    rr = random.uniform(0.012, 0.035)
+    rr = 0.04 * (0.2 ** random.random())  # 0.8-4 m, mostly small
     if math.hypot(xx - END_X, yy - END_Y) < 0.3:
         continue  # no boulder right in front of the lens (it hid the river)
     bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=rr)
@@ -551,10 +584,10 @@ for f in range(1, END + 1):
 
 B7a, B7b = BEATS["B7"]
 aim.keyframe_insert("location", frame=B7a)
-aim.location = Vector((0.0, 0.0, 0.04))  # ~3 deg up; with a low cliff the building is close to eye level  # aim above eye level = looking up; low enough to keep water + grass in frame
+aim.location = Vector((0.0, 0.0, AIM_END_Z))  # look up at the building  # aim above eye level = looking up; low enough to keep water + grass in frame
 aim.keyframe_insert("location", frame=B7b)
 cam_data.keyframe_insert("lens", frame=B7a)
-cam_data.lens = 34  # longer lens = building bigger in frame (it was 4-5%)
+cam_data.lens = 36  # longer lens = building bigger in frame (it was 4-5%)
 cam_data.keyframe_insert("lens", frame=B7b)
 
 hinge_keys()
@@ -570,13 +603,22 @@ if "--collide" in ARGS:
     moving = {o.name for o in hinges[0].children_recursive if o.type == "MESH"}
     meshes = [o for o in coll.objects if o.type == "MESH"]
     bad = {}
-    for f in range(BEATS["B2"][1], BEATS["B4"][1] + 1):
+    scene.frame_set(END)
+    dg = bpy.context.evaluated_depsgraph_get()
+    static = {}
+    for o in [o for o in nat.objects if o.type == "MESH" and o.name not in ("water", "ground")] + list(bark_coll.objects):
+        bm = bmesh.new(); bm.from_object(o, dg); bm.transform(o.matrix_world)
+        static[o.name] = BVHTree.FromBMesh(bm); bm.free()
+    frames = list(range(BEATS["B2"][1], BEATS["B4"][1] + 1)) + list(range(BEATS["B6"][0], BEATS["B7"][1] + 1))
+    for f in frames:
         scene.frame_set(f)
         dg = bpy.context.evaluated_depsgraph_get()
         trees = {}
         for o in meshes:
             bm = bmesh.new(); bm.from_object(o, dg); bm.transform(o.matrix_world)
             trees[o.name] = BVHTree.FromBMesh(bm); bm.free()
+        if f >= BEATS["B6"][0]:
+            trees.update(static)
         for m in moving:
             for n in trees:
                 if n in moving or not trees[m].overlap(trees[n]):
