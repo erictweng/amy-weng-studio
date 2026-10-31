@@ -815,18 +815,21 @@ def hot_apple_tree(x, y, h):
     clumps with sky gaps between them and drooping sides (a closed blob read as broccoli/topiary);
     apples sit on the clumps' outer skin, big enough to read at 10 m."""
     z0 = ground_z(x, y)
-    fork = Vector((x, y, z0 + h * 0.30))
+    fork = Vector((x, y, z0 + h * 0.24))  # shorter trunk
     _limb("hot_apple_tree_trunk", (x, y, z0), fork + Vector((h * 0.02, 0, 0)), h * 0.045, h * 0.03, TRUNK)
     rnd = random.Random(5); cl = []
     for k in range(5):
         a_ = k * 2 * math.pi / 5 + rnd.uniform(-0.3, 0.3)
-        mid = fork + Vector((math.cos(a_) * h * 0.12, math.sin(a_) * h * 0.10, h * rnd.uniform(0.15, 0.25)))
-        tip = mid + Vector((math.cos(a_) * h * 0.10, math.sin(a_) * h * 0.08, h * rnd.uniform(0.02, 0.15)))
+        mid = fork + Vector((math.cos(a_) * h * 0.10, math.sin(a_) * h * 0.09, h * rnd.uniform(0.15, 0.25)))
+        tip = mid + Vector((math.cos(a_) * h * 0.08, math.sin(a_) * h * 0.07, h * rnd.uniform(0.02, 0.15)))
         _limb(f"hot_apple_tree_limb_{k}a", fork, mid, h * 0.022, h * 0.015, TRUNK)
         _limb(f"hot_apple_tree_limb_{k}b", mid, tip, h * 0.015, h * 0.008, TRUNK)
         cl += _clumps(f"hot_apple_tree_c{k}", tip, (h * 0.08, h * 0.07, h * 0.06), 5, h * 0.045, h * 0.075, LEAF, 10 + k)
-        droop = tip + Vector((math.cos(a_) * h * 0.05, math.sin(a_) * h * 0.05, -h * 0.12))   # sides hang lower
-        cl += _clumps(f"hot_apple_tree_d{k}", droop, (h * 0.04, h * 0.04, h * 0.03), 2, h * 0.04, h * 0.06, LEAF, 30 + k)
+        droop = tip + Vector((math.cos(a_) * h * 0.06, math.sin(a_) * h * 0.06, -h * 0.20))   # sides hang below the fork line
+        cl += _clumps(f"hot_apple_tree_d{k}", droop, (h * 0.05, h * 0.05, h * 0.05), 3, h * 0.05, h * 0.07, LEAF, 30 + k)
+        # second, inner layer around the middle of each limb: fills the crown into a deep dome
+        cl += _clumps(f"hot_apple_tree_i{k}", mid + Vector((0, 0, h * 0.02)), (h * 0.06, h * 0.06, h * 0.05), 3, h * 0.06, h * 0.085, LEAF, 50 + k)
+    cl += _clumps("hot_apple_tree_core", fork + Vector((0, 0, h * 0.32)), (h * 0.08, h * 0.08, h * 0.08), 5, h * 0.07, h * 0.09, LEAF, 70)
     _dots_on("hot_apple", cl, 70, h * 0.022, APPLE, 3, outer=1.02)   # on the skin, ~15 cm: visible at 10 m
 
 
