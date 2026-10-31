@@ -339,7 +339,13 @@ if "--preview" in ARGS:
     print("preview frames written")
 
 if "--render" in ARGS:
-    scene.render.image_settings.file_format = "PNG"
+    # Medium quality on purpose: this is the BLOCKING pass (structure, camera, timing). The AI
+    # video model does the realism on top (Eric's pipeline: Blender blocking -> AI video).
+    scene.render.resolution_percentage = 75          # 960x540
+    if hasattr(scene.eevee, "taa_render_samples"):
+        scene.eevee.taa_render_samples = 16
+    scene.render.image_settings.file_format = "JPEG"
+    scene.render.image_settings.quality = 88
     scene.render.filepath = os.path.join(OUT, "hero", "")
     bpy.ops.render.render(animation=True)
     print("hero written")
