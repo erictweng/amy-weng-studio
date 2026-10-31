@@ -737,6 +737,9 @@ floor.hide_viewport = True; floor.keyframe_insert("hide_viewport", frame=GEN_B +
 for ob in list(nat.objects) + list(bark_coll.objects):
     if ob.name.startswith(("tree_", "bush_", "rock_", "boulder_", "edge_rock_")):  # keep bark mounts + ledge buttresses (Eric)
         bpy.data.objects.remove(ob, do_unlink=True)
+    elif ob.name.startswith("buttress_") and ob.data.vertices[0].co.x > 0.3:
+        # the right face's pillars land in the contact-bar strip from the right-shore viewpoint
+        bpy.data.objects.remove(ob, do_unlink=True)
 
 APPLE = flat_mat("Apple", (0.45, 0.02, 0.02))
 FLOWER = flat_mat("Flower", (1.0, 0.25, 0.55))
@@ -762,7 +765,8 @@ def hot_rock(x, y, r):
     for v in bm.verts:
         v.co.z *= 0.75; v.co.x *= 1.25
     bmesh.ops.translate(bm, vec=(x, y, WATER_Z + r * 0.35), verts=bm.verts)   # sits in the lake
-    return lumpy("hot_rock", bm, ROCK, r * 0.3, r * 0.8, coll=hot)
+    m_ = flat_mat("HotRock", (0.18, 0.18, 0.17)); add_reveal(m_)   # lighter grey: reads apart from the cliff
+    return lumpy("hot_rock", bm, m_, r * 0.3, r * 0.8, coll=hot)
 
 
 def hot_apple_tree(x, y, h):
@@ -778,7 +782,7 @@ def hot_apple_tree(x, y, h):
         v.co.z *= 0.8
     bmesh.ops.translate(bm, vec=c, verts=bm.verts)
     lumpy("hot_apple_tree_crown", bm, LEAF, R * 0.15, R * 0.6, coll=hot)
-    _dots("hot_apple", 30, c, R * 1.08, 0.8, 2.0, h * 0.022, APPLE, 3)   # red apples on the crown
+    _dots("hot_apple", 30, c, R * 0.95, 0.8, 2.0, h * 0.022, APPLE, 3)   # red apples on the crown (inside its silhouette)
 
 
 def hot_bush(x, y, r):
