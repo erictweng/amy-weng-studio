@@ -1,6 +1,6 @@
 :root {
   --scribe-font: "Kalam", "Segoe Print", "Bradley Hand", cursive;
-  --ink: #2a1a10;            /* sepia scribe ink */
+  --ink: #4a2c17;            /* sepia scribe ink */
   --halo: rgba(255, 246, 228, .92);
 }
 * { box-sizing: border-box; }
