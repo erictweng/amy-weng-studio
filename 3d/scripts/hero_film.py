@@ -769,30 +769,70 @@ def hot_rock(x, y, r):
     return lumpy("hot_rock", bm, m_, r * 0.3, r * 0.8, coll=hot)
 
 
-def hot_apple_tree(x, y, h):
-    z0 = ground_z(x, y)
+def _limb(name, p0, p1, r0, r1, mat):
+    """A tapered branch from p0 to p1."""
+    p0, p1 = Vector(p0), Vector(p1)
+    d = p1 - p0
     bm = bmesh.new()
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=h * 0.06, radius2=h * 0.04, depth=h * 0.5)
-    bmesh.ops.translate(bm, vec=(x, y, z0 + h * 0.25), verts=bm.verts)
-    lumpy("hot_apple_tree_trunk", bm, TRUNK, h * 0.01, h * 0.1, coll=hot)
-    R = h * 0.33                                                     # wide, round apple-tree crown
-    c = (x, y, z0 + h - R * 0.8)
-    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=R)
-    for v in bm.verts:
-        v.co.z *= 0.8
-    bmesh.ops.translate(bm, vec=c, verts=bm.verts)
-    lumpy("hot_apple_tree_crown", bm, LEAF, R * 0.15, R * 0.6, coll=hot)
-    _dots("hot_apple", 30, c, R * 0.95, 0.8, 2.0, h * 0.022, APPLE, 3)   # red apples on the crown (inside its silhouette)
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=r0, radius2=r1, depth=d.length)
+    rot = d.to_track_quat("Z", "Y").to_matrix().to_4x4()
+    bmesh.ops.transform(bm, matrix=rot, verts=bm.verts)
+    bmesh.ops.translate(bm, vec=(p0 + p1) / 2, verts=bm.verts)
+    me_ = bpy.data.meshes.new(name); bm.to_mesh(me_); bm.free()
+    ob = bpy.data.objects.new(name, me_); hot.objects.link(ob); ob.data.materials.append(mat)
+    return ob
+
+
+def _clumps(prefix, centre, spread, n, rmin, rmax, mat, seed, squash=0.8):
+    """An irregular canopy: n lumpy blobs of mixed size around centre (no single ball)."""
+    rnd = random.Random(seed); out = []
+    for k in range(n):
+        off = Vector((rnd.uniform(-1, 1) * spread[0], rnd.uniform(-1, 1) * spread[1], rnd.uniform(-0.5, 1) * spread[2]))
+        c = Vector(centre) + off; r = rnd.uniform(rmin, rmax)
+        bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r)
+        for v in bm.verts:
+            v.co.z *= squash
+        bmesh.ops.translate(bm, vec=c, verts=bm.verts)
+        lumpy(f"{prefix}_{k}", bm, mat, r * 0.35, r * 0.5, coll=hot); out.append((c, r))
+    return out
+
+
+def _dots_on(prefix, clumps, n, size, mat, seed, top_only=False):
+    """Small fruit/flowers scattered on the clumps' outer surfaces."""
+    rnd = random.Random(seed)
+    for k in range(n):
+        c, r = clumps[rnd.randrange(len(clumps))]
+        th, ph = rnd.uniform(0, 2 * math.pi), rnd.uniform(0.1, 1.3 if top_only else 2.2)
+        p = c + Vector((math.sin(ph) * math.cos(th), math.sin(ph) * math.sin(th), 0.8 * math.cos(ph))) * r * 0.92
+        bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=size * rnd.uniform(0.8, 1.2))
+        bmesh.ops.translate(bm, vec=p, verts=bm.verts)
+        me_ = bpy.data.meshes.new(f"{prefix}_{k}"); bm.to_mesh(me_); bm.free()
+        ob = bpy.data.objects.new(f"{prefix}_{k}", me_); hot.objects.link(ob); ob.data.materials.append(mat)
+
+
+def hot_apple_tree(x, y, h):
+    """A real apple-tree silhouette: short trunk forking into 4 limbs, a wide irregular crown of
+    clumps (gaps between them), small apples. A single sphere on a stick read as a toy."""
+    z0 = ground_z(x, y)
+    fork = Vector((x, y, z0 + h * 0.32))
+    _limb("hot_apple_tree_trunk", (x, y, z0), fork, h * 0.045, h * 0.03, TRUNK)
+    rnd = random.Random(5); tips = []
+    for k in range(4):
+        a_ = k * math.pi / 2 + rnd.uniform(-0.4, 0.4)
+        tip = fork + Vector((math.cos(a_) * h * 0.15, math.sin(a_) * h * 0.15, h * rnd.uniform(0.28, 0.4)))
+        _limb(f"hot_apple_tree_limb_{k}", fork, tip, h * 0.022, h * 0.01, TRUNK); tips.append(tip)
+    cl = []
+    for k, tip in enumerate(tips):
+        cl += _clumps(f"hot_apple_tree_crown{k}", tip, (h * 0.07, h * 0.07, h * 0.06), 3, h * 0.09, h * 0.14, LEAF, 10 + k)
+    cl += _clumps("hot_apple_tree_crowntop", fork + Vector((0, 0, h * 0.5)), (h * 0.1, h * 0.1, h * 0.05), 3, h * 0.11, h * 0.15, LEAF, 20)
+    _dots_on("hot_apple", cl, 45, h * 0.012, APPLE, 3)     # apples ~8 cm: small next to the crown
 
 
 def hot_bush(x, y, r):
-    c = (x, y, ground_z(x, y) + r * 0.45)
-    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r)
-    for v in bm.verts:
-        v.co.z *= 0.7
-    bmesh.ops.translate(bm, vec=c, verts=bm.verts)
-    lumpy("hot_bush", bm, LEAF, r * 0.15, r * 0.6, coll=hot)
-    _dots("hot_flower", 60, c, r * 1.06, 0.7, 1.5, r * 0.13, FLOWER, 9)  # pink blossoms over the top
+    """A loose flowering shrub: several low, uneven clumps with many small blossom clusters."""
+    c0 = (x, y, ground_z(x, y) + r * 0.35)
+    cl = _clumps("hot_bush", c0, (r * 0.7, r * 0.6, r * 0.35), 7, r * 0.35, r * 0.6, LEAF, 9, squash=0.75)
+    _dots_on("hot_flower", cl, 140, r * 0.045, FLOWER, 11, top_only=True)
 
 
 hot_apple_tree(*HOT_TREE)
