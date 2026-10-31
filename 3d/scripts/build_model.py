@@ -125,9 +125,9 @@ panel("core_right", -0.005, (0, 0.07), (0, 0.16), plane="YZ")
 panel("slab_left", (-0.07, 0.0), -0.004, (0, 0.285),
       cuts=[((-0.065, -0.03), (0.277, 0.283)),          # long thin slot
             ((-0.025, 0.0), (0.232, 0.247)),             # left half of the big window
-            ((-0.055, -0.012), (0.098, 0.108)),          # lower double-bar window (heights disputed:
-            ((-0.055, -0.012), (0.084, 0.094)),          #  photo reads ~0.06-0.11, video ~0.12-0.135)
-            ((-0.012, -0.008), (0.084, 0.108))])         # its vertical slot
+            ((-0.055, -0.012), (0.083, 0.093)),          # lower double-bar window (heights disputed:
+            ((-0.055, -0.012), (0.069, 0.079)),          #  photo reads ~0.06-0.11, video ~0.12-0.135)
+            ((-0.012, -0.008), (0.069, 0.093))])         # its vertical slot
 panel("slab_left_step1", (-0.07, -0.045), -0.004, (0.285, 0.30))
 panel("slab_left_step2", (-0.045, -0.02), -0.004, (0.285, 0.315))
 panel("slab_left_step3", (-0.02, 0.0), -0.004, (0.285, 0.33))
@@ -167,23 +167,26 @@ def chevron(name, z_edge, z_tip):
     tri(name + "_r", [valley, (0.0, 0.0, z_edge), tip])
 
 
-chevron("shard_a", 0.225, 0.24)
-chevron("shard_b", 0.18, 0.195)  # above the folded leaf (0.165)
+chevron("shard_a", 0.205, 0.22)
+chevron("shard_b", 0.16, 0.175)  # just above the folded leaf (0.15)
 # Tall blade seen edge-on in front of the left slab (missing in v1).
 panel("front_blade", -0.065, (-0.06, 0.0), (0, 0.26), plane="YZ")
 
 # 8. Right leaf + the cluster riding on it. In the video the leaf folds across the front and
 # the cluster ends up hidden BEHIND it, so the cluster sits on the camera side (-y) of the leaf.
 leaf = [
-    # v6: cluster kept inside x <= 0.125 so, folded, it fits between front_blade and the seam.
-    panel("right_wing", (0.065, 0.135), -0.004, (0, 0.165)),  # 0.075 wide hit finbox when folded
-    panel("cluster_front", (0.08, 0.125), -0.012, (0.135, 0.165)),
-    panel("cluster_mid", (0.085, 0.125), -0.03, (0.09, 0.16)),
-    panel("cluster_back", (0.075, 0.12), -0.05, (0.135, 0.165)),
-    panel("cluster_x1", 0.09, (-0.055, -0.007), (0.07, 0.165), plane="YZ"),
-    panel("cluster_x2", 0.115, (-0.055, -0.007), (0.06, 0.165), plane="YZ"),
-    panel("cluster_floor", (0.07, 0.125), (-0.055, -0.007), 0.09, plane="XY"),
-    panel("cluster_drop", (0.10, 0.125), -0.04, (0.06, 0.11)),
+    panel("right_wing", (0.065, 0.135), -0.004, (0, 0.15)),
+]
+# v7: the cluster gets its OWN hinge (C) at the leaf's free edge. Closed it reaches out to the
+# right like the photo; folded it swings 180 deg and tucks between the leaf and the facade.
+# It sits behind the leaf plane (+y) and above z 0.05 so the fold clears front_blade and fin_b.
+cluster = [
+    panel("cluster_front", (0.145, 0.19), 0.003, (0.075, 0.11)),
+    panel("cluster_mid", (0.15, 0.19), 0.025, (0.05, 0.10)),
+    panel("cluster_back", (0.145, 0.185), 0.047, (0.07, 0.11)),
+    panel("cluster_x1", 0.16, (0.001, 0.05), (0.055, 0.11), plane="YZ"),
+    panel("cluster_x2", 0.18, (0.001, 0.05), (0.05, 0.105), plane="YZ"),
+    panel("cluster_floor", (0.145, 0.19), (0.001, 0.05), 0.06, plane="XY"),
 ]
 
 # 9. Lower-left sawtooth stair (seen in every video frame, hidden in the front photo).
@@ -213,23 +216,27 @@ def attach(ob, parent):
 
 hinge_A = hinge("hinge_A", (0.0, -0.004, 0.0))                 # taped seam between the two slabs
 hinge_B = hinge("hinge_B", (0.065, 0.0, 0.0), parent=hinge_A)   # seam at slab_right's free edge
+hinge_C = hinge("hinge_C", (0.07, 0.0, 0.0), parent=hinge_B)    # leaf's free edge, carries the cluster
 bpy.context.view_layer.update()
 for n in ("slab_right", "slab_right_hook", "slab_right_hook_drop"):
     attach(bpy.data.objects[n], hinge_A)
 for ob in leaf:
     attach(ob, hinge_B)
+for ob in cluster:
+    attach(ob, hinge_C)
 
-STATES = {  # (hinge A deg, hinge B deg, local)
-    "closed": (0, 0),
-    "open": (-90, 90),     # slab swings toward camera; leaf counter-rotates, stays parallel to facade
-    "folded": (-90, -90),  # leaf swings a further 180 deg across the lower front
+STATES = {  # (hinge A, hinge B, hinge C) in degrees, each relative to its parent
+    "closed": (0, 0, 0),
+    "open": (-90, 90, 35),     # slab swings toward camera; leaf stays parallel; cluster angles out
+    "folded": (-90, -90, 180),  # leaf swings across the lower front; cluster tucks behind it
 }
 
 
 def set_state(name):
-    a, b = STATES[name]
+    a, b, c = STATES[name]
     hinge_A.rotation_euler = (0, 0, math.radians(a))
     hinge_B.rotation_euler = (0, 0, math.radians(b))
+    hinge_C.rotation_euler = (0, 0, math.radians(c))
     bpy.context.view_layer.update()
 
 # ---------------------------------------------------------------- stage
