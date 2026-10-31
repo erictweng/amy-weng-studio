@@ -1,0 +1,10 @@
+{
+ "prompt": "Photoreal architectural film shot. Follow the reference video exactly: the same camera path and timing, the same building silhouette and proportions, the same layout of rock ledge, river, rocks, trees and bushes. A real, monumental board-formed grey concrete building (about 40 metres tall, deep dark window recesses) stands on a rugged natural rock ledge about 8 metres high. As the ground falls away the rock ledge is revealed and a forest appears at the same moment; a clear river starts at the foot of the rock ledge and flows toward the viewer, widening, between natural banks of boulders, bushes and trees. The sky turns to clear late-afternoon daylight. The camera descends to a person standing at the river's edge and looks up the river at the building. Natural light, soft haze, realistic scale, calm and cinematic. No people visible, no text, no miniature or tabletop look, no lake, no extra buildings, no camera shake.",
+ "reference_video_urls": [
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793422980829-iw6y323lsan.mp4"
+ ],
+ "resolution": "480p",
+ "aspect_ratio": "16:9",
+ "duration": 10,
+ "generate_audio": false
+}

@@ -44,7 +44,13 @@ if (spent + est > MONTHLY_CAP_USD) {
 }
 
 const before = await credit();
-const r = spawnSync("node", [JOB, model, input, out], { stdio: "inherit" });
+// stderr is captured so the task id lands in gen/jobs.log the moment kie returns it. If this
+// process dies mid-wait (a tool timeout did, and a paid result was lost), fetch it later with
+// scripts/kie-fetch.mjs <taskId> <out>.
+const r = spawnSync("node", [JOB, model, input, out], { stdio: ["inherit", "inherit", "pipe"], encoding: "utf8" });
+process.stderr.write(r.stderr || "");
+fs.mkdirSync(path.join(ROOT, "gen"), { recursive: true });
+fs.appendFileSync(path.join(ROOT, "gen", "jobs.log"), `${new Date().toISOString()} ${model} ${out} ${(r.stderr || "").match(/task (\w+)/)?.[1] || "?"} exit=${r.status}\n`);
 await new Promise((res) => setTimeout(res, 3000)); // let billing settle
 const used = Math.max(0, before - (await credit()));
 const usd = used * USD_PER_CREDIT;
