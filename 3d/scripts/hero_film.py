@@ -47,7 +47,7 @@ FPS = 24
 #              panning and comes down to the final low view; 576-600 settle on the final screen.
 S1, S2, S3 = (1, 144), (145, 264), (265, 600)
 OPEN_A, OPEN_B = 265, 336            # hinges closed -> fully open (stays open)
-GEN_A, GEN_B = 336, 432              # bottom-to-top generation + texture fade + daylight
+GEN_A, GEN_B = 348, 468              # bottom-to-top generation (starts 0.5 s after fully open) + texture fade + daylight
 DESC_B = 576                         # camera reaches the final view
 END = S3[1]
 BEATS = {"B1": S1}                   # (span() helper)
@@ -289,6 +289,15 @@ def interior_faces():
 
 FOAM = bpy.data.materials["FoamBoard"]
 interior_faces()
+# Opening legibility: the part that swings turns a light grey as it starts to move, so you see one
+# piece separate from the white body (white-on-white read as the building "turning edge-on").
+MOVING = FOAM.copy(); MOVING.name = "FoamMoving"
+_b = MOVING.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
+_b.default_value = (0.8, 0.8, 0.8, 1); _b.keyframe_insert("default_value", frame=OPEN_A)
+_b.default_value = (0.33, 0.33, 0.32, 1); _b.keyframe_insert("default_value", frame=OPEN_A + 12)  # ~62% grey
+for o in hinges[0].children_recursive:
+    if o.type == "MESH" and o.material_slots:
+        o.material_slots[0].link = "OBJECT"; o.material_slots[0].material = MOVING
 
 # Light: softer key (smaller floor hotspot); it warms up as the building becomes real.
 key = next(o for o in bpy.data.objects if o.type == "LIGHT" and o.data.energy == 50)
@@ -605,26 +614,53 @@ wnt.links.new(mp.outputs["Result"], ramp.inputs["Fac"])
 wnt.links.new(ramp.outputs["Color"], mixw.inputs["B"])
 wnt.links.new(mixw.outputs["Result"], bg.inputs["Color"])
 fw = mixw.inputs["Factor"]
-fw.default_value = 0.0; fw.keyframe_insert("default_value", frame=GEN_A)
-fw.default_value = 1.0; fw.keyframe_insert("default_value", frame=GEN_A + 36)
+fw.default_value = 0.0; fw.keyframe_insert("default_value", frame=(GEN_A + GEN_B) // 2)
+fw.default_value = 1.0; fw.keyframe_insert("default_value", frame=GEN_B)  # sky last: it is the "top"
 
 # Generation (Eric): once the building is fully open, every asset is built from the BOTTOM UP: a
 # horizontal "build line" rises from below the river to above the highest treetop; below it things
 # exist, above it they don't yet. One number per material (reveal_z), keyed identically, so it's a
 # single wipe across rocks, cliff, ground, water, trees and bark. The studio floor fades out first.
-REVEAL = (-0.13, 0.50)
+REVEAL = (-0.13, 0.80)
+# The build line is tilted a little with distance: "height + 0.15 x (distance beyond the cliff)".
+# Flat ground can't be revealed bottom-to-top by height alone (it all sits at one height and
+# popped in at once), so near/low things appear first and far/high things (hills, the far forest)
+# last, which is how bottom-to-top reads from this camera.
+K_FAR, R0 = 0.15, 0.47
 
 
-def add_reveal(mat):
+def reveal_metric(nt, inside_value=None):
+    """Node output = z + K_FAR * max(0, r - R0). With inside_value: that constant inside r < R0."""
+    geo = nt.nodes.new("ShaderNodeNewGeometry"); sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(geo.outputs["Position"], sep.inputs["Vector"])
+    comb = nt.nodes.new("ShaderNodeCombineXYZ")
+    nt.links.new(sep.outputs["X"], comb.inputs["X"]); nt.links.new(sep.outputs["Y"], comb.inputs["Y"])
+    ln = nt.nodes.new("ShaderNodeVectorMath"); ln.operation = "LENGTH"; nt.links.new(comb.outputs["Vector"], ln.inputs[0])
+    sub = nt.nodes.new("ShaderNodeMath"); sub.operation = "SUBTRACT"; nt.links.new(ln.outputs["Value"], sub.inputs[0]); sub.inputs[1].default_value = R0
+    mx_ = nt.nodes.new("ShaderNodeMath"); mx_.operation = "MAXIMUM"; nt.links.new(sub.outputs["Value"], mx_.inputs[0]); mx_.inputs[1].default_value = 0.0
+    mad = nt.nodes.new("ShaderNodeMath"); mad.operation = "MULTIPLY_ADD"
+    nt.links.new(mx_.outputs["Value"], mad.inputs[0]); mad.inputs[1].default_value = K_FAR
+    if inside_value is None:
+        nt.links.new(sep.outputs["Z"], mad.inputs[2]); return mad.outputs["Value"]
+    mad.inputs[2].default_value = GROUND_Z                     # the floor goes exactly when the ground under it appears
+    lt = nt.nodes.new("ShaderNodeMath"); lt.operation = "LESS_THAN"; nt.links.new(ln.outputs["Value"], lt.inputs[0]); lt.inputs[1].default_value = R0
+    mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "FLOAT"
+    nt.links.new(lt.outputs["Value"], mix.inputs["Factor"]); nt.links.new(mad.outputs["Value"], mix.inputs["A"])
+    mix.inputs["B"].default_value = inside_value
+    return mix.outputs["Result"]
+
+
+def add_reveal(mat, floor=False):
+    """Visible where metric < build line (new world). floor=True: the inverse (the old studio floor
+    stays until the line passes; under the building it stays until the cliff top is built)."""
     nt = mat.node_tree
     out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
     src = out.inputs["Surface"].links[0].from_socket
-    geo = nt.nodes.new("ShaderNodeNewGeometry"); sep = nt.nodes.new("ShaderNodeSeparateXYZ")
-    cmp_ = nt.nodes.new("ShaderNodeMath"); cmp_.operation = "GREATER_THAN"
+    metric = reveal_metric(nt, inside_value=0.0 if floor else None)
+    cmp_ = nt.nodes.new("ShaderNodeMath"); cmp_.operation = "LESS_THAN" if floor else "GREATER_THAN"
     val = nt.nodes.new("ShaderNodeValue"); val.name = "reveal_z"
     tr_ = nt.nodes.new("ShaderNodeBsdfTransparent"); mx = nt.nodes.new("ShaderNodeMixShader")
-    nt.links.new(geo.outputs["Position"], sep.inputs["Vector"])
-    nt.links.new(sep.outputs["Z"], cmp_.inputs[0]); nt.links.new(val.outputs["Value"], cmp_.inputs[1])
+    nt.links.new(metric, cmp_.inputs[0]); nt.links.new(val.outputs["Value"], cmp_.inputs[1])
     nt.links.new(cmp_.outputs["Value"], mx.inputs["Fac"])
     nt.links.new(src, mx.inputs[1]); nt.links.new(tr_.outputs["BSDF"], mx.inputs[2])
     nt.links.new(mx.outputs["Shader"], out.inputs["Surface"])
@@ -634,16 +670,22 @@ def add_reveal(mat):
     o_ = val.outputs[0]
     o_.default_value = REVEAL[0]; o_.keyframe_insert("default_value", frame=GEN_A)
     o_.default_value = REVEAL[1]; o_.keyframe_insert("default_value", frame=GEN_B)
+    if not floor:
+        return
+    # a floor fragment is "gone" once the line is above its metric (it sits on the ground's metric)
 
 
 for m_ in {ROCK, GRASS, LEAF, TRUNK, WATER, BARK}:
     add_reveal(m_)
 
 floor = bpy.data.objects["stage_floor"]
-floor.hide_render = False; floor.keyframe_insert("hide_render", frame=GEN_A)
-floor.hide_render = True; floor.keyframe_insert("hide_render", frame=GEN_A + 1)  # the dark floor goes as the build line starts
-floor.hide_viewport = False; floor.keyframe_insert("hide_viewport", frame=GEN_A)
-floor.hide_viewport = True; floor.keyframe_insert("hide_viewport", frame=GEN_A + 1)  # so ray-cast QA ignores it too
+for slot in floor.material_slots:
+    m_ = slot.material.copy(); slot.link = "OBJECT"; slot.material = m_
+    add_reveal(m_, floor=True)
+floor.hide_render = False; floor.keyframe_insert("hide_render", frame=GEN_B)
+floor.hide_render = True; floor.keyframe_insert("hide_render", frame=GEN_B + 1)
+floor.hide_viewport = False; floor.keyframe_insert("hide_viewport", frame=GEN_B)
+floor.hide_viewport = True; floor.keyframe_insert("hide_viewport", frame=GEN_B + 1)  # so ray-cast QA ignores it after
 
 # Aim + lens for the low shot: look a bit lower (cliff + water in frame) and go wider.
 
