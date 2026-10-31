@@ -115,11 +115,11 @@ def tri(name, pts):
 # Read off the front photo (IMG front view): total width ~40 cm, height ~34 cm.
 
 # 1. Core: a square tube, the "spine" everything else hangs off. Open top.
-panel("core_front", (-0.005, 0.065), 0.0, (0, 0.21))
-panel("core_back", (-0.005, 0.065), 0.07, (0, 0.21))
-panel("core_left", -0.005, (0, 0.07), (0, 0.21), plane="YZ")
-panel("core_right", 0.065, (0, 0.07), (0, 0.21), plane="YZ",
-      cuts=[((0.005, 0.012), (0.16, 0.18)), ((0.017, 0.024), (0.16, 0.18))])  # the small vertical slots
+# v5: the video shows empty space behind the opened right slab above ~16 cm, so the core stops there.
+panel("core_front", (-0.005, 0.065), 0.0, (0, 0.16))
+panel("core_back", (-0.005, 0.065), 0.07, (0, 0.16))
+panel("core_left", -0.005, (0, 0.07), (0, 0.16), plane="YZ")
+panel("core_right", 0.065, (0, 0.07), (0, 0.16), plane="YZ")
 
 # 2. The two tall front slabs that rise past the core: stepped top on the left, hook on the right.
 panel("slab_left", (-0.07, 0.0), -0.004, (0, 0.285),
@@ -132,13 +132,13 @@ panel("slab_left_step1", (-0.07, -0.045), -0.004, (0.285, 0.30))
 panel("slab_left_step2", (-0.045, -0.02), -0.004, (0.285, 0.315))
 panel("slab_left_step3", (-0.02, 0.0), -0.004, (0.285, 0.33))
 panel("slab_right", (0.0, 0.065), -0.004, (0, 0.33),
-      cuts=[((0.0, 0.04), (0.232, 0.247))])               # right half of the big window
+      cuts=[((0.0, 0.04), (0.232, 0.247)),                # right half of the big window
+            ((0.038, 0.045), (0.15, 0.17)),               # the "II" slots (they swing with this slab)
+            ((0.050, 0.057), (0.15, 0.17))])
 panel("slab_right_hook", (0.065, 0.085), -0.004, (0.31, 0.33))
 panel("slab_right_hook_drop", (0.075, 0.085), -0.004, (0.285, 0.31))
 
-# 3. Tall back panel with a curled cap (seen in the white-background photo).
-panel("back_tower", (0.02, 0.09), 0.075, (0, 0.335))
-panel("back_tower_cap", (0.0, 0.065), (0.0, 0.075), 0.33, plane="XY")
+# 3. (v5) The "back tower" from v1-v4 is gone: the video shows nothing behind the opened slab.
 
 # 4. Left cantilever: a long panel shooting out sideways, sitting on a thin tray.
 panel("cantilever", (-0.19, -0.07), 0.02, (0.12, 0.185))
@@ -152,7 +152,7 @@ panel("lowbox_left", -0.155, (0.035, 0.08), (0, 0.11), plane="YZ")
 
 # 6. Front cross fin: two panels crossing in plan, landing on the ground (an "X" footprint).
 panel("fin_a", (-0.07, -0.01), -0.06, (0, 0.045))
-panel("fin_b", -0.04, (-0.095, -0.025), (0, 0.17), plane="YZ")
+panel("fin_b", -0.04, (-0.095, -0.025), (0, 0.045), plane="YZ")
 # ...and the open stepped box it carries.
 panel("finbox_front", (-0.15, -0.075), -0.07, (0.10, 0.165))
 panel("finbox_left", -0.15, (-0.07, -0.035), (0.10, 0.175), plane="YZ")
@@ -172,15 +172,64 @@ chevron("shard_b", 0.095, 0.11)
 # Tall blade seen edge-on in front of the left slab (missing in v1).
 panel("front_blade", -0.065, (-0.06, 0.0), (0, 0.26), plane="YZ")
 
-# 8. Right floating cluster: interlocking panels hanging off the core at mid-height.
-panel("cluster_front", (0.10, 0.19), 0.005, (0.135, 0.17))
-panel("cluster_mid", (0.11, 0.20), 0.035, (0.09, 0.16))
-panel("cluster_back", (0.09, 0.17), 0.06, (0.135, 0.175))
-panel("cluster_x1", 0.125, (-0.005, 0.07), (0.07, 0.165), plane="YZ")
-panel("cluster_x2", 0.165, (-0.005, 0.07), (0.06, 0.17), plane="YZ")
-panel("cluster_floor", (0.07, 0.19), (0.0, 0.06), 0.09, plane="XY")
-panel("cluster_drop", (0.15, 0.19), 0.04, (0.06, 0.11))
-panel("right_wing", (0.065, 0.10), 0.0, (0, 0.165))
+# 8. Right leaf + the cluster riding on it. In the video the leaf folds across the front and
+# the cluster ends up hidden BEHIND it, so the cluster sits on the camera side (-y) of the leaf.
+leaf = [
+    panel("right_wing", (0.065, 0.135), -0.004, (0, 0.165)),
+    panel("cluster_front", (0.10, 0.19), -0.012, (0.135, 0.17)),
+    panel("cluster_mid", (0.11, 0.20), -0.03, (0.09, 0.16)),
+    panel("cluster_back", (0.09, 0.17), -0.05, (0.135, 0.175)),
+    panel("cluster_x1", 0.125, (-0.055, -0.007), (0.07, 0.165), plane="YZ"),
+    panel("cluster_x2", 0.165, (-0.055, -0.007), (0.06, 0.17), plane="YZ"),
+    panel("cluster_floor", (0.07, 0.19), (-0.055, -0.007), 0.09, plane="XY"),
+    panel("cluster_drop", (0.15, 0.19), -0.04, (0.06, 0.11)),
+]
+
+# 9. Lower-left sawtooth stair (seen in every video frame, hidden in the front photo).
+for i in range(5):
+    panel(f"stair_{i}", (-0.13, -0.08), (0.0 + i * 0.006, 0.03), 0.018 * (i + 1), plane="XY")
+
+# ---------------------------------------------------------------- hinges
+# Why empties: rotating an Empty rotates every child around the Empty's origin, so the origin IS
+# the hinge. Parent B to A and leaf B automatically rides along when slab A swings.
+def hinge(name, loc, parent=None):
+    e = bpy.data.objects.new(name, None)
+    e.empty_display_size = 0.03
+    scene.collection.objects.link(e)
+    if parent:
+        e.parent = parent
+    e.location = loc  # local to parent
+    return e
+
+
+def attach(ob, parent):
+    bpy.context.view_layer.update()
+    mw = ob.matrix_world.copy()
+    ob.parent = parent
+    ob.matrix_parent_inverse = parent.matrix_world.inverted()
+    ob.matrix_world = mw
+
+
+hinge_A = hinge("hinge_A", (0.0, -0.004, 0.0))                 # taped seam between the two slabs
+hinge_B = hinge("hinge_B", (0.065, 0.0, 0.0), parent=hinge_A)   # seam at slab_right's free edge
+bpy.context.view_layer.update()
+for n in ("slab_right", "slab_right_hook", "slab_right_hook_drop"):
+    attach(bpy.data.objects[n], hinge_A)
+for ob in leaf:
+    attach(ob, hinge_B)
+
+STATES = {  # (hinge A deg, hinge B deg, local)
+    "closed": (0, 0),
+    "open": (-90, 90),     # slab swings toward camera; leaf counter-rotates, stays parallel to facade
+    "folded": (-90, -90),  # leaf swings a further 180 deg across the lower front
+}
+
+
+def set_state(name):
+    a, b = STATES[name]
+    hinge_A.rotation_euler = (0, 0, math.radians(a))
+    hinge_B.rotation_euler = (0, 0, math.radians(b))
+    bpy.context.view_layer.update()
 
 # ---------------------------------------------------------------- stage
 bpy.ops.mesh.primitive_plane_add(size=4, location=(0, 0, 0))
@@ -240,6 +289,17 @@ scene.view_settings.view_transform = "AgX" if "AgX" in [v.identifier for v in sc
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "3d", "cousin_model.blend"))
 print("panels:", len(coll.objects))
+
+if "--states" in ARGS:
+    pivot.animation_data_clear()
+    for st in STATES:
+        set_state(st)
+        for view, deg in (("front", 0), ("tq", 30)):
+            pivot.rotation_euler = (0, 0, math.radians(deg))
+            scene.render.filepath = os.path.join(OUT, f"state_{st}_{view}.png")
+            bpy.ops.render.render(write_still=True)
+    set_state("closed")
+    print("states written")
 
 if "--stills" in ARGS:
     for name, frame in [("front", 1), ("right", 61), ("back", 121), ("left", 181), ("three_quarter", 31)]:
