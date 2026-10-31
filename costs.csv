@@ -1,0 +1,2 @@
+date,model,input,out,credits,usd,note
+2026-10-31T02:20:53.903Z,bytedance/seedance-2-5,gen/m0/test.json,gen/m0/test.mp4,140.0,0.700,M0 smoke: t2v 5s 480p no audio

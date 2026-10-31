@@ -1,0 +1,3 @@
+gen/**/*.mp4
+gen/**/*.png
+node_modules/

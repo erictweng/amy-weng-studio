@@ -1,6 +1,6 @@
 # Spec — Scroll-Video Websites (Blender blocking → AI video → scroll site)
 
-**Status:** Draft v1 · **Path:** `~/projects/scroll-video-sites` · **Date:** 2026-10-30
+**Status:** v1.1 (decisions locked, M0 done) · **Path:** `~/projects/scroll-video-sites` · **Date:** 2026-10-30
 **Source:** a YouTube walkthrough (sponsored by Higgsfield) showing Blender + Higgsfield + Claude + Seedance 2.5 used to make scroll-driven hero videos for websites.
 
 ## 1. What the video's workflow does
@@ -58,9 +58,9 @@ Costs are for **one 10-second clip at 1080p** unless noted.
 ## 6. Milestones (each has a check)
 - **M0 · Setup:** project, Blender MCP check, provider keys (kie.ai done; BytePlus/OpenRouter optional). *Check:* one 5s 480p Seedance test clip comes back.
 - **M1 · Bake-off:** one Blender blocking clip (window → city, 10s) run through Seedance 2.5 direct, Kling 3.0, Runway Aleph and LTX/Wan. *Check:* side-by-side contact sheet, scored on camera match, quality and $; pick the default.
-- **M2 · Shot library:** block all 3 shots, then draft → final. *Check:* camera paths within the playblast framing; finals at 1080p.
+- **M2 · Shot library:** block all 3 shots, then draft → final. *Check:* camera paths within the playblast framing; finals at 720p (1080p for the hero if budget allows).
 - **M3 · Site:** scroll-craft build with brief, grammar and peak. *Check:* the Playwright scroll sheet for desktop, mobile and reduced motion is clean.
-- **M4 · Package as a service:** a reusable template + skill ("Blender blocking → video → scroll site"), a price sheet for clients, and a portfolio entry.
+- **M4 · Package as a toolkit:** a reusable template + skill ("Blender blocking → video → scroll site"), a short how-it-works doc, and a portfolio entry.
 
 ## 7. Risks
 - **Model drift:** generated detail inside exploded products can be wrong. Use real product photos as references, or v2v.
@@ -68,11 +68,24 @@ Costs are for **one 10-second clip at 1080p** unless noted.
 - **Price churn:** prices change monthly, so re-check before quoting a client.
 - **Scrub performance:** 10s 1080p clips are heavy. Use image sequences or dense-GOP encodes plus a mobile cut (scroll-craft handles this).
 
-## 8. Open questions for Eric
-1. Demo subject: a made-up product, Patchnote (reuse the launch-video project), or a real local business as a spec piece?
-2. Monthly generation budget cap for experiments (e.g. $25)?
-3. OK to add a BytePlus or OpenRouter key for the cheaper direct Seedance rates, or stay on kie.ai only?
-4. Should M1 include renting a GPU for the LTX/Wan open-weight route?
+## 8. Decisions (Eric, 2026-10-30)
+1. **Purpose: a learning toolkit, not a client piece.** The goal is a reusable pipeline Eric can learn from and point at any website he wants to build. So the demo subject is a made-up product (no client approvals, no licensing questions), and M4 shifts from "price sheet for clients" to "template + skill + a short how-it-works doc".
+2. **Budget: $25/month cap on generation.** Enforced by `scripts/gen.mjs`: it refuses any job that would push the month (UTC) over $25 and logs the real cost (kie credit delta × $0.005) to `costs.csv`.
+3. **BytePlus/OpenRouter key: approved.** Add one when kie.ai's 1080p markup starts to matter (finals). Drafts stay on kie.ai.
+4. **GPU rental: approved if needed.** Only rent for LTX/Wan if the bake-off shows hosted v2v isn't good enough; one session ≈ a few dollars, counted against the $25.
+
+### Budget re-plan (the old $29 estimate exceeds the cap)
+- M1 bake-off, one 10s shot × 4 routes: ≈ $7 (Seedance 480p ≈ $1.40, Kling ≈ $1.50, Runway Aleph ≈ $2.80, LTX hosted ≈ $1.70).
+- M2, 3 shots × 2 drafts at 480p (≈ $1.03–1.40 each): ≈ $7.
+- M2 finals: 720p for all 3 (≈ $2.31 each direct) ≈ $7, and 1080p only for the hero if it earns it.
+- Total ≈ $21–23 for month one. If a month runs out, finals roll to the next month.
+
+## 9. M0 result (2026-10-30)
+- Blender MCP: connected (Blender 5.2.2 LTS, addon 1.8, protocol 14).
+- scroll-craft doctor: ready (node 26, full ffmpeg, Chrome). playwright-core gets installed in M3.
+- kie.ai: `bytedance/seedance-2-5`, text-to-video, 5s, 480p, no audio. Came back in 213s, 864×496, **140 credits = $0.70**. Matches the list price of 28 credits/s.
+- Budget guard: a $30 job was refused (exit 4) and the $0.80 job ran and was logged.
+- Remaining kie balance after the test: ≈ 699 credits (≈ $3.50). That is not enough for M1 (≈ $7).
 
 ## Sources (checked 2026-10-30)
 - Higgsfield pricing and blog (plans, Seedance 2.5 credits, Blender plugin/MCP); open.higgsfield.ai/pricing
