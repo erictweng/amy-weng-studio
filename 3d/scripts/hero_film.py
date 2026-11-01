@@ -1090,8 +1090,8 @@ me_ = bpy.data.meshes.new("forest_grass"); bm_g.to_mesh(me_); bm_g.free()
 _ob = bpy.data.objects.new("forest_grass", me_); forest.objects.link(_ob); _ob.data.materials.append(TUFT)
 print(f"FOREST trees {n_tall}+7 bushes {n_b} stones {n_s} branches {n_br} tufts {n_g}", flush=True)
 
-# ---- Snowy mountain range (Eric): far behind everything, 6-10 km out (60-105 units), peaks
-# ~1.5-2.5 km (15-25 units) so they rise just above the near hills. Ridged noise for sharp crests, snow above
+# ---- Snowy mountain range (Eric): far behind everything, 6-9 km out, pointy peaks, and tall
+# enough behind the building to show around and above it. Ridged noise for sharp crests, snow above
 # a wavy snowline and only where the slope is gentle enough to hold it. The distance haze turns them
 # pale blue-grey; they have their own build keys (the shared line never reaches 60 units out), rising
 # in with the sky at the end of the build.
@@ -1102,39 +1102,67 @@ _geo = _nt.nodes.new("ShaderNodeNewGeometry"); _sep = _nt.nodes.new("ShaderNodeS
 _nsep = _nt.nodes.new("ShaderNodeSeparateXYZ"); _L.new(_geo.outputs["Normal"], _nsep.inputs["Vector"])
 _wn = _nt.nodes.new("ShaderNodeTexNoise"); _wn.inputs["Scale"].default_value = 0.35; _wn.inputs["Detail"].default_value = 6
 _L.new(_geo.outputs["Position"], _wn.inputs["Vector"])
-_zl = _nt.nodes.new("ShaderNodeMath"); _zl.operation = "MULTIPLY_ADD"; _zl.inputs[1].default_value = 3.0   # snowline wobble +/-1.5
-_L.new(_wn.outputs["Fac"], _zl.inputs[0]); _L.new(_sep.outputs["Z"], _zl.inputs[2])
-_sn = _nt.nodes.new("ShaderNodeMapRange"); _sn.inputs["From Min"].default_value = 13.5; _sn.inputs["From Max"].default_value = 15.0
+_att = _nt.nodes.new("ShaderNodeAttribute"); _att.attribute_name = "rel"      # 0 at the foot .. 1 at that peak's summit
+_zl = _nt.nodes.new("ShaderNodeMath"); _zl.operation = "MULTIPLY_ADD"; _zl.inputs[1].default_value = 0.25  # snowline wobble
+_L.new(_wn.outputs["Fac"], _zl.inputs[0]); _L.new(_att.outputs["Fac"], _zl.inputs[2])
+_sn = _nt.nodes.new("ShaderNodeMapRange"); _sn.inputs["From Min"].default_value = 0.78; _sn.inputs["From Max"].default_value = 0.84   # top ~third of each peak
 _L.new(_zl.outputs["Value"], _sn.inputs["Value"])
 _sl = _nt.nodes.new("ShaderNodeMapRange"); _sl.inputs["From Min"].default_value = 0.3; _sl.inputs["From Max"].default_value = 0.5
 _L.new(_nsep.outputs["Z"], _sl.inputs["Value"])                                  # steep faces stay bare rock
 _sm = _nt.nodes.new("ShaderNodeMath"); _sm.operation = "MULTIPLY"
 _L.new(_sn.outputs["Result"], _sm.inputs[0]); _L.new(_sl.outputs["Result"], _sm.inputs[1])
 _mc = _nt.nodes.new("ShaderNodeMix"); _mc.data_type = "RGBA"
-_mc.inputs["A"].default_value = (0.03, 0.036, 0.048, 1)                          # dark blue-grey rock: the body reads through the haze
+_mc.inputs["A"].default_value = (0.022, 0.027, 0.038, 1)                          # dark blue-grey rock: the body reads through the haze
 _mc.inputs["B"].default_value = (0.85, 0.87, 0.9, 1)                             # snow
 _L.new(_sm.outputs["Value"], _mc.inputs["Factor"]); _L.new(_mc.outputs["Result"], _b.inputs["Base Color"])
 add_reveal(MT_MAT)
 _rv = MT_MAT.node_tree.nodes["reveal_z"].outputs[0]
 _rv.keyframe_delete("default_value")
-for f_, v_ in ((GEN_A + 84, 6.0), (GEN_B, 30.0)):                               # rises in with the sky
+for f_, v_ in ((GEN_A + 84, 6.0), (GEN_B, 50.0)):                               # rises in with the sky
     _rv.default_value = v_; _rv.keyframe_insert("default_value", frame=f_)
-NA, NR = 220, 36
+# Peaks are placed by the ANGLE they reach above the end camera's eye, so they show where intended:
+# 10-16 deg along the range, 19-29 deg in the stretch behind the building (its spire is ~24 deg up,
+# Eric wants the range behind it too). Each peak is a steep, concave cone (pointy alpine horn, not a
+# rounded hill) roughed up by ridged noise; the range height at a point is the highest peak there.
+_EYE_Z = -0.07
+_pr = random.Random(77); PEAKS = []
+_az = -82.0
+while _az < 82.0:
+    behind = abs(_az) < 16
+    el = _pr.uniform(15, 25) if behind else _pr.uniform(8.5, 14)
+    r_ = _pr.uniform(66, 92)
+    a_ = VIEW_A + math.radians(_az)
+    H = r_ * math.tan(math.radians(el)) - _EYE_Z + 2.5
+    PEAKS.append((r_ * math.cos(a_), r_ * math.sin(a_), H, H * _pr.uniform(0.75, 1.05)))
+    _az += _pr.uniform(2.5, 5.5) if behind else _pr.uniform(3.5, 7.5)
+
+
+def mt_height(x, y):
+    """(height, height as a fraction of the local peak): snow goes on the top part of EACH peak."""
+    z, top = 0.0, 1.0
+    for px, py, H, w in PEAKS:
+        d = math.hypot(x - px, y - py)
+        if d < w:
+            t = 1 - d / w
+            if H * t ** 1.7 > z:
+                z, top = H * t ** 1.7, H                 # concave flanks -> sharp summit
+    rid = 1 - abs(_noise.noise(Vector((x * 0.11, y * 0.11, 2.2))))
+    z = z * (0.82 + 0.25 * rid ** 3) + 1.2 * rid ** 2
+    return z, z / max(top, 1.0)
+
+
+NA, NR = 520, 70
 bm = bmesh.new(); vs = []
+_rel_l = bm.verts.layers.float.new("rel")
 for i in range(NA + 1):
-    a_ = VIEW_A + math.radians(-80 + 160 * i / NA)
+    a_ = VIEW_A + math.radians(-85 + 170 * i / NA)
     row = []
     for j in range(NR + 1):
-        u = j / NR
-        r_ = 60 + 45 * u
+        r_ = 52 + 62 * j / NR
         x, y = r_ * math.cos(a_), r_ * math.sin(a_)
-        rid = 1 - abs(_noise.noise(Vector((x * 0.07, y * 0.07, 1.3))))          # ridges: sharp crests, more peaks
-        rid2 = 1 - abs(_noise.noise(Vector((x * 0.12, y * 0.12, 4.1))))
-        env = math.sin(math.pi * min(1.0, u * 1.25)) ** 0.7                     # rises from the front foot
-        big = 0.6 + 0.4 * _noise.noise(Vector((a_ * 2.3, 0.0, 7.7)))            # higher massifs here and there
-        # the near hills reach ~9 deg above the eye, so peaks need ~16-24 units here to clear them
-        z = -2.5 + env * (13 + 17 * big * rid ** 2.2 + 3 * rid2 ** 3)
-        row.append(bm.verts.new((x, y, z)))
+        z_, rel_ = mt_height(x, y)
+        v_ = bm.verts.new((x, y, -2.5 + z_)); v_[_rel_l] = rel_
+        row.append(v_)
     vs.append(row)
 for i in range(NA):
     for j in range(NR):

@@ -130,7 +130,7 @@ def add_haze(mat):
     mr = nt.nodes.new("ShaderNodeMapRange"); mr.interpolation_type = "SMOOTHSTEP"; mr.clamp = True
     mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = HAZE_NEAR, HAZE_FAR
     # mountains: less haze, so the rock body reads (full haze left only floating white caps, like clouds)
-    mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = 0.0, (0.5 if mat.name == "Mountain" else HAZE_MAX)
+    mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = 0.0, (0.6 if mat.name == "Mountain" else HAZE_MAX)
     em = nt.nodes.new("ShaderNodeEmission"); em.name = "haze_col"
     mx = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(cd.outputs["View Distance"], mr.inputs["Value"])
