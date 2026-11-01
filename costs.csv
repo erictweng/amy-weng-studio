@@ -13,3 +13,8 @@ date,model,input,out,credits,usd,note
 2026-11-01T03:18:37.708Z,bytedance/seedance-2-5,gen/m4/dusk.json,gen/m4/dusk.mp4,680.0,3.400,M4 AI pass: dusk version; film 15-25 s; 480p + 10s ref
 2026-11-01T03:22:04Z,bytedance/seedance-2-5,gen/m4/golden.json,gen/m4/golden.mp4,0,0.000,golden recovered (waiter exit 1 but task succeeded; its 340 credits were logged under the dusk row)
 2026-11-01T03:23:49.009Z,bytedance/seedance-2-5,gen/m4/night.json,gen/m4/night.mp4,340.0,1.700,M4 AI pass: night version; film 15-25 s; 480p + 10s ref
+2026-11-01T20:50:50.277Z,bytedance/seedance-2-5,gen/m5/day.json,gen/m5/day.mp4,340.0,1.700,M5 AI pass: day; cliff+forest+mountains blocking; film 15-25 s; 480p + 10s ref
+2026-11-01T20:54:53.464Z,bytedance/seedance-2-5,gen/m5/dawn.json,gen/m5/dawn.mp4,340.0,1.700,M5 AI pass: dawn; cliff+forest+mountains; film 15-25 s; 480p + 10s ref
+2026-11-01T20:58:14.151Z,bytedance/seedance-2-5,gen/m5/golden.json,gen/m5/golden.mp4,340.0,1.700,M5 AI pass: golden; cliff+forest+mountains; film 15-25 s; 480p + 10s ref
+2026-11-01T21:01:10.774Z,bytedance/seedance-2-5,gen/m5/dusk.json,gen/m5/dusk.mp4,340.0,1.700,M5 AI pass: dusk; cliff+forest+mountains; film 15-25 s; 480p + 10s ref
+2026-11-01T21:04:31.146Z,bytedance/seedance-2-5,gen/m5/night.json,gen/m5/night.mp4,340.0,1.700,M5 AI pass: night; cliff+forest+mountains; film 15-25 s; 480p + 10s ref

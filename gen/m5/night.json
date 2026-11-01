@@ -1,0 +1,10 @@
+{
+ "prompt": "Photoreal architectural film shot. Follow the reference video exactly: the same camera path and timing, the same building silhouette and proportions, the same positions of every object. It starts in an empty dark grey studio void with only the building, a real board-formed grey concrete building with its hinged wing swung open. Then the landscape builds up from the bottom, matching the reference: a rugged natural granite cliff about 8 metres high with an irregular, fractured, weathered rock face (not a built wall, no blocks or masonry), a calm lake, a grassy forest clearing surrounded by an ordinary mixed forest of pines and leafy trees with plain bushes, fallen branches and grass tufts, and last the sky with a distant range of jagged snow-capped mountains on the horizon, the same height across the whole view, softened by atmospheric haze. The camera glides down to a person's eye level on the lake's right shore. Final view: the lake on the left with a single grey boulder in the water, the building on its ledge, a loose natural flowering shrub with small pink blossoms on the shore, and one mature apple tree on the grass to the right of the ledge, about 10 metres from the camera, with a full natural leafy crown, real bark and small red apples. The apple tree, the flowering shrub and the boulder in the lake are the only special objects; every other tree and bush is plain and ordinary. Realistic scale, calm, cinematic. No people, no text, no extra buildings, no topiary, no miniature or tabletop look, no camera shake. Lighting, matching the reference: Night: a deep navy sky with stars and a small moon, cool moonlight, a warm amber light glowing inside the building and reflected in the lake. Keep this exact time of day for the whole shot once the landscape appears.",
+ "reference_video_urls": [
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793566025938-wb7ijbxdq3m.mp4"
+ ],
+ "resolution": "480p",
+ "aspect_ratio": "16:9",
+ "duration": 10,
+ "generate_audio": false
+}
