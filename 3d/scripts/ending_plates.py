@@ -83,6 +83,8 @@ def category(ob):
         return "rock"
     if n == "water":
         return "water"
+    if n.startswith(("forest_pine", "forest_tree", "forest_cliff", "forest_bush")) or n == "forest_grass":
+        return "plant"                                    # ordinary plants: sway in the wind, not clickable
     return "other"
 
 
@@ -395,7 +397,8 @@ def passes():
     assign({"water": emit_mat("P_water", flat((1, 1, 1)))}, black); shoot("water.png")
     t_lo, t_hi, _ = bounds("tree"); s_lo, s_hi, _ = bounds("bush")
     assign({"tree": emit_mat("P_tsway", scalar(height_sock(t_lo, t_hi))),
-            "bush": emit_mat("P_bsway", scalar(height_sock(s_lo, s_hi)))}, black); shoot("sway.png")
+            "bush": emit_mat("P_bsway", scalar(height_sock(s_lo, s_hi))),
+            "plant": emit_mat("P_psway", scalar(height_sock(-0.08, 0.22)))}, black); shoot("sway.png")
     json.dump({"id_colours": {k: [int(255 * v) for v in c] for k, c in ID_COLOURS.items()},
                "depth_max_m": DEPTH_MAX * 100, "size": [sc.render.resolution_x * 3 // 4, sc.render.resolution_y * 3 // 4]},
               open(os.path.join(d, "passes.json"), "w"), indent=1)

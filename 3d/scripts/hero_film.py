@@ -433,7 +433,7 @@ def lumpy(name, bm, mat, strength, scale=0.03, coll=nat):
 # The cliff: a rock block under the whole footprint. Built from a fine grid so its TOP RIM can be
 # notched: within 6 cm of the edge the top drops 0.3-1.1 m in irregular chunks (a straight rim read
 # as a wall/plinth); the footprint of the building and bark stays perfectly flat.
-from mathutils import noise as _noise
+from mathutils import noise as _noise, Matrix
 CX, CY, RIM = 0.40, 0.25, 0.06
 
 
@@ -927,6 +927,168 @@ def hot_bush(x, y, r):
 hot_apple_tree(*HOT_TREE)
 hot_rock(*HOT_ROCK)
 hot_bush(*HOT_BUSH)
+
+# ---- Forest dressing (Eric): ordinary trees, fallen branches, plain bushes, rocks and grass
+# tufts, so the end scene sits in a small forest. All deliberately MUNDANE (plain greens, no fruit,
+# no flowers, darker rocks on land) so the three special things stand out by contrast: the apple
+# tree (red apples), the flowering bush (pink) and the pale rock in the lake. Kept clear of the
+# special ones, the lake, the viewer, the camera's path and the sightline to the building.
+forest = nat
+CONIFER = flat_mat("Conifer", (0.018, 0.038, 0.022))
+LEAF_B = flat_mat("LeavesPlain", (0.035, 0.058, 0.026))
+DEADWOOD = flat_mat("Deadwood", (0.055, 0.045, 0.036))
+TUFT = flat_mat("GrassTuft", (0.05, 0.075, 0.03))
+STONE = flat_mat("Stone", (0.05, 0.048, 0.044))         # darker than the special rock (0.18)
+for m_ in (CONIFER, LEAF_B, DEADWOOD, TUFT, STONE):
+    add_reveal(m_)
+SPECIAL = [(HOT_TREE[0], HOT_TREE[1], 0.11), (HOT_BUSH[0], HOT_BUSH[1], 0.06), (HOT_ROCK[0], HOT_ROCK[1], 0.06)]
+EYE = (END_X, END_Y)
+
+
+def _seg_dist(p, a, b):
+    ax, ay = a; bx, by = b; px, py = p
+    dx, dy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(px - ax - t * dx, py - ay - t * dy), t
+
+
+def hides_special(x, y, half=0.05, behind=False):
+    """True if (x, y) stands between the viewer and a special thing; with behind=True also if it
+    sits behind one on the same line of sight (its silhouette would merge with the special one)."""
+    for sx, sy, _r in SPECIAL:
+        d, t = _seg_dist((x, y), EYE, (sx, sy))
+        if 0.0 < t < 1.0 and d < half:
+            return True
+        if behind and math.hypot(x - sx, y - sy) < 0.5:          # far trees behind it are fine (smaller, hazy)
+            a0 = math.atan2(sy - EYE[1], sx - EYE[0]); a1 = math.atan2(y - EYE[1], x - EYE[0])
+            if abs((a1 - a0 + math.pi) % (2 * math.pi) - math.pi) < math.radians(9 if _r > 0.1 else 5):
+                return True
+    return False
+
+
+def open_ground(x, y, margin=0.0):
+    if lake_e(x, y) < 1.25 + margin * 2:
+        return False
+    if abs(x) < CX + 0.04 and abs(y) < CY + 0.04:          # the cliff
+        return False
+    if any(math.hypot(x - sx, y - sy) < r + margin for sx, sy, r in SPECIAL):
+        return False
+    return math.hypot(x - EYE[0], y - EYE[1]) > 0.09 + margin
+
+
+def _limb_f(name, p0, p1, r0, r1, mat, bm_into=None):
+    p0, p1 = Vector(p0), Vector(p1); d = p1 - p0
+    bm = bm_into or bmesh.new()
+    rot = d.to_track_quat("Z", "Y").to_matrix().to_4x4()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=r0, radius2=r1, depth=d.length,
+                          matrix=Matrix.Translation((p0 + p1) / 2) @ rot)
+    if bm_into is not None:
+        return None
+    me_ = bpy.data.meshes.new(name); bm.to_mesh(me_); bm.free()
+    ob = bpy.data.objects.new(name, me_); forest.objects.link(ob); ob.data.materials.append(mat)
+    return ob
+
+
+def conifer(name, x, y, z, h, rnd=None):
+    _limb_f(name + "_t", (x, y, z), (x, y, z + h * 0.3), h * 0.03, h * 0.02, TRUNK)
+    bm = bmesh.new()
+    for r_, z0, d_ in [(0.24, 0.18, 0.42), (0.18, 0.42, 0.36), (0.11, 0.66, 0.34)]:
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=9, radius1=h * r_, radius2=h * 0.01, depth=h * d_,
+                              matrix=Matrix.Translation((x, y, z + h * (z0 + d_ / 2))))
+    ob = lumpy(name + "_c", bm, CONIFER, h * 0.025, h * 0.08)
+    ob.modifiers["sub"].levels = ob.modifiers["sub"].render_levels = 1
+
+
+def plain_tree(name, x, y, z, h, rnd):
+    _limb_f(name + "_t", (x, y, z), (x + rnd.uniform(-1, 1) * h * 0.03, y, z + h * 0.55), h * 0.035, h * 0.022, TRUNK)
+    bm = bmesh.new()
+    for k in range(rnd.randint(2, 4)):
+        r_ = h * rnd.uniform(0.16, 0.24)
+        c = (x + rnd.uniform(-1, 1) * h * 0.12, y + rnd.uniform(-1, 1) * h * 0.12, z + h * rnd.uniform(0.62, 0.8))
+        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r_, matrix=Matrix.Translation(c))
+    ob = lumpy(name + "_c", bm, LEAF_B, h * 0.06, h * 0.15)
+    ob.modifiers["sub"].levels = ob.modifiers["sub"].render_levels = 1
+
+
+rnd = random.Random(404)
+n_tall = 0
+# 1) the forest wall: behind and around the cliff, both shores, out to the hills (far ones fade in haze)
+for _ in range(4000):
+    if n_tall >= 230:
+        break
+    a_, r_ = rnd.uniform(0, 2 * math.pi), 0.45 + 2.0 * rnd.random() ** 1.3   # denser near the clearing
+    x, y = r_ * math.cos(a_), r_ * math.sin(a_)
+    if not open_ground(x, y, 0.04) or in_camera_lane(x, y) or blocks_view(x, y, 0.3) or hides_special(x, y, 0.07, behind=True):
+        continue
+    z, h = ground_z(x, y), rnd.uniform(0.16, 0.30) * (1.15 if r_ > 1.2 else 1.0)
+    if rnd.random() < 0.55:
+        conifer(f"forest_pine_{n_tall}", x, y, z, h)
+    else:
+        plain_tree(f"forest_tree_{n_tall}", x, y, z, h * 0.8, rnd)
+    n_tall += 1
+# 2) on the cliff top behind the building (positions that cleared the model before)
+for i, (x, y, h) in enumerate([(-0.36, 0.17, 0.17), (-0.12, 0.21, 0.13), (0.05, 0.22, 0.15), (0.38, 0.21, 0.15),
+                               (-0.25, 0.22, 0.12), (0.22, 0.23, 0.13), (0.39, 0.0, 0.13)]):
+    (conifer if i % 2 else plain_tree)(f"forest_cliff_{i}", x, y, top_z(x, y), h, rnd)
+# 3) plain bushes, low rocks, fallen branches and grass tufts across the meadow and shores
+def _blob(name, x, y, r_, mat, squash, strength):
+    z = ground_z(x, y)
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r_)
+    for v in bm.verts:
+        v.co.z *= squash
+    bmesh.ops.translate(bm, vec=(x, y, z + r_ * squash * 0.4), verts=bm.verts)
+    ob = lumpy(name, bm, mat, r_ * strength, r_ * 0.9)
+    ob.modifiers["sub"].levels = ob.modifiers["sub"].render_levels = 1
+
+
+n_b = n_s = 0
+for _ in range(3000):
+    if n_b >= 40:
+        break
+    x, y = rnd.uniform(-1.0, 1.1), rnd.uniform(-1.15, 0.6)
+    if open_ground(x, y, 0.02) and not hides_special(x, y, 0.04, behind=math.hypot(x - EYE[0], y - EYE[1]) < 0.6):
+        _blob(f"forest_bush_{n_b}", x, y, rnd.uniform(0.010, 0.022), LEAF_B, 0.6, 0.4); n_b += 1
+for _ in range(2000):
+    if n_s >= 22:
+        break
+    x, y = rnd.uniform(-0.9, 1.0), rnd.uniform(-1.1, 0.5)
+    if open_ground(x, y, 0.02) and not hides_special(x, y, 0.04):
+        _blob(f"forest_stone_{n_s}", x, y, 0.004 + 0.012 * rnd.random() ** 2, STONE, 0.55, 0.3); n_s += 1
+bm_br = bmesh.new(); n_br = 0
+for _ in range(2000):
+    if n_br >= 26:
+        break
+    x, y = rnd.uniform(-0.9, 1.0), rnd.uniform(-1.1, 0.5)
+    if not open_ground(x, y, 0.03) or hides_special(x, y, 0.04):
+        continue
+    L_, a_ = rnd.uniform(0.02, 0.07), rnd.uniform(0, math.pi)
+    p0 = Vector((x, y, ground_z(x, y) + 0.0015))
+    p1 = p0 + Vector((math.cos(a_) * L_, math.sin(a_) * L_, rnd.uniform(-0.002, 0.004)))
+    if not open_ground(p1.x, p1.y, 0.0):
+        continue
+    _limb_f(None, p0, p1, L_ * 0.05, L_ * 0.025, None, bm_into=bm_br)
+    for _k in range(rnd.randint(1, 3)):                      # a couple of side twigs
+        q = p0.lerp(p1, rnd.uniform(0.3, 0.8)); b_ = a_ + rnd.choice((-1, 1)) * rnd.uniform(0.4, 0.9)
+        _limb_f(None, q, q + Vector((math.cos(b_), math.sin(b_), 0.15)) * L_ * rnd.uniform(0.25, 0.45), L_ * 0.02, L_ * 0.008, None, bm_into=bm_br)
+    n_br += 1
+me_ = bpy.data.meshes.new("forest_branches"); bm_br.to_mesh(me_); bm_br.free()
+_ob = bpy.data.objects.new("forest_branches", me_); forest.objects.link(_ob); _ob.data.materials.append(DEADWOOD)
+bm_g = bmesh.new(); n_g = 0
+for _ in range(6000):
+    if n_g >= 260:
+        break
+    x, y = rnd.uniform(-1.0, 1.1), rnd.uniform(-1.15, 0.6)
+    if not open_ground(x, y, 0.0):
+        continue
+    z = ground_z(x, y)
+    for _k in range(rnd.randint(5, 9)):                      # one tuft = a few thin leaning blades
+        h_ = rnd.uniform(0.004, 0.009); a_ = rnd.uniform(0, 2 * math.pi); lean = rnd.uniform(0.1, 0.45)
+        b0 = Vector((x + rnd.uniform(-0.003, 0.003), y + rnd.uniform(-0.003, 0.003), z))
+        _limb_f(None, b0, b0 + Vector((math.cos(a_) * lean, math.sin(a_) * lean, 1)) * h_, 0.0006, 0.00005, None, bm_into=bm_g)
+    n_g += 1
+me_ = bpy.data.meshes.new("forest_grass"); bm_g.to_mesh(me_); bm_g.free()
+_ob = bpy.data.objects.new("forest_grass", me_); forest.objects.link(_ob); _ob.data.materials.append(TUFT)
+print(f"FOREST trees {n_tall}+7 bushes {n_b} stones {n_s} branches {n_br} tufts {n_g}", flush=True)
 
 # Aim + lens for the low shot: look a bit lower (cliff + water in frame) and go wider.
 
