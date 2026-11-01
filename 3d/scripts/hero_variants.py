@@ -102,10 +102,11 @@ fac = mix.inputs["Fac"]
 fac.default_value = 0.0; fac.keyframe_insert("default_value", frame=GEN_A + 72)
 fac.default_value = 1.0; fac.keyframe_insert("default_value", frame=GEN_B)
 
-# ---- uneven build edge: a little noise on the build-line test, so the rising line reads as ground
-# being made rather than a straight render seam (shared position noise keeps world + studio floor
-# complementary). Amplitude in reveal-metric units.
-EDGE_AMP = 0.035
+# ---- build edge: gently uneven AND feathered. The hard test (metric > line) becomes a smooth ramp
+# over +/-EDGE_SOFT, with low-frequency noise on the metric; HASHED transparency + TAA turn the
+# fractional value into a soft fade. Small amplitude so no islands of ground pop up ahead of the line.
+# The world (fade in) and the studio floor (fade out) use the same noise, so they stay complementary.
+EDGE_AMP, EDGE_SOFT, EDGE_SCALE = 0.012, 0.022, 4.0
 for m in bpy.data.materials:
     nt = m.node_tree
     if nt is None or "reveal_z" not in nt.nodes or "edge_noise" in nt.nodes:
@@ -113,19 +114,28 @@ for m in bpy.data.materials:
     val = nt.nodes["reveal_z"]
     for lk in list(val.outputs[0].links):
         cmp_ = lk.to_node
-        if cmp_.bl_idname != "ShaderNodeMath" or not cmp_.inputs[0].links:
+        if cmp_.bl_idname != "ShaderNodeMath" or cmp_.operation not in ("GREATER_THAN", "LESS_THAN") or not cmp_.inputs[0].links:
             continue
         metric = cmp_.inputs[0].links[0].from_socket
         geo = nt.nodes.new("ShaderNodeNewGeometry")
-        nz = nt.nodes.new("ShaderNodeTexNoise"); nz.name = "edge_noise"; nz.inputs["Scale"].default_value = 9.0
-        nz.inputs["Detail"].default_value = 3.0
-        sub = nt.nodes.new("ShaderNodeMath"); sub.operation = "MULTIPLY_ADD"
-        sub.inputs[1].default_value = EDGE_AMP * 2; sub.inputs[2].default_value = -EDGE_AMP
-        add = nt.nodes.new("ShaderNodeMath"); add.operation = "ADD"
+        nz = nt.nodes.new("ShaderNodeTexNoise"); nz.name = "edge_noise"
+        nz.inputs["Scale"].default_value = EDGE_SCALE; nz.inputs["Detail"].default_value = 1.0
+        off = nt.nodes.new("ShaderNodeMath"); off.operation = "MULTIPLY_ADD"
+        off.inputs[1].default_value = EDGE_AMP * 2; off.inputs[2].default_value = -EDGE_AMP
+        m_n = nt.nodes.new("ShaderNodeMath"); m_n.operation = "ADD"
+        lo = nt.nodes.new("ShaderNodeMath"); lo.operation = "SUBTRACT"; lo.inputs[1].default_value = EDGE_SOFT
+        hi = nt.nodes.new("ShaderNodeMath"); hi.operation = "ADD"; hi.inputs[1].default_value = EDGE_SOFT
+        mr = nt.nodes.new("ShaderNodeMapRange"); mr.interpolation_type = "SMOOTHSTEP"; mr.clamp = True
+        world_side = cmp_.operation == "GREATER_THAN"            # 1 = still unbuilt (transparent)
+        mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = (0.0, 1.0) if world_side else (1.0, 0.0)
         nt.links.new(geo.outputs["Position"], nz.inputs["Vector"])
-        nt.links.new(nz.outputs["Fac"], sub.inputs[0])
-        nt.links.new(metric, add.inputs[0]); nt.links.new(sub.outputs[0], add.inputs[1])
-        nt.links.new(add.outputs[0], cmp_.inputs[0])
+        nt.links.new(nz.outputs["Fac"], off.inputs[0])
+        nt.links.new(metric, m_n.inputs[0]); nt.links.new(off.outputs[0], m_n.inputs[1])
+        nt.links.new(val.outputs[0], lo.inputs[0]); nt.links.new(val.outputs[0], hi.inputs[0])
+        nt.links.new(m_n.outputs[0], mr.inputs["Value"])
+        nt.links.new(lo.outputs[0], mr.inputs["From Min"]); nt.links.new(hi.outputs[0], mr.inputs["From Max"])
+        for l2 in list(cmp_.outputs[0].links):
+            nt.links.new(mr.outputs["Result"], l2.to_socket)
 
 # ---- render (same blocking quality as the film)
 sc.render.resolution_percentage = 75
