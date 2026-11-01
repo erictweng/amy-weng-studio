@@ -1121,20 +1121,18 @@ _rv.keyframe_delete("default_value")
 for f_, v_ in ((GEN_A + 84, 6.0), (GEN_B, 50.0)):                               # rises in with the sky
     _rv.default_value = v_; _rv.keyframe_insert("default_value", frame=f_)
 # Peaks are placed by the ANGLE they reach above the end camera's eye, so they show where intended:
-# 10-16 deg along the range, 19-29 deg in the stretch behind the building (its spire is ~24 deg up,
-# Eric wants the range behind it too). Each peak is a steep, concave cone (pointy alpine horn, not a
+# 14-17 deg everywhere (Eric: the same height right across the screen; the spire is ~24 deg up). Each peak is a steep, concave cone (pointy alpine horn, not a
 # rounded hill) roughed up by ridged noise; the range height at a point is the highest peak there.
 _EYE_Z = -0.07
 _pr = random.Random(77); PEAKS = []
 _az = -82.0
 while _az < 82.0:
-    behind = abs(_az) < 16
-    el = _pr.uniform(15, 25) if behind else _pr.uniform(8.5, 14)
+    el = _pr.uniform(14, 17)                           # Eric: one even height across the whole view
     r_ = _pr.uniform(66, 92)
     a_ = VIEW_A + math.radians(_az)
     H = r_ * math.tan(math.radians(el)) - _EYE_Z + 2.5
     PEAKS.append((r_ * math.cos(a_), r_ * math.sin(a_), H, H * _pr.uniform(0.75, 1.05)))
-    _az += _pr.uniform(2.5, 5.5) if behind else _pr.uniform(3.5, 7.5)
+    _az += _pr.uniform(2.2, 4.2)                       # close together: a continuous wall of peaks
 
 
 def mt_height(x, y):
