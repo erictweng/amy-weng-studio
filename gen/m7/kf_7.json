@@ -1,0 +1,11 @@
+{
+ "prompt": "Photorealistic re-render of image 1, keeping exactly the same composition, camera angle, framing, lens and the position, size and outline of the building. The building must stay EXACTLY as in image 1: the same single sculptural structure with the same outline, blocks, steps, tower and openings in the same places, nothing added, removed or redesigned, no other buildings. Its material is real raw grey board-formed concrete with fine horizontal formwork lines, openings as dark recesses, exactly like the concrete in image 2. It stands alone in an empty professional photo studio: a seamless dark charcoal-grey backdrop and a smooth matte grey floor, soft overhead studio light, soft shadows under the building. Nothing else in the frame. Architectural photography, realistic scale, the building is a real 40-metre structure. No people, no text, no miniature or tabletop look, no CGI look.",
+ "image_urls": [
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793574491953-tmcbupa9n.jpg",
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793574486861-x1tttgyb99i.jpg"
+ ],
+ "aspect_ratio": "16:9",
+ "quality": "high",
+ "output_format": "png",
+ "nsfw_checker": false
+}

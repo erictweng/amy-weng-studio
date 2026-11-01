@@ -1,0 +1,11 @@
+{
+ "prompt": "One continuous 25-second photorealistic architectural film shot, a single smooth camera move with no cuts, no morphing of the building. The building is a real raw grey board-formed concrete sculptural structure; its shape, blocks, tower and openings stay exactly the same in every frame. 0-13 s: begin exactly on @first_frame, a tight close-up of the concrete building alone in an empty dark grey photo studio. The camera slowly pulls back and glides around it, passing @keyframe_1, and reaches @keyframe_2, the whole building standing alone on the smooth grey studio floor. 13-21 s: the real landscape grows into existence from the bottom of the frame upward around the building, as if being built: first a rugged natural granite cliff beneath the building with dark weathered bark and wooden logs beside it, then a calm lake and a grassy meadow, then an ordinary mixed forest of pines and leafy trees, and last the sky and a far-off range of jagged snow-capped mountains softened by haze. Meanwhile the camera glides down and to the side to a person's eye level on the lake's right shore. 21-25 s: the camera settles and holds exactly on @last_frame: the lake on the left with a pale grey boulder in the water, the building on its cliff, a pink-flowering shrub on the shore and a real apple tree with small red apples on the right. Clear early-afternoon daylight, pale blue sky once the landscape appears. Realistic scale, calm, cinematic, smooth gimbal motion. No people, no text, no extra buildings, no camera shake, no miniature or tabletop look.",
+ "duration": 25,
+ "resolution": "720p",
+ "first_frame_url": "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793575485718-3d9vzxiym5.png",
+ "keyframe_urls": [
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793575487318-y1g70v2i41.png",
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793575489352-lodmqlob1lp.png"
+ ],
+ "last_frame_url": "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793575491438-lx1tledil98.png"
+}

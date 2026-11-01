@@ -31,3 +31,12 @@ date,model,input,out,credits,usd,note
 2026-11-01T21:46:36.529Z,seedream/5-pro-image-to-image,gen/m6/real4_golden.json,gen/m6/real4_golden.png,14.0,0.070,M6 realism v4: golden from plate
 2026-11-01T21:48:35.669Z,seedream/5-pro-image-to-image,gen/m6/real4_dusk.json,gen/m6/real4_dusk.png,14.0,0.070,M6 realism v4: dusk from plate
 2026-11-01T21:50:34.884Z,seedream/5-pro-image-to-image,gen/m6/real4_night.json,gen/m6/real4_night.png,14.0,0.070,M6 realism v4: night from plate
+2026-11-01T23:09:57.808Z,seedream/5-pro-image-to-image,gen/m7/kf_0.json,gen/m7/kf_real_0.png,14.5,0.072,M7 Kling test keyframe: day t=0 s
+2026-11-01T23:11:48.271Z,seedream/5-pro-image-to-image,gen/m7/kf_7.json,gen/m7/kf_real_7.png,14.5,0.072,M7 Kling test keyframe: day t=7 s (corrected: top-up landed mid-job)
+2026-11-01T23:13:14.767Z,seedream/5-pro-image-to-image,gen/m7/kf_13.json,gen/m7/kf_real_13.png,14.5,0.072,M7 Kling test keyframe: day t=13 s
+2026-11-01T23:15:54.699Z,seedream/5-pro-image-to-image,gen/m7/kf_20.json,gen/m7/kf_real_20.png,14.5,0.072,M7 Kling test keyframe: day t=20 s
+2026-11-01T23:17:37.674Z,seedream/5-pro-image-to-image,gen/m7/kf_22.5.json,gen/m7/kf_real_22.5.png,14.5,0.072,M7 Kling test keyframe: day t=22.5 s
+2026-11-01T23:19:28.890Z,seedream/5-pro-image-to-image,gen/m7/kf_0.json,gen/m7/kf_real_0.png,14.5,0.072,M7 keyframe redo: day t=0 (framing)
+2026-11-01T23:22:24.897Z,seedream/5-pro-image-to-image,gen/m7/kf_20.json,gen/m7/kf_real_20.png,14.0,0.070,M7 keyframe redo: day t=20 (framing)
+2026-11-01T23:24:24.015Z,seedream/5-pro-image-to-image,gen/m7/kf_22.5.json,gen/m7/kf_real_22.5.png,14.0,0.070,M7 keyframe redo: day t=22.5 (framing)
+2026-11-01T23:31:09.069Z,kling-4.0/keyframe-to-video,gen/m7/kling_day.json,gen/m7/kling_day.mp4,712.5,3.563,M7 Kling 4.0 keyframe test: day; 25 s 720p; 4 keyframes
