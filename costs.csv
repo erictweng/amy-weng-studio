@@ -18,3 +18,16 @@ date,model,input,out,credits,usd,note
 2026-11-01T20:58:14.151Z,bytedance/seedance-2-5,gen/m5/golden.json,gen/m5/golden.mp4,340.0,1.700,M5 AI pass: golden; cliff+forest+mountains; film 15-25 s; 480p + 10s ref
 2026-11-01T21:01:10.774Z,bytedance/seedance-2-5,gen/m5/dusk.json,gen/m5/dusk.mp4,340.0,1.700,M5 AI pass: dusk; cliff+forest+mountains; film 15-25 s; 480p + 10s ref
 2026-11-01T21:04:31.146Z,bytedance/seedance-2-5,gen/m5/night.json,gen/m5/night.mp4,340.0,1.700,M5 AI pass: night; cliff+forest+mountains; film 15-25 s; 480p + 10s ref
+2026-11-01T21:20:22.184Z,seedream/5-pro-image-to-image,gen/m6/real_ai.json,gen/m6/real_ai.png,14.0,0.070,M6 realism still test: day; from ai frame (seedream 5 pro i2i)
+2026-11-01T21:21:57.289Z,seedream/5-pro-image-to-image,gen/m6/real_plate.json,gen/m6/real_plate.png,14.0,0.070,M6 realism still test: day; from plate frame (seedream 5 pro i2i)
+2026-11-01T21:29:23.194Z,seedream/5-pro-image-to-image,gen/m6/real_plate2.json,gen/m6/real_plate2.png,14.0,0.070,M6 realism still test 2: day from plate; strict building
+2026-11-01T21:32:33.582Z,seedream/5-pro-image-to-image,gen/m6/real_plate3.json,gen/m6/real_plate3.png,14.0,0.070,M6 realism still test 3: day from plate; strict building + bark/log stay wood
+2026-11-01T21:34:49.989Z,seedream/5-pro-image-to-image,gen/m6/real_dawn.json,gen/m6/real_dawn.png,14.0,0.070,M6 realism still: dawn from plate
+2026-11-01T21:36:49.010Z,seedream/5-pro-image-to-image,gen/m6/real_golden.json,gen/m6/real_golden.png,14.0,0.070,M6 realism still: golden from plate
+2026-11-01T21:38:47.896Z,seedream/5-pro-image-to-image,gen/m6/real_dusk.json,gen/m6/real_dusk.png,14.0,0.070,M6 realism still: dusk from plate
+2026-11-01T21:40:46.811Z,seedream/5-pro-image-to-image,gen/m6/real_night.json,gen/m6/real_night.png,14.0,0.070,M6 realism still: night from plate
+2026-11-01T21:42:32.949Z,seedream/5-pro-image-to-image,gen/m6/real4_day.json,gen/m6/real4_day.png,14.0,0.070,M6 realism v4: day; right-foot block = wood
+2026-11-01T21:44:45.470Z,seedream/5-pro-image-to-image,gen/m6/real4_dawn.json,gen/m6/real4_dawn.png,14.0,0.070,M6 realism v4: dawn from plate
+2026-11-01T21:46:36.529Z,seedream/5-pro-image-to-image,gen/m6/real4_golden.json,gen/m6/real4_golden.png,14.0,0.070,M6 realism v4: golden from plate
+2026-11-01T21:48:35.669Z,seedream/5-pro-image-to-image,gen/m6/real4_dusk.json,gen/m6/real4_dusk.png,14.0,0.070,M6 realism v4: dusk from plate
+2026-11-01T21:50:34.884Z,seedream/5-pro-image-to-image,gen/m6/real4_night.json,gen/m6/real4_night.png,14.0,0.070,M6 realism v4: night from plate

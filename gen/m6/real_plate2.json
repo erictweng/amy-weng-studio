@@ -1,0 +1,10 @@
+{
+ "prompt": "Photorealistic re-render of the input image. Turn this into a real photograph of the same place, keeping exactly the same composition, camera angle, framing and the position and outline of every object. The building must stay EXACTLY as in the input image: the same single sculptural structure with the same outline, the same blocks, steps, tower and openings in the same places, nothing added, removed, extended or redesigned, and no other buildings, houses, glass walls, terraces or annexes anywhere. Only change its material into real raw grey board-formed concrete with fine horizontal formwork lines, with the openings shown as dark recesses. It stands on a rugged natural granite cliff about 8 metres high with weathered, fractured rock. A calm lake on the left with one pale grey boulder in the water. On the right shore a loose natural flowering shrub with small pink blossoms, and a real mature apple tree with an irregular open crown of real leaves, visible branches, real bark and small red apples (not topiary, not round blobs). A real wooden log lies on the grass. An ordinary mixed forest of pines and leafy trees around the clearing, natural meadow grass. On the far horizon a real range of jagged snow-capped mountains with rocky ridges and snowfields, far away and softened by atmospheric haze. Clear early-afternoon daylight, pale blue sky. Landscape architectural photography, 24mm lens, realistic scale and natural colours. No people, no text, no miniature or tabletop look, no CGI look.",
+ "image_urls": [
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793567906638-wvjbvqnb68e.jpg"
+ ],
+ "aspect_ratio": "16:9",
+ "quality": "high",
+ "output_format": "png",
+ "nsfw_checker": false
+}
