@@ -8,3 +8,8 @@ date,model,input,out,credits,usd,note
 2026-10-31T05:15:02.574Z,bytedance/seedance-2-5,gen/m3/end_try2.json,gen/m3/end_try2.mp4,340.0,1.700,M3 ending v6 retry (8 m ledge; river; bushes) 480p 10s+10s ref
 2026-10-31T07:02:40.175Z,bytedance/seedance-2-5,gen/m3/end_try3.json,gen/m3/end_try3.mp4,340.0,1.700,M3 ending try3: 3-stage film; last 10 s (generation + descent); minimal final scene; 480p + 10s ref
 2026-10-31T07:30:34.825Z,bytedance/seedance-2-5,gen/m3/end_try4.json,gen/m3/end_try4.mp4,340.0,1.700,M3 ending try4: v8 film (rebuilt apple tree + bush); last 10 s; 480p + 10s ref
+2026-11-01T03:05:25.907Z,bytedance/seedance-2-5,gen/m4/day.json,gen/m4/day.mp4,340.0,1.700,M4 AI pass: day version; world-building + descent (film 15-25 s); 480p + 10s ref
+2026-11-01T03:10:30.401Z,bytedance/seedance-2-5,gen/m4/dawn.json,gen/m4/dawn.mp4,340.0,1.700,M4 AI pass: dawn version; film 15-25 s; 480p + 10s ref
+2026-11-01T03:18:37.708Z,bytedance/seedance-2-5,gen/m4/dusk.json,gen/m4/dusk.mp4,680.0,3.400,M4 AI pass: dusk version; film 15-25 s; 480p + 10s ref
+2026-11-01T03:22:04Z,bytedance/seedance-2-5,gen/m4/golden.json,gen/m4/golden.mp4,0,0.000,golden recovered (waiter exit 1 but task succeeded; its 340 credits were logged under the dusk row)
+2026-11-01T03:23:49.009Z,bytedance/seedance-2-5,gen/m4/night.json,gen/m4/night.mp4,340.0,1.700,M4 AI pass: night version; film 15-25 s; 480p + 10s ref

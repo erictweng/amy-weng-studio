@@ -1,0 +1,10 @@
+{
+ "prompt": "Photoreal architectural film shot. Follow the reference video exactly: the same camera path and timing, the same building silhouette and proportions, the same positions of every object. It starts in an empty dark grey studio void with only the building, a real board-formed grey concrete building with its hinged wing swung open. Then the landscape builds up from the bottom, matching the reference: a natural rock ledge about 8 metres high with large stacked rock formations, a calm lake, a green grass meadow, and last the sky. The camera glides down to a person's eye level on the lake's right shore. Final view: the lake on the left with a single grey boulder in the water, the building on its ledge, a loose natural flowering shrub with small pink blossoms on the shore, and one mature apple tree on the grass to the right of the ledge, about 10 metres from the camera, with a full natural leafy crown, real bark and small red apples. Realistic scale, calm and minimal, cinematic. No people, no text, no extra buildings, no extra trees, no topiary, no miniature or tabletop look, no camera shake. Lighting, matching the reference: Dawn just before sunrise: a pale cool lilac-pink sky, soft dim shadowless light, the building's windows dark (no interior light). Keep this exact time of day for the whole shot once the landscape appears.",
+ "reference_video_urls": [
+  "https://tempfile.redpandaai.co/kieai/12240635/scroll-video-sites/1793502384645-l2wu1244hg.mp4"
+ ],
+ "resolution": "480p",
+ "aspect_ratio": "16:9",
+ "duration": 10,
+ "generate_audio": false
+}
