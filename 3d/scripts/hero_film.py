@@ -356,7 +356,60 @@ def flat_mat(name, rgb, rough=0.9):
     return m
 
 
-ROCK = flat_mat("Rock", (0.045, 0.035, 0.027))  # #6B5A4A after the warm daylight; darker base so it doesn't render tan
+def rock_material():
+    """Natural rock (Eric: the flat block read as a stone wall to the AI). Layered strata that wander
+    (distorted bands along Z), mottled weathering, dark cracks (Voronoi edges) and a bump from both,
+    so every face has irregular, rock-like detail and nothing reads as blocks or bricks.
+    Scale: 1 unit = 100 m, so strata every ~0.6-1.5 m and cracks a few metres apart."""
+    m = bpy.data.materials.new("Rock")
+    nt = m.node_tree; L = nt.links
+    bsdf = nt.nodes["Principled BSDF"]; bsdf.inputs["Roughness"].default_value = 0.92
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    warp = nt.nodes.new("ShaderNodeTexNoise"); warp.inputs["Scale"].default_value = 18; warp.inputs["Detail"].default_value = 4
+    wv = nt.nodes.new("ShaderNodeVectorMath"); wv.operation = "MULTIPLY_ADD"
+    wv.inputs[1].default_value = (0.012, 0.012, 0.006)
+    L.new(warp.outputs["Color"], wv.inputs[0]); L.new(geo.outputs["Position"], wv.inputs[2])
+    strata = nt.nodes.new("ShaderNodeTexWave"); strata.wave_type = "BANDS"; strata.bands_direction = "Z"
+    strata.inputs["Scale"].default_value = 9.0; strata.inputs["Distortion"].default_value = 6.0
+    strata.inputs["Detail"].default_value = 3.0; strata.inputs["Detail Roughness"].default_value = 0.6
+    L.new(wv.outputs["Vector"], strata.inputs["Vector"])
+    mott = nt.nodes.new("ShaderNodeTexNoise"); mott.inputs["Scale"].default_value = 70; mott.inputs["Detail"].default_value = 8
+    mott.inputs["Roughness"].default_value = 0.65
+    L.new(geo.outputs["Position"], mott.inputs["Vector"])
+    # joints: cells stretched 3.5x vertically, so cracks run mostly up and down (jointed rock),
+    # not a polygon mosaic (that read as crazy paving)
+    crk = nt.nodes.new("ShaderNodeTexVoronoi"); crk.feature = "DISTANCE_TO_EDGE"; crk.inputs["Scale"].default_value = 30
+    cm = nt.nodes.new("ShaderNodeMapping"); cm.inputs["Scale"].default_value = (1.0, 1.0, 0.28)
+    L.new(wv.outputs["Vector"], cm.inputs["Vector"]); L.new(cm.outputs["Vector"], crk.inputs["Vector"])
+    crk_r = nt.nodes.new("ShaderNodeMapRange"); crk_r.inputs["From Min"].default_value = 0.0; crk_r.inputs["From Max"].default_value = 0.03
+    L.new(crk.outputs["Distance"], crk_r.inputs["Value"])                      # 0 in a crack, 1 on the face
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    e = ramp.color_ramp.elements
+    e[0].position = 0.3; e[0].color = (0.026, 0.022, 0.018, 1)                # darker layers
+    e[1].position = 0.7; e[1].color = (0.095, 0.080, 0.064, 1)                # weathered, lighter layers
+    mid = e.new(0.55); mid.color = (0.050, 0.040, 0.031, 1)                   # the old rock tone
+    mixv = nt.nodes.new("ShaderNodeMix"); mixv.data_type = "FLOAT"; mixv.inputs["Factor"].default_value = 0.3
+    L.new(strata.outputs["Fac"], mixv.inputs["A"]); L.new(mott.outputs["Fac"], mixv.inputs["B"])
+    L.new(mixv.outputs["Result"], ramp.inputs["Fac"])
+    dark = nt.nodes.new("ShaderNodeMix"); dark.data_type = "RGBA"; dark.blend_type = "MULTIPLY"
+    L.new(crk_r.outputs["Result"], dark.inputs["Factor"])
+    dark.inputs["A"].default_value = (0.35, 0.33, 0.31, 1)
+    # factor 1 (face) -> keep colour; factor 0 (crack) -> darken: mix(colour*0.35, colour)
+    shade = nt.nodes.new("ShaderNodeMix"); shade.data_type = "RGBA"
+    L.new(crk_r.outputs["Result"], shade.inputs["Factor"])
+    mulc = nt.nodes.new("ShaderNodeMix"); mulc.data_type = "RGBA"; mulc.blend_type = "MULTIPLY"; mulc.inputs["Factor"].default_value = 1.0
+    L.new(ramp.outputs["Color"], mulc.inputs["A"]); mulc.inputs["B"].default_value = (0.55, 0.53, 0.5, 1)
+    L.new(mulc.outputs["Result"], shade.inputs["A"]); L.new(ramp.outputs["Color"], shade.inputs["B"])
+    nt.nodes.remove(dark)
+    L.new(shade.outputs["Result"], bsdf.inputs["Base Color"])
+    hsum = nt.nodes.new("ShaderNodeMath"); hsum.operation = "MULTIPLY_ADD"; hsum.inputs[1].default_value = 0.5
+    L.new(mott.outputs["Fac"], hsum.inputs[0]); L.new(crk_r.outputs["Result"], hsum.inputs[2])
+    bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.7; bump.inputs["Distance"].default_value = 0.002
+    L.new(hsum.outputs["Value"], bump.inputs["Height"]); L.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return m
+
+
+ROCK = rock_material()  # was a flat #6B5A4A; same tone family, now with strata, cracks and bump
 LEDGE = ROCK  # same rock, so ledges read as shelves of the cliff, not planks  # #6B5A4A: same family as the bark, so it reads as rock
 WATER = flat_mat("Water", (0.014, 0.035, 0.05), rough=0.2)  # rougher: a mirror of the bright sky read as a pale floor  # #2C4652, glossy: reflects the cliff
 GRASS = flat_mat("Grass", (0.04, 0.07, 0.025))
@@ -372,6 +425,8 @@ def lumpy(name, bm, mat, strength, scale=0.03, coll=nat):
     sub = ob.modifiers.new("sub", "SUBSURF"); sub.subdivision_type = "SIMPLE"; sub.levels = sub.render_levels = 3
     tx = bpy.data.textures.new(name + "_n", "CLOUDS"); tx.noise_scale = scale
     d = ob.modifiers.new("disp", "DISPLACE"); d.texture = tx; d.strength = strength; d.texture_coords = "GLOBAL"
+    for p_ in me.polygons:
+        p_.use_smooth = True                 # flat-shaded facets read as tiles/bricks to the AI
     return ob
 
 
@@ -398,17 +453,39 @@ bmesh.ops.create_grid(bm, x_segments=96, y_segments=60, size=0.5)
 for v in bm.verts:
     v.co.x *= CX / 0.5 * 2 * 0.5; v.co.y *= CY / 0.5 * 2 * 0.5
     v.co.z = top_z(v.co.x, v.co.y)
+# Sides: many rings down the visible 8 m (one quad strip read as a flat wall the AI tiled into
+# stone blocks). Each ring wanders in or out a little (a random walk), so the face has ledges,
+# overhangs and recesses, then the foot tapers out and is buried.
+DEPTHS = [0.006, 0.013, 0.02, 0.028, 0.036, 0.045, 0.054, 0.064, 0.075, 0.088, 0.11, 0.16, 0.26]
 edges = [e for e in bm.edges if e.is_boundary]
-ext = bmesh.ops.extrude_edge_only(bm, edges=edges)
-for v in [e for e in ext["geom"] if isinstance(e, bmesh.types.BMVert)]:
-    v.co.x *= 1.15; v.co.y *= 1.15; v.co.z = -0.26                 # tapered, buried foot
-cliff = lumpy("cliff", bm, ROCK, 0.035, 0.05)
-cliff.modifiers["sub"].levels = cliff.modifiers["sub"].render_levels = 1
+s_prev = 1.0
+for k, d_ in enumerate(DEPTHS):
+    ext = bmesh.ops.extrude_edge_only(bm, edges=edges)
+    new_v = [g for g in ext["geom"] if isinstance(g, bmesh.types.BMVert)]
+    edges = [g for g in ext["geom"] if isinstance(g, bmesh.types.BMEdge) and g.is_boundary]
+    s_k = 1 + 0.15 * d_ / 0.26
+    for v in new_v:
+        x, y = v.co.x, v.co.y
+        v.co.x *= s_k / s_prev; v.co.y *= s_k / s_prev
+        out = Vector((1 if x > 0 else -1, 0, 0)) if abs(x) / CX > abs(y) / CY else Vector((0, 1 if y > 0 else -1, 0))
+        step = 0.008 * _noise.noise(Vector((x * 9, y * 9, k * 1.7)))         # +/- 0.8 m per ring: ledges + recesses
+        v.co += out * step
+        v.co.z = min(v.co.z - 0.003, -d_ + 0.002 * _noise.noise(Vector((x * 30, y * 30, k))))
+    s_prev = s_k
+cliff = lumpy("cliff", bm, ROCK, 0.018, 0.05)
+cliff.modifiers["sub"].subdivision_type = "CATMULL_CLARK"
+cliff.modifiers["sub"].levels = cliff.modifiers["sub"].render_levels = 2
 vg = cliff.vertex_groups.new(name="sides")
 for v in cliff.data.vertices:
-    vg.add([v.index], 0.0 if v.co.z > -0.02 else 1.0, "REPLACE")    # faces fracture, top stays as built
+    vg.add([v.index], max(0.0, min(1.0, (-v.co.z - 0.004) / 0.012)), "REPLACE")   # faces fracture, top stays as built
 cliff.modifiers["disp"].direction = "NORMAL"
 cliff.modifiers["disp"].vertex_group = "sides"
+# angular chunks on top of the broad shape (clouds alone read as a smooth loaf): a Voronoi
+# displacement gives flat facets meeting at edges, like fractured rock
+cliff.modifiers["sub"].levels = cliff.modifiers["sub"].render_levels = 3
+_vt = bpy.data.textures.new("cliff_facets", "VORONOI"); _vt.noise_scale = 0.022; _vt.distance_metric = "DISTANCE"
+_d2 = cliff.modifiers.new("facets", "DISPLACE"); _d2.texture = _vt; _d2.texture_coords = "GLOBAL"
+_d2.strength = 0.009; _d2.mid_level = 0.3; _d2.direction = "NORMAL"; _d2.vertex_group = "sides"
 import random
 # Rock buttresses and fractured columns around the face (the old flat ledges read as a slab/bench
 # and the AI copied them). Uneven tops, varied widths, a few lean out: a natural 8 m rock ledge.
@@ -434,6 +511,7 @@ for i in range(30):
         v.co.y = y_ + v.co.y * sy * (0.8 if v.co.z > 0 else 1.15)
         v.co.z = zb + (v.co.z + 0.5) * (top - zb)
     ob = lumpy(f"buttress_{i}", bm, ROCK, 0.012, 0.01)            # rougher: a flat lit front read as a pale concrete pier
+    ob.modifiers["sub"].subdivision_type = "CATMULL_CLARK"        # rounded, weathered rock, not a box column
     ob.rotation_euler = (math.radians(random.uniform(-6, 6)), math.radians(random.uniform(-6, 6)), math.radians(random.uniform(-15, 15)))
 # Boulders at the foot: a few big ones with smaller ones around them (log-spread sizes), not a
 # row of identical pebbles.
