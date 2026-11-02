@@ -102,6 +102,44 @@ fac = mix.inputs["Fac"]
 fac.default_value = 0.0; fac.keyframe_insert("default_value", frame=GEN_A + 72)
 fac.default_value = 1.0; fac.keyframe_insert("default_value", frame=GEN_B)
 
+# ---- studio backdrop (Eric picked "A"): the flat charcoal void becomes a cyclorama. Vertical falloff
+# (lighter just above the horizon, darker overhead) times a large soft mottle like a painted canvas
+# backdrop, both on the world's Generated direction so they orbit with the camera. The floor's far
+# fade goes to Transparent (shows that world) instead of a flat emission, so there's still no horizon
+# line. Matte floor: a satin one put a bright hotspot under the model in frame 1.
+N = nt.nodes; Lk = nt.links.new
+tc = N.new("ShaderNodeTexCoord"); sep = N.new("ShaderNodeSeparateXYZ")
+Lk(tc.outputs["Generated"], sep.inputs["Vector"])
+# vertical falloff: brighter band just above the horizon, darker overhead (reads as depth, not a flat wall)
+vr = N.new("ShaderNodeMapRange"); vr.interpolation_type = "SMOOTHSTEP"
+vr.inputs["From Min"].default_value, vr.inputs["From Max"].default_value = 0.0, 0.45
+vr.inputs["To Min"].default_value, vr.inputs["To Max"].default_value = 1.35, 0.55
+Lk(sep.outputs["Z"], vr.inputs["Value"])
+# large, soft mottle like a painted canvas backdrop (direction-based so it orbits with the world)
+nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 1.4
+nz.inputs["Detail"].default_value = 3.0; nz.inputs["Roughness"].default_value = 0.45
+Lk(tc.outputs["Generated"], nz.inputs["Vector"])
+mr = N.new("ShaderNodeMapRange"); mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = 0.70, 1.30
+mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = 0.3, 0.7
+Lk(nz.outputs["Fac"], mr.inputs["Value"])
+gain = N.new("ShaderNodeMath"); gain.operation = "MULTIPLY"
+Lk(vr.outputs["Result"], gain.inputs[0]); Lk(mr.outputs["Result"], gain.inputs[1])
+# keyed studio colour stays where hero_variants keyed it; we scale the node's Strength instead
+Lk(gain.outputs["Value"], studio.inputs["Strength"])
+
+# ---------- A: floor fades to TRANSPARENT (shows the mottled world) instead of a flat emission ----------
+fnt = fm.node_tree
+emit = next(n for n in fnt.nodes if n.bl_idname == "ShaderNodeEmission")
+tr = fnt.nodes.new("ShaderNodeBsdfTransparent")
+for l in list(emit.outputs[0].links):
+    fnt.links.new(tr.outputs[0], l.to_socket)
+pb = next(n for n in fnt.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+pb.inputs["Roughness"].default_value = 0.75          # satin: soft blurred reflection of the model
+if "Specular IOR Level" in pb.inputs:
+    pb.inputs["Specular IOR Level"].default_value = 0.15
+if hasattr(fm, "blend_method"):
+    fm.blend_method = "HASHED"
+
 # ---- build edge: gently uneven AND feathered. The hard test (metric > line) becomes a smooth ramp
 # over +/-EDGE_SOFT, with low-frequency noise on the metric; HASHED transparency + TAA turn the
 # fractional value into a soft fade. Small amplitude so no islands of ground pop up ahead of the line.
