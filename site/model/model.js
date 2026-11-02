@@ -249,6 +249,47 @@ plinth.castShadow = plinth.receiveShadow = true; scene.add(plinth);
 const table = new THREE.Mesh(new THREE.CircleGeometry(30000, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: PAL.hor, roughness: 1 }));
 table.position.y = hdr.lvl0 - PL.h; table.receiveShadow = true; scene.add(table);
 
+// ---- backdrop: the film's mountain ranges as cut-out card flats standing on the table behind the board.
+// Each range's skyline is measured from the hub camera (azimuth -> max elevation) so the flats sit where the
+// mountains sat in the film's frame; nearer flats darker, farther ones paler (aerial perspective in card).
+const flats = new THREE.Group(); scene.add(flats);
+if (mountains && !Q.has("mtn")) {
+  const pos = mountains.geometry.attributes.position, mw = mountains.matrixWorld, v = new THREE.Vector3();
+  const fwd = new THREE.Vector3(FWD.x, 0, FWD.z).normalize(), rgt = new THREE.Vector3(-fwd.z, 0, fwd.x);
+  const pts = [];
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mw).sub(EYE);
+    const f = v.dot(fwd); if (f < 50) continue;
+    pts.push({ az: Math.atan2(v.dot(rgt), f), el: Math.atan2(v.y, Math.hypot(f, v.dot(rgt))), d: Math.hypot(f, v.dot(rgt)) });
+  }
+  const ds = pts.map((p) => p.d).sort((a, b) => a - b), q = (t) => ds[Math.floor(t * (ds.length - 1))];
+  const bands = [[q(0), q(0.4)], [q(0.4), q(0.75)], [q(0.75), q(1) + 1]];
+  const AZ = 1.25, NB = 220;                               // +-72 deg, plenty for the widest screens and parallax
+  const tableY = hdr.lvl0 - PL.h;
+  const tones = NIGHT ? [0x4c5568, 0x5d6779, 0x707a8c] : [0xa3a49d, 0xbabdba, 0xd0d5d8];
+  const DEPTH = [228, 262, 296];                           // metres in front of the eye, just past the board's back edge
+  bands.forEach(([d0, d1], b) => {
+    const top = new Float32Array(NB).fill(-1);
+    for (const p of pts) if (p.d >= d0 && p.d < d1 && Math.abs(p.az) < AZ) { const k = Math.floor((p.az + AZ) / (2 * AZ) * NB); top[k] = Math.max(top[k], p.el); }
+    // fill gaps, then smooth a little: a knife follows the line, not every vertex
+    for (let k = 0; k < NB; k++) if (top[k] < -0.5) { let l = k, r = k; while (l > 0 && top[l] < -0.5) l--; while (r < NB - 1 && top[r] < -0.5) r++; top[k] = Math.max(top[l], top[r], -0.02); }
+    const sm = top.map((_, k) => { let a = 0, n = 0; for (let j = -2; j <= 2; j++) { const t = top[Math.min(NB - 1, Math.max(0, k + j))]; a += t; n++; } return a / n; });
+    const D = DEPTH[b], shape = new THREE.Shape();
+    const X = (k) => D * Math.tan(-AZ + (k + 0.5) / NB * 2 * AZ), Y = (k) => EYE.y + Math.tan(sm[k]) * D / Math.cos(-AZ + (k + 0.5) / NB * 2 * AZ) - tableY;
+    shape.moveTo(X(0), 0);
+    for (let k = 0; k < NB; k += 2) shape.lineTo(X(k), Math.max(2, Y(k) + 4 * b));   // farther ranges stand a touch taller so they peek over
+    shape.lineTo(X(NB - 1), 0); shape.lineTo(X(0), 0);
+    const g = new THREE.ExtrudeGeometry(shape, { depth: 1.2, bevelEnabled: false, curveSegments: 1 });
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: tones[b], roughness: 0.95 }));
+    m.material.fog = false;
+    // place the flat facing the eye: local x -> right, y -> up, its face at depth D
+    const basis = new THREE.Matrix4().makeBasis(rgt.clone().negate().negate(), new THREE.Vector3(0, 1, 0), fwd.clone().negate());
+    m.matrixAutoUpdate = false;
+    m.matrix.copy(basis).setPosition(new THREE.Vector3(EYE.x, tableY, EYE.z).addScaledVector(fwd, D));
+    m.castShadow = false; m.receiveShadow = true; flats.add(m);
+  });
+}
+
 const bBox = new THREE.Box3().setFromObject(building), bC = bBox.getCenter(new THREE.Vector3());
 
 // ---- night: lights inside the building (on by default after dark; brighter on hover)
