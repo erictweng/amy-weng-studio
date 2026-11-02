@@ -161,7 +161,9 @@
   // The camera is at rest in the film at every stop, so playing linearly keeps the film's own easing.
   const BL_FRAMES = 264;
   const STOP_T = (dur) => [0, 143 / 24, 263 / 24, dur - 0.02];
-  const SEG_S = [5.0, 3.6, 10.0];             // seconds of motion for stop i -> i+1 (reverse: half)
+  // seconds of motion for stop i -> i+1 (reverse: same). Eric: page-to-page 3x faster (was 3.6 / 10 s);
+  // the load-in orbit to the name keeps its 5 s.
+  const SEG_S = [5.0, 1.2, 3.33];
   const texts = [null, document.getElementById("t-name"), document.getElementById("t-bio"), null];
   let stopIdx = 0, anim = null, arrivedAt = 0, lastWheel = 0;
   function go(dir) {
@@ -170,28 +172,48 @@
     if (to < 1 || to > 3) return;              // stop 0 is only the load-in
     startAnim(to);
   }
+  // Page-to-page moves play pre-rendered 60 fps clips at normal speed (film/t/<v>_<from><to>.mp4,
+  // made from the film by ffmpeg: sped up, and reversed for going back). Playing the 24 fps film at
+  // 4x or seeking it backwards per frame drew only 8-16 fps. Each clip starts and ends on the exact
+  // stop frames, so swapping between it and the held film frame is invisible.
+  const CLIPS = {};
+  function clipFor(from, to) {
+    const k = `${from}${to}`;
+    if (!CLIPS[k]) {
+      const c = document.createElement("video");
+      Object.assign(c, { muted: true, playsInline: true, preload: "auto" });
+      c.className = "tclip"; c.setAttribute("aria-hidden", "true");
+      c.src = `film/t/${document.documentElement.dataset.version || "day"}_${k}.mp4`;
+      film.after(c); CLIPS[k] = c;
+    }
+    return CLIPS[k];
+  }
+  function preloadClips() { [[1, 2], [2, 1], [2, 3], [3, 2]].forEach(([a, b]) => clipFor(a, b)); }
   function startAnim(to) {
     const T = STOP_T(film.duration), from = stopIdx, fwd = to > from;
-    const secs = (fwd ? SEG_S[from] : SEG_S[to] * 0.5);
+    const secs = fwd ? SEG_S[from] : SEG_S[to];
     anim = { from: T[from], to: T[to], idx: to, t0: performance.now(), secs, fwd };
     texts.forEach((el) => el && el.classList.remove("on"));
-    if (fwd) { film.playbackRate = (T[to] - T[from]) / secs; film.currentTime = T[from]; film.play().catch(() => {}); }
+    if (from === 0) { film.currentTime = 0; film.play().catch(() => {}); return; }   // load-in: the film itself, 1x
+    const c = clipFor(from, to); anim.clip = c;
+    c.currentTime = 0; c.style.objectPosition = film.style.objectPosition;
+    c.play().then(() => c.classList.add("on")).catch(() => c.classList.add("on"));
   }
   function stopsTick(dur) {
     if (!dur) return { t: 0, h: 0, live: false };
     const T = STOP_T(dur);
     if (!anim && stopIdx === 0 && film.readyState >= 2) startAnim(1);   // load-in: orbit to the name
     let t = T[stopIdx];
-    if (anim) {
-      const u = Math.min(1.2, (performance.now() - anim.t0) / (anim.secs * 1000));
-      if (anim.fwd) {
-        t = film.currentTime;
-        if (t >= anim.to - 0.01 || film.ended || u >= 1.15) { film.pause(); t = anim.to; film.currentTime = t; arrive(); }
-      } else {
-        t = anim.from + (anim.to - anim.from) * Math.min(1, u);
-        if (!film.seeking && Math.abs(film.currentTime - t) > 0.01) film.currentTime = t;
-        if (u >= 1) { t = anim.to; film.currentTime = t; arrive(); }
-      }
+    if (anim && !anim.clip) {                                   // load-in on the film
+      t = film.currentTime;
+      if (t >= anim.to - 0.01 || film.ended) { film.pause(); t = anim.to; film.currentTime = t; arrive(); }
+    } else if (anim) {
+      const c = anim.clip;
+      if (!anim.parked) { film.currentTime = anim.to; anim.parked = true; }   // film waits underneath on the destination frame
+      const u = c.duration ? Math.min(1, c.currentTime / c.duration) : 0;
+      t = anim.from + (anim.to - anim.from) * u;               // film time the clip is showing (pan, hand-off)
+      c.style.objectPosition = film.style.objectPosition;
+      if (c.ended || u >= 0.999) { t = anim.to; const cc = c; arrive(); requestAnimationFrame(() => cc.classList.remove("on")); }
     }
     const h = Math.max(0, Math.min(1, (t - (dur - 0.7)) / 0.6));        // live ending fades in over the last frames
     return { t, h, live: !anim && stopIdx === 3 };
@@ -207,7 +229,7 @@
     addEventListener("wheel", (e) => {
       e.preventDefault();
       const now = performance.now(), gap = now - lastWheel; lastWheel = now;
-      if (Math.abs(e.deltaY) < 4 || anim || now - arrivedAt < 700 || gap < 140) return;
+      if (Math.abs(e.deltaY) < 4 || anim || now - arrivedAt < 450 || gap < 140) return;
       go(e.deltaY > 0 ? 1 : -1);
     }, { passive: false });
     addEventListener("keydown", (e) => {
@@ -221,6 +243,11 @@
       const dy = ty - e.changedTouches[0].clientY, dx = tx - e.changedTouches[0].clientX; ty = null;
       if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx) * 1.3) go(dy > 0 ? 1 : -1);   // sideways = pan
     }, { passive: true });
+    let vf = 0; const cnt = () => { vf++; film.requestVideoFrameCallback(cnt); };
+    if (film.requestVideoFrameCallback) film.requestVideoFrameCallback(cnt);
+    window.STOPS_FRAMES = () => vf;
+    film.addEventListener("loadeddata", preloadClips, { once: true });
+    window.STOPS_CLIP_FRAMES = () => Object.values(CLIPS).reduce((s, c) => s + (c.getVideoPlaybackQuality ? c.getVideoPlaybackQuality().totalVideoFrames : 0), 0);
     window.STOPS_STATE = () => ({ stop: stopIdx, moving: !!anim, t: +film.currentTime.toFixed(2) });
   }
   requestAnimationFrame(frame);
