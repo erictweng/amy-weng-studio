@@ -1,0 +1,173 @@
+// Contour-model terrain: heightmap -> stacked "cardboard" layers (flat tops + vertical cut edges).
+//   node site/model/tools/contours.mjs [step_m=0.75]
+// In:  assets/height.bin + assets/world.json (3d/scripts/export_model_world.py)
+// Out: assets/contours.bin  = header JSON (length-prefixed) + Float32/Uint32 buffers:
+//      tops:  position (x,y,z) + index    one flat polygon set per layer, at the layer's top height
+//      walls: position + normal + index   the layer's cut edge, from its top down by one step
+// Marching squares per level (linear interpolation on grid edges, saddles split by the cell mean),
+// segments chained into loops through shared grid-edge ids, loops simplified (RDP), classified as
+// outlines/holes by which side the land is on, and triangulated with three.js' earcut.
+import fs from "node:fs";
+import path from "node:path";
+import { ShapeUtils, Vector2 } from "../../live/vendor/three.module.min.js";
+
+const DIR = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "assets");
+const STEP = +(process.argv[2] || 0.75), SIMPLIFY = +(process.env.SIMP || 0.12), MIN_AREA = 2.0;
+const W = JSON.parse(fs.readFileSync(path.join(DIR, "world.json")));
+const N = W.N, raw = new Uint16Array(fs.readFileSync(path.join(DIR, "height.bin")).buffer.slice(0));
+const G = N + 2;                                      // padded grid: a ring of "sea floor" closes every loop
+const LOW = W.hmin - 50;
+const h = new Float32Array(G * G).fill(LOW);
+for (let j = 0; j < N; j++) for (let i = 0; i < N; i++)
+  h[(j + 1) * G + (i + 1)] = W.hmin + raw[j * N + i] / 65535 * (W.hmax - W.hmin);
+const dx = (W.x1 - W.x0) / (N - 1), dz = (W.z_at_rowN - W.z_at_row0) / (N - 1);
+const X = (i) => W.x0 + (i - 1) * dx, Z = (j) => W.z_at_row0 + (j - 1) * dz;
+const H = (i, j) => h[j * G + i];
+function sampleH(x, z) {                              // bilinear, world metres
+  const fi = (x - W.x0) / dx + 1, fj = (z - W.z_at_row0) / dz + 1;
+  const i = Math.max(0, Math.min(G - 2, Math.floor(fi))), j = Math.max(0, Math.min(G - 2, Math.floor(fj)));
+  const u = fi - i, v = fj - j;
+  return (H(i, j) * (1 - u) + H(i + 1, j) * u) * (1 - v) + (H(i, j + 1) * (1 - u) + H(i + 1, j + 1) * u) * v;
+}
+
+// edge ids: horizontal edge (i,j)-(i+1,j) = 2*(j*G+i); vertical edge (i,j)-(i,j+1) = 2*(j*G+i)+1
+const eH = (i, j) => 2 * (j * G + i), eV = (i, j) => 2 * (j * G + i) + 1;
+function edgePoint(e, L) {
+  const k = e >> 1, i = k % G, j = (k / G) | 0;
+  const a = H(i, j), b = (e & 1) ? H(i, j + 1) : H(i + 1, j);
+  const t = Math.min(1, Math.max(0, (L - a) / (b - a)));
+  return (e & 1) ? [X(i), Z(j) + t * dz] : [X(i) + t * dx, Z(j)];
+}
+
+// bucket cells by the levels they cross
+const lvl0 = Math.floor(W.hmin / STEP) * STEP;
+const nLev = Math.ceil((W.hmax - lvl0) / STEP);
+const levelOf = (v) => Math.floor((v - lvl0) / STEP);   // level k = lvl0 + (k+1)*STEP .. contour at lvl0 + k*STEP
+const crossing = Array.from({ length: nLev + 1 }, () => []);
+for (let j = 0; j < G - 1; j++) for (let i = 0; i < G - 1; i++) {
+  const a = H(i, j), b = H(i + 1, j), c = H(i + 1, j + 1), d = H(i, j + 1);
+  const lo = Math.min(a, b, c, d), hi = Math.max(a, b, c, d);
+  for (let k = Math.max(1, Math.ceil((lo - lvl0) / STEP)); lvl0 + k * STEP <= hi && k <= nLev; k++)
+    if (lvl0 + k * STEP > lo) crossing[k].push(j * G + i);
+}
+
+const next = new Map();
+const tops = { pos: [], idx: [] }, walls = { pos: [], nrm: [], idx: [] };
+let loopsKept = 0, loopsDropped = 0;
+function rdp(pts, eps) {                              // closed loop -> simplified (keeps first point)
+  if (pts.length < 8) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [s, e] = stack.pop(); let md = 0, mi = -1;
+    const [ax, az] = pts[s], [bx, bz] = pts[e], lx = bx - ax, lz = bz - az, ll = Math.hypot(lx, lz) || 1e-9;
+    for (let k = s + 1; k < e; k++) { const d = Math.abs((pts[k][0] - ax) * lz - (pts[k][1] - az) * lx) / ll; if (d > md) { md = d; mi = k; } }
+    if (md > eps) { keep[mi] = 1; stack.push([s, mi], [mi, e]); }
+  }
+  return pts.filter((_, k) => keep[k]);
+}
+const area = (p) => { let s = 0; for (let k = 0; k < p.length; k++) { const q = p[(k + 1) % p.length]; s += p[k][0] * q[1] - q[0] * p[k][1]; } return s / 2; };
+function inPoly(x, z, p) { let c = false; for (let k = 0, m = p.length - 1; k < p.length; m = k++) {
+  if ((p[k][1] > z) !== (p[m][1] > z) && x < (p[m][0] - p[k][0]) * (z - p[k][1]) / (p[m][1] - p[k][1]) + p[k][0]) c = !c; } return c; }
+
+for (let k = 1; k <= nLev; k++) {
+  const L = lvl0 + k * STEP;
+  next.clear();
+  for (const cell of crossing[k]) {
+    const i = cell % G, j = (cell / G) | 0;
+    const A = H(i, j) >= L, B = H(i + 1, j) >= L, C = H(i + 1, j + 1) >= L, D = H(i, j + 1) >= L;
+    const top = eH(i, j), right = eV(i + 1, j), bot = eH(i, j + 1), left = eV(i, j);
+    // segments directed so land (>= L) is on the RIGHT when walking in (x, z) grid space
+    const seg = (p, q) => next.set(p, q);
+    const code = (A ? 1 : 0) | (B ? 2 : 0) | (C ? 4 : 0) | (D ? 8 : 0);
+    const mid = (H(i, j) + H(i + 1, j) + H(i + 1, j + 1) + H(i, j + 1)) / 4 >= L;
+    switch (code) {
+      case 1: seg(left, top); break;        case 14: seg(top, left); break;
+      case 2: seg(top, right); break;       case 13: seg(right, top); break;
+      case 4: seg(right, bot); break;       case 11: seg(bot, right); break;
+      case 8: seg(bot, left); break;        case 7: seg(left, bot); break;
+      case 3: seg(left, right); break;      case 12: seg(right, left); break;
+      case 6: seg(top, bot); break;         case 9: seg(bot, top); break;
+      case 5: if (mid) { seg(left, bot); seg(right, top); } else { seg(left, top); seg(right, bot); } break;
+      case 10: if (mid) { seg(top, left); seg(bot, right); } else { seg(top, right); seg(bot, left); } break;
+    }
+  }
+  // chain loops
+  const loops = [];
+  for (const start of next.keys()) {
+    if (!next.has(start)) continue;
+    const ids = []; let e = start;
+    while (next.has(e)) { const n = next.get(e); next.delete(e); ids.push(e); e = n; if (e === start) break; }
+    if (e !== start || ids.length < 3) continue;
+    const ring = ids.map((id) => edgePoint(id, L));
+    let far = 0, fd = -1;                                // closed loop: split at the point farthest from the start
+    for (let q = 1; q < ring.length; q++) { const d = Math.hypot(ring[q][0] - ring[0][0], ring[q][1] - ring[0][1]); if (d > fd) { fd = d; far = q; } }
+    let pts = rdp(ring.slice(0, far + 1), SIMPLIFY).concat(rdp(ring.slice(far).concat([ring[0]]), SIMPLIFY).slice(1, -1));
+    const A_ = area(pts);
+    if (Math.abs(A_) < MIN_AREA || pts.length < 3) { loopsDropped++; continue; }
+    const fine = rdp(ring.slice(0, far + 1), 0.002).concat(rdp(ring.slice(far).concat([ring[0]]), 0.002).slice(1, -1));   // exact minus duplicates/collinear
+    loops.push({ pts, raw: fine, A: Math.abs(A_), sA: Math.sign(A_), bb: bbox(pts) });
+    loopsKept++;
+  }
+  // Classify by nesting: outside every loop is the padded border (below every level), so a loop inside
+  // an even number of others is an outline, an odd number a hole. (Orientation and point-sampling tests
+  // both misjudged loops on this terrain.)
+  loops.sort((p, q) => q.A - p.A);
+  const contains = (o, l) => { const [x, z] = l.pts[0]; const bb = o.bb; return x >= bb[0] && x <= bb[2] && z >= bb[1] && z <= bb[3] && inPoly(x, z, o.raw); };
+  for (let a_ = 0; a_ < loops.length; a_++) {
+    let depth = 0, parent = null;
+    for (let b_ = 0; b_ < a_; b_++) if (contains(loops[b_], loops[a_])) { depth++; parent = loops[b_]; }   // last = smallest container
+    loops[a_].depth = depth; loops[a_].parent = parent;
+  }
+  const outers = loops.filter((l) => l.depth % 2 === 0), holesOf = outers.map(() => []);
+  for (const l of loops) if (l.depth % 2 === 1 && l.parent) holesOf[outers.indexOf(l.parent)].push(l);
+  const holes = loops.filter((l) => l.depth % 2 === 1);
+  // walls: the cut edge of this card, from L down one step, facing away from the land
+  for (const l of loops) {
+    const away = l.sA * (l.depth % 2 === 0 ? 1 : -1);    // outline: outward; hole: inward (towards the lower ground)
+    const pts = l.pts;
+    for (let s_ = 0; s_ < pts.length; s_++) {
+      const p = pts[s_], q = pts[(s_ + 1) % pts.length];
+      const ex = q[0] - p[0], ez = q[1] - p[1], el = Math.hypot(ex, ez) || 1;
+      const nx = ez / el * away, nz = -ex / el * away;
+      const b = walls.pos.length / 3;
+      walls.pos.push(p[0], L, p[1], q[0], L, q[1], q[0], L - STEP, q[1], p[0], L - STEP, p[1]);
+      for (let r_ = 0; r_ < 4; r_++) walls.nrm.push(nx, 0, nz);
+      // front face towards n: (q-p) x (down) has normal (-ez, 0, ex)*(-1)... check sign numerically
+      const fx = ez * STEP, fz = -ex * STEP;                 // normal of triangle (p_top, q_top, q_bot) = (q-p) x (0,-STEP,0)
+      if (fx * nx + fz * nz >= 0) walls.idx.push(b, b + 1, b + 2, b, b + 2, b + 3); else walls.idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+    }
+  }
+  const unassigned = holes.length - holesOf.reduce((a, x) => a + x.length, 0);
+  if (process.env.DBG && (k % 10 === 0 || unassigned)) console.log("L", L.toFixed(2), "outers", outers.length, "holes", holes.length, "unassigned", unassigned, "maxOuterA", Math.round(Math.max(0, ...outers.map((o) => o.A))));
+  let fixed = 0;
+  outers.forEach((o, n) => {
+    // earcut on the simplified loops; if the triangles don't add up to the land area (a simplified hole
+    // grazing its outline), fall back to the exact loops for this outline
+    const tri = (outer, hl) => {
+      const contour = outer.map((p) => new Vector2(p[0], p[1])), hs = hl.map((hp) => hp.map((p) => new Vector2(p[0], p[1])));
+      const tris = ShapeUtils.triangulateShape(contour, hs), all = contour.concat(...hs);
+      let ta = 0; for (const t of tris) { const [a, b, c] = t.map((q) => all[q]); ta += Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2; }
+      return { tris, all, ta };
+    };
+    const want = Math.abs(area(o.raw)) - holesOf[n].reduce((s_, ho) => s_ + Math.abs(area(ho.raw)), 0);
+    let r = tri(o.pts, holesOf[n].map((ho) => ho.pts));
+    if (Math.abs(r.ta - want) > 0.01 * want + 5) { r = tri(o.raw, holesOf[n].map((ho) => ho.raw)); fixed++;
+      if (Math.abs(r.ta - want) > 0.01 * want + 5) console.log("STILL BAD L", L.toFixed(2), Math.round(r.ta), Math.round(want)); }
+    const b = tops.pos.length / 3;
+    for (const v of r.all) tops.pos.push(v.x, L, v.y);
+    for (const t of r.tris) {
+      const [A1, B1, C1] = t.map((q) => r.all[q]);
+      const ny = (C1.x - A1.x) * (B1.y - A1.y) - (B1.x - A1.x) * (C1.y - A1.y);   // y of (B-A)x(C-A) with (x, z) = (v.x, v.y)
+      if (ny >= 0) tops.idx.push(b + t[0], b + t[1], b + t[2]); else tops.idx.push(b + t[0], b + t[2], b + t[1]);
+    }
+  });
+}
+function bbox(p) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, z] of p) { a = Math.min(a, x); b = Math.min(b, z); c = Math.max(c, x); d = Math.max(d, z); } return [a, b, c, d]; }
+
+const bufs = [new Float32Array(tops.pos), new Uint32Array(tops.idx), new Float32Array(walls.pos), new Float32Array(walls.nrm), new Uint32Array(walls.idx)];
+const header = JSON.stringify({ step: STEP, lvl0, levels: nLev, parts: ["tops.pos", "tops.idx", "walls.pos", "walls.nrm", "walls.idx"], lengths: bufs.map((b) => b.length) });
+const hb = Buffer.from(header.padEnd(Math.ceil((header.length + 4) / 4) * 4 - 4));
+const out = Buffer.concat([Buffer.from(new Uint32Array([hb.length]).buffer), hb, ...bufs.map((b) => Buffer.from(b.buffer))]);
+fs.writeFileSync(path.join(DIR, "contours.bin"), out);
+console.log(`step ${STEP} m, ${nLev} levels, loops kept ${loopsKept} dropped ${loopsDropped}, top tris ${tops.idx.length / 3}, wall tris ${walls.idx.length / 3}, ${(out.length / 1e6).toFixed(1)} MB`);
