@@ -27,13 +27,16 @@ const [S, W, CB] = await Promise.all([
 ]);
 const scene = new THREE.Scene();
 const col = (hex) => new THREE.Color(hex);
+const BOARD = Q.get("board") || "chip";   // grey chipboard terrain under the white foam building: the classic contrast
+const BOARDS = {   // [top face, cut core, face paper on the edge]
+  white: [0xf2f0eb, 0xfaf9f6, 0xe9e5dc], chip: [0xb8ab96, 0xa69983, 0xb3a690], kraft: [0xd9c7a6, 0xe9dcc4, 0xcfbb98] };
 const PAL = NIGHT ? {
   hor: col(0x1d2a44), zen: col(0x0b1222), fog: col(0x1a253c),
-  top: col(0xe9e3d6), wall: col(0xd8ccb6), skin: col(0xb9aa90), resin: col(0x2e5560),
+  top: col(BOARDS[BOARD][0]).multiplyScalar(0.92), wall: col(BOARDS[BOARD][1]).multiplyScalar(0.92), skin: col(BOARDS[BOARD][2]).multiplyScalar(0.92), resin: col(0x2e5560),
   leaf: [0x93a487, 0x86997a, 0xa3af93], pine: [0x748870, 0x6b7f69], trunk: col(0xcbb89a),
 } : {
   hor: col(0xf1efe9), zen: col(0xc4d4e2), fog: col(0xeeede8),
-  top: col(0xf3eee3), wall: col(0xe0d4bf), skin: col(0xc2b294), resin: col(0x9cc7c9),
+  top: col(BOARDS[BOARD][0]), wall: col(BOARDS[BOARD][1]), skin: col(BOARDS[BOARD][2]), resin: col(0x9cc7c9),
   leaf: [0xa8b993, 0x98ad86, 0xb8c3a2], pine: [0x86997e, 0x7c9177], trunk: col(0xcfbd9f),
 };
 scene.fog = new THREE.Fog(PAL.fog, 350, NIGHT ? 2200 : 3200);
@@ -115,10 +118,15 @@ function cardMaterial(kind) {
         float grain = fract(sin(dot(floor(vWp.xz * 9.), vec2(12.9898, 78.233))) * 43758.5453);
         diffuseColor.rgb *= .985 + .03 * grain;                          // fine card grain
         ${kind === "top" ? "diffuseColor.rgb *= layerTint(vWp.y);" : `
-        // the cut edge: paper skin top and bottom, foam core between
-        float f = fract((vWp.y - uLvl0) / uStep + .5);
-        float skin = 1. - smoothstep(.0, .07, f) * smoothstep(1., .93, f);
-        diffuseColor.rgb = mix(diffuseColor.rgb, uSkin, skin * .6) * layerTint(vWp.y + .5 * uStep);`}`);
+        // the cut edge, bottom to top: glue joint (dark hairline) | foam/board core | face paper | a lit top arris
+        float g = fract((vWp.y - uLvl0) / uStep + 1e-3);           // 0 at the card below, 1 at this card's top
+        float joint = 1. - smoothstep(.0, .07, g);
+        float face = smoothstep(.86, .9, g);
+        vec3 core = diffuseColor.rgb;
+        diffuseColor.rgb = mix(core, uSkin, face);
+        diffuseColor.rgb *= 1. - .45 * joint;
+        diffuseColor.rgb += .06 * smoothstep(.95, 1., g);
+        diffuseColor.rgb *= layerTint(vWp.y - .5 * uStep);`}`);
     if (REAL) cardRealism(sh, kind);
   };
   m.customProgramCacheKey = () => "card_" + kind + REAL;
@@ -308,8 +316,8 @@ sunL.shadow.camera.updateProjectionMatrix();
 sunL.target.position.copy(bC); sunL.position.copy(bC).addScaledVector(NIGHT ? new THREE.Vector3(-0.4, 0.8, 0.45).normalize() : SUN, 1500);
 
 const FX = REAL ? setupRealism({ renderer, scene, camera, night: NIGHT, phone: PHONE, skipInAO: [resin, sky] }) : null;
-const FOCUS = Q.get("view") === "over" ? new THREE.Vector3(20, -10, -5) : bC.clone().lerp(EYE, 0.15);              // focus just in front of the building, like a macro shot of it
-const BAND = Q.get("view") === "over" ? 0.22 : 0.16;
+const FOCUS = Q.get("view") === "over" ? new THREE.Vector3(20, -10, -5) : bC.clone().lerp(new THREE.Vector3(30, 5, 10), 0.5).lerp(EYE, 0.1);              // focus just in front of the building, like a macro shot of it
+const BAND = Q.get("view") === "over" ? 0.22 : 0.2;
 if (FX) { FX.focusOn(FOCUS, BAND); addEventListener("resize", () => FX.focusOn(FOCUS, BAND)); }
 
 // ---- pointer: parallax + hover the building
