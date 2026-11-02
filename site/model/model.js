@@ -170,7 +170,7 @@ function swayMaterial(isTrunk = false) {
         float ph = ip.x * .043 + ip.z * .037;
         float gust = .6 + .4 * sin(uTime * .33 + ip.x * .006) * sin(uTime * .21 + ip.z * .007 + 1.);
         float b = (sin(uTime * 1.05 + ph) + .3 * sin(uTime * 2.4 + ph * 1.7)) * gust * uWind;
-        transformed.x += b * .045 * aH * hf / sx; transformed.z += b * .025 * aH * hf / sx;   // ~4.5% of the tree's height at the top
+        transformed.x += b * .024 * aH * hf / sx; transformed.z += b * .013 * aH * hf / sx;   // ~2.4% of the tree height at the top (Eric: a third of the 1.6x preview)
         #endif`);
     if (m.userData.flock) flockShader(sh);
   };
