@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
+import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
@@ -33,11 +34,11 @@ const BOARDS = {   // [top face, cut core, face paper on the edge]
 const PAL = NIGHT ? {
   hor: col(0x1d2a44), zen: col(0x0b1222), fog: col(0x1a253c),
   top: col(BOARDS[BOARD][0]).multiplyScalar(0.92), wall: col(BOARDS[BOARD][1]).multiplyScalar(0.92), skin: col(BOARDS[BOARD][2]).multiplyScalar(0.92), resin: col(0x2e5560),
-  leaf: [0x93a487, 0x86997a, 0xa3af93], pine: [0x748870, 0x6b7f69], trunk: col(0xcbb89a),
+  leaf: [0x93a487, 0x86997a, 0xa3af93], lichen: [0x8f9a72, 0xa0a07a, 0x7f906c], pine: [0x748870, 0x6b7f69], trunk: col(0xcbb89a),
 } : {
   hor: col(0xf1efe9), zen: col(0xc4d4e2), fog: col(0xeeede8),
   top: col(BOARDS[BOARD][0]), wall: col(BOARDS[BOARD][1]), skin: col(BOARDS[BOARD][2]), resin: col(0x9cc7c9),
-  leaf: [0xa8b993, 0x98ad86, 0xb8c3a2], pine: [0x86997e, 0x7c9177], trunk: col(0xcfbd9f),
+  leaf: [0xa8b993, 0x98ad86, 0xb8c3a2], lichen: [0xa3ad7e, 0xb8b385, 0x91a275], pine: [0x86997e, 0x7c9177], trunk: col(0xcfbd9f),
 };
 scene.fog = new THREE.Fog(PAL.fog, 350, NIGHT ? 2200 : 3200);
 
@@ -179,50 +180,39 @@ function swayMaterial(isTrunk = false) {
 const BOX = hdr.box || [-1e9, 1e9, -1e9, 1e9], M = 1.5;   // board edges (metres); trees stay a little inside
 const TREES = W.trees.filter((t) => Math.hypot(t.x - EYE.x, t.z - EYE.z) > t.r + 28
   && t.x - t.r > BOX[0] + M && t.x + t.r < BOX[1] - M && t.z - t.r > BOX[2] + M && t.z + t.r < BOX[3] - M);   // none overhead (the film kept them out of its frame, not out of the eye's space)
-function crownGeo(kind) {          // unit height (0..1), base at 0, crown on a thin trunk
-  if (kind === "pine") {
-    const cone = new THREE.ConeGeometry(0.3, 0.86, 18, 1).translate(0, 0.14 + 0.43, 0);
-    return cone;
-  }
-  const s = new THREE.SphereGeometry(0.5, 28, 18).scale(1, 0.62, 1).translate(0, 0.66, 0);
-  return s;
-}
-const trunkGeo = new THREE.CylinderGeometry(0.012, 0.016, 1, 6).translate(0, 0.5, 0);
 const trees = new THREE.Group(); scene.add(trees);
 const rnd = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
-const VARIANTS = { pine: [(t, k) => true], leafy: [(t, k) => k % 3 === 0, (t, k) => k % 3 === 1, (t, k) => k % 3 === 2] };
-function crownVariant(kind, v) {
-  if (kind === "pine") return crownGeo("pine");
-  if (v === 0) return crownGeo("leafy");                                                     // round
-  if (v === 1) return new THREE.SphereGeometry(0.42, 24, 16).scale(1, 0.95, 1).translate(0, 0.6, 0);   // tall oval
-  const a = new THREE.SphereGeometry(0.42, 22, 14).scale(1, 0.6, 1).translate(0, 0.52, 0);          // two-tier
-  const b = new THREE.SphereGeometry(0.3, 22, 14).scale(1, 0.6, 1).translate(0.04, 0.82, 0);
-  const pa = a.toNonIndexed(), pb = b.toNonIndexed(), g = new THREE.BufferGeometry();
-  for (const n of ["position", "normal"]) { const A = pa.attributes[n].array, B = pb.attributes[n].array, C = new Float32Array(A.length + B.length); C.set(A); C.set(B, A.length); g.setAttribute(n, new THREE.BufferAttribute(C, 3)); }
-  return g;
-}
-for (const [kind, v] of [["leafy", 0], ["leafy", 1], ["leafy", 2], ["pine", 0]]) {
-  const all = TREES.filter((t) => t.kind === kind);
-  const list = kind === "pine" ? all : all.filter((t, k) => k % 3 === v);
-  const crown = new THREE.InstancedMesh(crownVariant(kind, v), swayMaterial(), list.length);
-  const trunk = new THREE.InstancedMesh(trunkGeo, swayMaterial(true), list.length);
+const TYPE = Q.get("trees");                         // ?trees=foam|lichen|wire|pine to see one type everywhere
+const groups = new Map();                            // "type:variant" -> trees
+TREES.forEach((t, k) => {
+  let [type, v] = pickType(t, k);
+  if (TYPE && t.kind !== "pine") type = TYPE;
+  const key = type + ":" + v; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(t);
+});
+const STEM = { dowel: PAL.trunk, twig: new THREE.Color(NIGHT ? 0x6d5a45 : 0x8a6f52), wire: new THREE.Color(NIGHT ? 0x7d6a4c : 0xa88a5a) };
+for (const [key, list] of groups) {
+  const [type, v] = key.split(":"); const G = BUILD[type](+v);
+  const crownMat = swayMaterial(); if (G.doubleSide) crownMat.side = THREE.DoubleSide;
+  const stemMat = swayMaterial(true); if (G.stemKind === "wire") { stemMat.roughness = 0.45; stemMat.metalness = 0.6; }
+  const crown = new THREE.InstancedMesh(G.crown, crownMat, list.length);
+  const stem = new THREE.InstancedMesh(G.stem, stemMat, list.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), hs = [];
   list.forEach((t, k) => {
     const y = snap(heightAt(t.x, t.z));
-    const near = Math.min(1, Math.hypot(t.x - EYE.x, t.z - EYE.z) / 140); const h = Math.min(t.h, 19) * (0.6 + 0.4 * near) * (0.92 + 0.16 * rnd()); hs.push(h); const wdt = (kind === "pine" ? t.r * 2.1 : t.r * 2.0) * (0.6 + 0.4 * near);
+    const near = Math.min(1, Math.hypot(t.x - EYE.x, t.z - EYE.z) / 140);
+    const h = Math.min(t.h, 19) * (0.6 + 0.4 * near) * (0.92 + 0.16 * rnd()); hs.push(h);
+    const wdt = (t.kind === "pine" ? t.r * 2.1 : t.r * 2.0) * (0.6 + 0.4 * near) * (type === "wire" ? 1.15 : 1);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
     m4.compose(new THREE.Vector3(t.x, y, t.z), q, new THREE.Vector3(wdt, h, wdt));
-    crown.setMatrixAt(k, m4);
-    m4.compose(new THREE.Vector3(t.x, y, t.z), q, new THREE.Vector3(wdt, h * (kind === "pine" ? 0.3 : 0.5), wdt));
-    trunk.setMatrixAt(k, m4);
-    const pal = kind === "pine" ? PAL.pine : PAL.leaf;
-    crown.setColorAt(k, c.set(pal[k % pal.length]).multiplyScalar(0.96 + 0.08 * rnd()));
-    trunk.setColorAt(k, PAL.trunk);
+    crown.setMatrixAt(k, m4); stem.setMatrixAt(k, m4);
+    const pal = t.kind === "pine" ? PAL.pine : type === "lichen" ? PAL.lichen : PAL.leaf;
+    crown.setColorAt(k, c.set(pal[(k + +v) % pal.length]).multiplyScalar(0.94 + 0.12 * rnd()));
+    stem.setColorAt(k, STEM[G.stemKind]);
   });
-  for (const im of [crown, trunk]) {
+  for (const im of [crown, stem]) {
     im.geometry = im.geometry.clone();
     im.geometry.setAttribute("aH", new THREE.InstancedBufferAttribute(new Float32Array(hs), 1));
-    im.castShadow = im.receiveShadow = true; trees.add(im);
+    im.castShadow = im.receiveShadow = true; im.userData.treeType = type; trees.add(im);
   }
 }
 
@@ -354,4 +344,12 @@ function tick() {
 tick();
 document.getElementById("load").classList.add("done");
 window.__model = { scene, camera, renderer, fps: () => fps, info: () => ({ ...renderer.info.render }), trees: TREES.length, layers: hdr.levels,
-  setHover: (v) => { hoverB = v; } };
+  setHover: (v) => { hoverB = v; },
+  // test hook: frame the n-th leafy tree (or pine) up close
+  frameTree(n = 0, kind = "leafy", dist = 2.4) {
+    const list = TREES.filter((t) => t.kind === kind).sort((a, b) => Math.hypot(a.x - EYE.x, a.z - EYE.z) - Math.hypot(b.x - EYE.x, b.z - EYE.z));
+    const t = list[n % list.length], y = snap(heightAt(t.x, t.z)), d = Math.max(t.h, 8) * dist;
+    camera.position.set(t.x + d * 0.7, y + Math.max(t.h, 8) * 0.55, t.z + d * 0.7); camera.lookAt(t.x, y + t.h * 0.4, t.z);
+    BASE_Q.copy(camera.quaternion); C.shift_x = 0; fit(); if (FX) FX.focusOn(new THREE.Vector3(t.x, y + t.h * 0.4, t.z), 0.3);
+    return t;
+  } };
