@@ -89,9 +89,11 @@
 
   fetch("ending/assets/plates/manifest.json").then((r) => r.json()).then((man) => {
     const m = nowMinutes();
-    const v = VERSIONS.includes(q.get("v")) ? q.get("v") : versionFor(sunAlt(man.plates, m), m);
+    // ?ai=1: test the AI-generated film (Kling, day only so far) and its realistic ending
+    const ai = q.get("ai") === "1";
+    const v = ai ? "day" : VERSIONS.includes(q.get("v")) ? q.get("v") : versionFor(sunAlt(man.plates, m), m);
     document.documentElement.dataset.version = v;
-    film.src = `film/${v}.mp4`;
+    film.src = ai ? `film/ai_${v}.mp4` : `film/${v}.mp4`;
     film.load();
   });
 

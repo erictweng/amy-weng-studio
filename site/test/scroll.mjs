@@ -9,7 +9,7 @@ const b = await chromium.launch({ channel: "chrome", headless: true });
 const p = await b.newPage({ viewport: { width: W, height: H } });
 const errors = []; p.on("pageerror", (e) => errors.push(String(e)));
 p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-await p.goto(`http://127.0.0.1:4510/?time=${time}`);
+await p.goto(`http://127.0.0.1:4510/?time=${time}${process.env.Q || ""}`);
 await p.waitForFunction(() => document.getElementById("film").readyState >= 2, null, { timeout: 15000 });
 const res = { time, version: await p.evaluate(() => document.documentElement.dataset.version), shots: [] };
 const goto = async (frac) => {

@@ -20,6 +20,7 @@
   const stage = $("stage"), plateA = $("plateA"), plateB = $("plateB");
   const svg = $("scribe"), clock = $("clock");
   const q = new URLSearchParams(location.search);
+  const AI = q.get("ai") === "1";
   window.ENDING = { layout: () => layout(), boxes: () => boxes, W, H };
 
   let ids = null;            // Uint8Array W*H of object index (0 = none)
@@ -326,6 +327,10 @@
     const tick = () => {
       let m = speed ? (start + ((performance.now() - t0) / 1000) * speed) % 1440 : fixed ? start : nowMinutes();
       const [a, b, k] = pick(day, night, m);
+      if (AI) {                    // ?ai=1 test: one realistic plate = the AI film's last frame
+        if (plateA.dataset.f !== "ai") { plateA.src = ASSETS + "plates_ai/day.jpg"; plateA.dataset.f = "ai"; }
+        plateB.style.opacity = "0"; setTimeout(tick, 20000); return;
+      }
       if (plateA.dataset.f !== a.file) { plateA.src = ASSETS + "plates/" + a.file; plateA.dataset.f = a.file; }
       if (plateB.dataset.f !== b.file) { plateB.src = ASSETS + "plates/" + b.file; plateB.dataset.f = b.file; }
       plateB.style.opacity = k.toFixed(3);
