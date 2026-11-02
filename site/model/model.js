@@ -171,14 +171,26 @@ function crownGeo(kind) {          // unit height (0..1), base at 0, crown on a 
 const trunkGeo = new THREE.CylinderGeometry(0.012, 0.016, 1, 6).translate(0, 0.5, 0);
 const trees = new THREE.Group(); scene.add(trees);
 const rnd = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
-for (const kind of ["leafy", "pine"]) {
-  const list = TREES.filter((t) => t.kind === kind);
-  const crown = new THREE.InstancedMesh(crownGeo(kind), swayMaterial(), list.length);
+const VARIANTS = { pine: [(t, k) => true], leafy: [(t, k) => k % 3 === 0, (t, k) => k % 3 === 1, (t, k) => k % 3 === 2] };
+function crownVariant(kind, v) {
+  if (kind === "pine") return crownGeo("pine");
+  if (v === 0) return crownGeo("leafy");                                                     // round
+  if (v === 1) return new THREE.SphereGeometry(0.42, 24, 16).scale(1, 0.95, 1).translate(0, 0.6, 0);   // tall oval
+  const a = new THREE.SphereGeometry(0.42, 22, 14).scale(1, 0.6, 1).translate(0, 0.52, 0);          // two-tier
+  const b = new THREE.SphereGeometry(0.3, 22, 14).scale(1, 0.6, 1).translate(0.04, 0.82, 0);
+  const pa = a.toNonIndexed(), pb = b.toNonIndexed(), g = new THREE.BufferGeometry();
+  for (const n of ["position", "normal"]) { const A = pa.attributes[n].array, B = pb.attributes[n].array, C = new Float32Array(A.length + B.length); C.set(A); C.set(B, A.length); g.setAttribute(n, new THREE.BufferAttribute(C, 3)); }
+  return g;
+}
+for (const [kind, v] of [["leafy", 0], ["leafy", 1], ["leafy", 2], ["pine", 0]]) {
+  const all = TREES.filter((t) => t.kind === kind);
+  const list = kind === "pine" ? all : all.filter((t, k) => k % 3 === v);
+  const crown = new THREE.InstancedMesh(crownVariant(kind, v), swayMaterial(), list.length);
   const trunk = new THREE.InstancedMesh(trunkGeo, swayMaterial(), list.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), hs = [];
   list.forEach((t, k) => {
     const y = snap(heightAt(t.x, t.z));
-    const h = Math.min(t.h, 19) * (0.92 + 0.16 * rnd()); hs.push(h); const wdt = kind === "pine" ? t.r * 2.1 : t.r * 2.0;
+    const near = Math.min(1, Math.hypot(t.x - EYE.x, t.z - EYE.z) / 140); const h = Math.min(t.h, 19) * (0.6 + 0.4 * near) * (0.92 + 0.16 * rnd()); hs.push(h); const wdt = (kind === "pine" ? t.r * 2.1 : t.r * 2.0) * (0.6 + 0.4 * near);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
     m4.compose(new THREE.Vector3(t.x, y, t.z), q, new THREE.Vector3(wdt, h, wdt));
     crown.setMatrixAt(k, m4);
@@ -206,10 +218,11 @@ const bWorld = building.matrixWorld.clone();
 scene.add(building); building.matrixAutoUpdate = false; building.matrix.copy(bWorld); building.matrixWorldNeedsUpdate = true;
 const mountains = take("mountains");
 if (mountains) {
-  const mm = new THREE.MeshStandardMaterial({ color: NIGHT ? 0x8a93a6 : 0xf2efe8, roughness: 1, flatShading: true });
+  const mm = new THREE.MeshStandardMaterial({ color: NIGHT ? 0x6f788c : 0xd9d1c2, roughness: 1, flatShading: true });
   mm.onBeforeCompile = (sh) => {      // terrace the far range into card layers too (coarser: 30 m)
     sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvec4 wq = modelMatrix * vec4(transformed, 1.); float yq = floor(wq.y / 30.) * 30.; transformed.y += (yq - wq.y) / 100.;");
   };
+  mm.fog = false; mm.color.multiplyScalar(NIGHT ? 1 : 0.92);   // fog washed them into clouds
   mountains.material = mm; mountains.castShadow = false; mountains.receiveShadow = false;
   const mw = mountains.matrixWorld.clone(); scene.add(mountains); mountains.matrixAutoUpdate = false; mountains.matrix.copy(mw);
 }
@@ -296,7 +309,7 @@ function tick() {
   const target = NIGHT ? (hoverB ? LAMP_ON * 1.6 : LAMP_ON * 0.12) : (hoverB ? 25 : 0);   // dark until you point at it
   lampNow += (target - lampNow) * (1 - Math.exp(-dt * 4));
   lamp.intensity = lampNow;
-  building.material.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0.002 + lampNow / LAMP_ON * 0.02 : hoverB ? 0.03 : 0);
+  building.material.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0 : hoverB ? 0.03 : 0);   // night: the lamp alone (outside faces stay moonlit)
   renderer.render(scene, camera);
   fr++; ft += dt; if (ft > 1) { fps = Math.round(fr / ft); fr = ft = 0; if (Q.has("hud")) hud.textContent = `${fps} fps · ${renderer.info.render.triangles} tris · ${renderer.info.render.calls} calls`; }
   requestAnimationFrame(tick);
