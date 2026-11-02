@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const MONTHLY_CAP_USD = Number(process.env.SVS_MONTHLY_CAP_USD || 25);
+const CAP_OVERRIDES = { "2026-11": 30 }; // Eric raised November 2026 to $30 ("We can raise the budget for now")
 const USD_PER_CREDIT = 0.005; // kie.ai/pricing: "1 credit ≈ $0.005"
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const CSV = path.join(ROOT, "costs.csv");
@@ -35,6 +35,7 @@ const credit = async () => {
 
 if (!fs.existsSync(CSV)) fs.writeFileSync(CSV, "date,model,input,out,credits,usd,note\n");
 const month = new Date().toISOString().slice(0, 7);
+const MONTHLY_CAP_USD = Number(process.env.SVS_MONTHLY_CAP_USD || CAP_OVERRIDES[month] || 25);
 const spent = fs.readFileSync(CSV, "utf8").trim().split("\n").slice(1)
   .filter((l) => l.startsWith(month)).reduce((s, l) => s + Number(l.split(",")[5] || 0), 0);
 console.error(`budget ${month}: spent $${spent.toFixed(2)} of $${MONTHLY_CAP_USD}, this job est $${est.toFixed(2)}`);

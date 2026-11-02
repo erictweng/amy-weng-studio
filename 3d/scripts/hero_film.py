@@ -40,7 +40,9 @@ OUT = os.path.join(G["ROOT"], "3d", "out")
 
 FPS = 24
 # Eric's 3 stages (24 fps):
-#  S1   1-144  pan around the building; ends with the building on the RIGHT of frame
+#  S1   1-144  half turn around the building; ends with the building on the RIGHT of frame (stop 1: name)
+#  (S2 end = stop 2: bio, building on the LEFT; END = stop 3: the portfolio world. The site plays
+#   the film from stop to stop, one scroll each, so the camera is at rest at every stop.)
 #  S2 145-264  camera moves right -> the building ends on the LEFT of frame
 #  S3 265-600  building opens while the camera pans LEFT (clockwise); once fully open (336) the
 #              assets (rocks, cliff, river, trees) generate bottom-to-top while the camera keeps
@@ -125,9 +127,9 @@ def camera_at(f):
     Angle: 0 = in front (-y); increasing = camera moves to its RIGHT (counter-clockwise from above)."""
     if f <= S1[1]:   # S1: circle + zoom out, building drifts to the right of frame
         t = span(f, "B1")
-        ang = lerp(-45, 35, ease_out(t))
-        dist = lerp(0.62, 1.10, 1 - (1 - t) ** 2)
-        h = lerp(0.0, 0.13, 1 - (1 - t) ** 2)
+        ang = lerp(35 - 180, 35, ease(t))         # Eric: a HALF turn, starting and stopping gently (stop 1 = "Amy Weng")
+        dist = lerp(1.0, 1.10, 1 - (1 - t) ** 2)    # start a bit wider: the whole building reads from the first frame
+        h = lerp(0.09, 0.13, 1 - (1 - t) ** 2)
         sx = lerp(0.0, SHIFT_R, ease(t))
         return ang, dist, h, sx
     if f <= S2[1]:   # S2: camera moves right, building slides to the left of frame
