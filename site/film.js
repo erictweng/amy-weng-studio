@@ -18,7 +18,9 @@
   // narrow screens: during the film the view follows the building (per-frame track from Blender,
   // 3d/scripts/focus_track.py), so the subject never drifts out of a portrait crop
   let FOCUS = null;
-  fetch("focus.json").then((r) => r.json()).then((d) => {
+  const STOPS = q.get("ai") === "1";   // stop-by-stop intro + AI world build (see "stops" below)
+  if (STOPS) document.documentElement.classList.add("stops");
+  fetch(STOPS ? "focus_stops.json" : "focus.json").then((r) => r.json()).then((d) => {
     const c = d.x.map(([a, b]) => (a + b) / 2), K = 12;            // smoothed centre per frame
     FOCUS = c.map((_, i) => { let s = 0, n = 0; for (let j = i - K; j <= i + K; j++) if (c[j] != null) { s += c[j]; n++; } return s / n; });
   });
@@ -104,21 +106,26 @@
     return max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
   };
   function frame() {
-    const p = progress();
-    const filmP = Math.min(1, p / (1 - HANDOFF));
     const dur = film.duration || 0;
-    // the last frame is held during the hand-off (a hair before the end: some decoders show black at duration)
-    target = dur ? Math.min(dur - 0.02, filmP * dur) : 0;
-    if (dur && !film.seeking && Math.abs(film.currentTime - target) > 0.01) film.currentTime = target;
-
-    // hand-off: the live ending fades in over the final frame
-    const h = Math.max(0, Math.min(1, (p - (1 - HANDOFF)) / (HANDOFF * 0.75)));
+    let h, wantLive;
+    if (STOPS) {
+      const s = stopsTick(dur); target = s.t; h = s.h; wantLive = s.live;
+    } else {
+      const p = progress();
+      const filmP = Math.min(1, p / (1 - HANDOFF));
+      // the last frame is held during the hand-off (a hair before the end: some decoders show black at duration)
+      target = dur ? Math.min(dur - 0.02, filmP * dur) : 0;
+      if (dur && !film.seeking && Math.abs(film.currentTime - target) > 0.01) film.currentTime = target;
+      // hand-off: the live ending fades in over the final frame
+      h = Math.max(0, Math.min(1, (p - (1 - HANDOFF)) / (HANDOFF * 0.75)));
+      wantLive = p > 0.995;
+    }
     if (h !== shown) { stage.style.opacity = h.toFixed(3); shown = h; }
     // pan: centred during the film, glides to PHONE_PAN in the hand-off (wide screens have no slack,
     // so this is a no-op there), then follows the user's swipe
     const narrow = slack() > 0;
     let autoPan = 0.5;
-    if (narrow && FOCUS && dur) autoPan = panFor(FOCUS[Math.min(FOCUS.length - 1, Math.round((target / dur) * (FOCUS.length - 1)))]);
+    if (narrow && FOCUS && dur) autoPan = panFor(focusAt(target, dur));
     if (live && panGoal != null && !drag) {
       // time-based settle (~0.3 s, ease-out): lands on the stop regardless of frame rate
       if (panGoal.t0 == null) Object.assign(panGoal, { t0: performance.now(), from: userPan });
@@ -127,7 +134,7 @@
       if (u >= 1) { userPan = panGoal.to; panGoal = null; }
     }
     applyPan(live && userPan != null ? userPan : autoPan);
-    const nowLive = p > 0.995;
+    const nowLive = wantLive;
     if (nowLive !== live) {
       live = nowLive;
       window.ENDING_CFG.active = live;
@@ -136,6 +143,85 @@
       if (!live) { stage.dispatchEvent(new PointerEvent("pointerleave")); userPan = null; panGoal = null; }   // rub out any label; pan resets
     }
     requestAnimationFrame(frame);
+  }
+  function focusAt(t, dur) {
+    if (!STOPS) return FOCUS[Math.min(FOCUS.length - 1, Math.round((t / dur) * (FOCUS.length - 1)))];
+    // frames 1-264 are Blender (track is exact); the AI build after that glides to the end framing
+    const fr = Math.round(t * 24);
+    if (fr < BL_FRAMES) return FOCUS[Math.max(0, fr)];
+    const k = Math.min(1, (fr - (BL_FRAMES - 1)) / (FOCUS.length - BL_FRAMES));
+    return FOCUS[BL_FRAMES - 1] + (FOCUS[FOCUS.length - 1] - FOCUS[BL_FRAMES - 1]) * k;
+  }
+
+  // ------------------------------------------------------------ stops (?ai=1)
+  // One scroll / swipe / key = play the film to the next stop and hold; back = play it in reverse.
+  //   stop 1 (frame 144): building on the right, name on the left   (reached by itself on load)
+  //   stop 2 (frame 264): building on the left, bio on the right      (last Blender frame)
+  //   stop 3 (end): the AI world build lands on the live ending       (hand-off fades in on arrival)
+  // The camera is at rest in the film at every stop, so playing linearly keeps the film's own easing.
+  const BL_FRAMES = 264;
+  const STOP_T = (dur) => [0, 143 / 24, 263 / 24, dur - 0.02];
+  const SEG_S = [5.0, 3.6, 10.0];             // seconds of motion for stop i -> i+1 (reverse: half)
+  const texts = [null, document.getElementById("t-name"), document.getElementById("t-bio"), null];
+  let stopIdx = 0, anim = null, arrivedAt = 0, lastWheel = 0;
+  function go(dir) {
+    if (!STOPS || anim || !film.duration) return;
+    const to = stopIdx + dir;
+    if (to < 1 || to > 3) return;              // stop 0 is only the load-in
+    startAnim(to);
+  }
+  function startAnim(to) {
+    const T = STOP_T(film.duration), from = stopIdx, fwd = to > from;
+    const secs = (fwd ? SEG_S[from] : SEG_S[to] * 0.5);
+    anim = { from: T[from], to: T[to], idx: to, t0: performance.now(), secs, fwd };
+    texts.forEach((el) => el && el.classList.remove("on"));
+    if (fwd) { film.playbackRate = (T[to] - T[from]) / secs; film.currentTime = T[from]; film.play().catch(() => {}); }
+  }
+  function stopsTick(dur) {
+    if (!dur) return { t: 0, h: 0, live: false };
+    const T = STOP_T(dur);
+    if (!anim && stopIdx === 0 && film.readyState >= 2) startAnim(1);   // load-in: orbit to the name
+    let t = T[stopIdx];
+    if (anim) {
+      const u = Math.min(1.2, (performance.now() - anim.t0) / (anim.secs * 1000));
+      if (anim.fwd) {
+        t = film.currentTime;
+        if (t >= anim.to - 0.01 || film.ended || u >= 1.15) { film.pause(); t = anim.to; film.currentTime = t; arrive(); }
+      } else {
+        t = anim.from + (anim.to - anim.from) * Math.min(1, u);
+        if (!film.seeking && Math.abs(film.currentTime - t) > 0.01) film.currentTime = t;
+        if (u >= 1) { t = anim.to; film.currentTime = t; arrive(); }
+      }
+    }
+    const h = Math.max(0, Math.min(1, (t - (dur - 0.7)) / 0.6));        // live ending fades in over the last frames
+    return { t, h, live: !anim && stopIdx === 3 };
+  }
+  function arrive() {
+    stopIdx = anim.idx; anim = null; arrivedAt = performance.now();
+    const el = texts[stopIdx]; if (el) el.classList.add("on");
+    document.documentElement.dataset.stop = stopIdx;
+  }
+  if (STOPS) {
+    // wheel: one gesture = one stop. Trackpad inertia keeps firing for a second or two, so a new
+    // gesture needs a short gap since the last wheel event and a pause after arriving.
+    addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const now = performance.now(), gap = now - lastWheel; lastWheel = now;
+      if (Math.abs(e.deltaY) < 4 || anim || now - arrivedAt < 700 || gap < 140) return;
+      go(e.deltaY > 0 ? 1 : -1);
+    }, { passive: false });
+    addEventListener("keydown", (e) => {
+      if (["ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); go(1); }
+      if (["ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); go(-1); }
+    });
+    let ty = null, tx = null;
+    addEventListener("touchstart", (e) => { ty = e.touches[0].clientY; tx = e.touches[0].clientX; }, { passive: true });
+    addEventListener("touchend", (e) => {
+      if (ty == null) return;
+      const dy = ty - e.changedTouches[0].clientY, dx = tx - e.changedTouches[0].clientX; ty = null;
+      if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx) * 1.3) go(dy > 0 ? 1 : -1);   // sideways = pan
+    }, { passive: true });
+    window.STOPS_STATE = () => ({ stop: stopIdx, moving: !!anim, t: +film.currentTime.toFixed(2) });
   }
   requestAnimationFrame(frame);
 })();

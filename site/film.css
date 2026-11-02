@@ -31,3 +31,31 @@ html:not(.debug) .clock { display: none; }   /* time readout only with ?time= / 
 /* weather layer (weather.js): redraws the plates with rain + wind; hidden until its first frame */
 .fx { position: absolute; pointer-events: none; opacity: 0; }
 .fx.on { opacity: 1; }
+
+/* ---- stops mode (?ai=1): no native scroll, one gesture = one stop ---- */
+html.stops, html.stops body { overflow: hidden; overscroll-behavior: none; }
+html.stops .track { height: 100vh; height: 100svh; }
+.stop-text { display: none; }
+html.stops .stop-text {
+  display: block; position: absolute; top: 50%; max-width: 34%; color: #fff; pointer-events: none;
+  font-family: "Avenir Next", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  opacity: 0; transform: translateY(calc(-50% + 14px));
+  transition: opacity .7s ease, transform .7s cubic-bezier(.2,.7,.2,1);
+}
+html.stops .stop-text.on { opacity: 1; transform: translateY(-50%); }
+.stop-text.left { left: 7%; } .stop-text.right { right: 7%; }
+.stop-text h1 { margin: 0; font-weight: 500; font-size: clamp(44px, 6.6vw, 96px); letter-spacing: -0.02em; line-height: 1; }
+.stop-text .kicker { margin: 18px 0 0; font-size: 14px; letter-spacing: .32em; text-transform: uppercase; opacity: .65; }
+.stop-text h2 { margin: 0 0 18px; font-weight: 500; font-size: 15px; letter-spacing: .32em; text-transform: uppercase; opacity: .65; }
+.stop-text p { margin: 0; font-size: clamp(17px, 1.65vw, 22px); line-height: 1.55; opacity: .92; }
+/* phones (portrait): the view follows the building, the text sits in a bottom band over a soft scrim */
+@media (max-aspect-ratio: 1/1) {
+  html.stops .stop-text {
+    top: auto; bottom: 0; left: 0; right: 0; max-width: none; padding: 80px 24px 44px;
+    background: linear-gradient(to top, rgba(8,9,12,.78), rgba(8,9,12,.45) 55%, rgba(8,9,12,0));
+    transform: translateY(14px);
+  }
+  html.stops .stop-text.on { transform: none; }
+  .stop-text h1 { font-size: 46px; }
+  .stop-text p { font-size: 17px; }
+}
