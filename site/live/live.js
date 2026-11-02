@@ -172,16 +172,62 @@ function makeWater(src) {
 // aligned to the Blender plate) is projected from the film camera onto the 3D geometry, unlit. The
 // world then looks like the video, yet plants still sway (texture rides the vertices from their rest
 // position) and the lake still mirrors it. Works near the film camera only (parallax of a few degrees).
+// Time of day (like the old ending): the still for Monterey's current time, crossfading between
+// keyframes. Only stills ALIGNED to the film camera can be projected: day and dawn are (checked by
+// overlay on their Blender plates); the existing golden / dusk / night stills drifted (rock, bush,
+// building moved), so until aligned ones exist those times use the day still with a colour grade.
+// ?proj=1 (or any value) turns it on; ?time=19:30 pins the time, ?speed=60 runs 60 min per second.
 const PROJ = Q.get("proj");
+const STILLS = {                    // file, colour grade (rgb x exposure), sun-glint strength
+  day:    { file: "day",  grade: [1, 1, 1, 1],          glint: 1.0 },
+  dawn:   { file: "dawn", grade: [1, 1, 1, 1],          glint: 0.5 },
+  golden: { file: "day",  grade: [1.18, 0.9, 0.66, 0.9], glint: 0.7, placeholder: true },
+  dusk:   { file: "day",  grade: [0.72, 0.62, 0.86, 0.5], glint: 0.15, placeholder: true },
+  night:  { file: "day",  grade: [0.42, 0.55, 0.95, 0.2], glint: 0.0, placeholder: true },
+};
+const hm = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const KEYS = [["00:00", "night"], ["06:15", "night"], ["07:10", "dawn"], ["09:30", "day"], ["16:30", "day"],
+              ["18:45", "golden"], ["19:45", "dusk"], ["20:30", "night"], ["24:00", "night"]].map(([t, n]) => [hm(t), n]);
+function todAt(m) {                 // -> [still A, still B, mix 0..1]
+  for (let i = 0; i < KEYS.length - 1; i++)
+    if (m >= KEYS[i][0] && m <= KEYS[i + 1][0]) return [KEYS[i][1], KEYS[i + 1][1], (m - KEYS[i][0]) / Math.max(1, KEYS[i + 1][0] - KEYS[i][0])];
+  return ["night", "night", 0];
+}
+const TZ = "America/Los_Angeles";
+function nowMinutes() {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date());
+  return +p.find((x) => x.type === "hour").value * 60 + +p.find((x) => x.type === "minute").value;
+}
 let projU = null;
+const texCache = {}, tl = new THREE.TextureLoader();
+function stillTex(file) {
+  if (!texCache[file]) texCache[file] = tl.loadAsync(`assets/proj/${file}.jpg`).then((t) => {
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; });
+  return texCache[file];
+}
 if (PROJ) {
-  const tex = await new THREE.TextureLoader().loadAsync(`assets/proj/${PROJ}.jpg`);
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   const pc = new THREE.PerspectiveCamera(C.vfov_16x9, 16 / 9, 0.5, 60000);
   pc.position.copy(EYE); pc.quaternion.copy(BASE_Q); pc.updateMatrixWorld(true); pc.updateProjectionMatrix();
   pc.projectionMatrix.elements[8] += 2 * C.shift_x;
-  projU = { uProjTex: { value: tex }, uProjVP: { value: new THREE.Matrix4().multiplyMatrices(pc.projectionMatrix, pc.matrixWorldInverse) } };
+  const mask = await tl.loadAsync("assets/proj/water_mask.png");
+  const first = await stillTex("day");
+  projU = { uProjVP: { value: new THREE.Matrix4().multiplyMatrices(pc.projectionMatrix, pc.matrixWorldInverse) },
+            uProjTex: { value: first }, uProjTexB: { value: first }, uMix: { value: 0 },
+            uGradeA: { value: new THREE.Vector4(1, 1, 1, 1) }, uGradeB: { value: new THREE.Vector4(1, 1, 1, 1) },
+            uGlint: { value: 1 }, uWaterMask: { value: mask } };
+}
+const PROJ_GLSL = `uniform sampler2D uProjTex, uProjTexB; uniform float uMix; uniform vec4 uGradeA, uGradeB;
+  vec3 projCol(vec2 uv){ vec3 a = texture2D(uProjTex, uv).rgb * uGradeA.rgb * uGradeA.a;
+    vec3 b = texture2D(uProjTexB, uv).rgb * uGradeB.rgb * uGradeB.a; return mix(a, b, uMix); }`;
+let todState = "";
+async function applyTime(m) {
+  const [a, b, k] = todAt(m), A = STILLS[a], B = STILLS[b];
+  const [ta, tb] = await Promise.all([stillTex(A.file), stillTex(B.file)]);
+  projU.uProjTex.value = ta; projU.uProjTexB.value = tb; projU.uMix.value = k;
+  projU.uGradeA.value.set(...A.grade); projU.uGradeB.value.set(...B.grade);
+  projU.uGlint.value = A.glint + (B.glint - A.glint) * k;
+  todState = `${a}${a !== b ? "→" + b + " " + Math.round(k * 100) + "%" : ""}${A.placeholder || B.placeholder ? " (placeholder grade)" : ""}`;
 }
 function projMaterial(withWind) {
   const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: false });
@@ -191,8 +237,8 @@ function projMaterial(withWind) {
       .replace("#include <common>", "#include <common>\nuniform mat4 uProjVP; varying vec4 vProj;" + (withWind ? "\nattribute float aSway; uniform float uTime, uWind, uRootScale;" : ""))
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvProj = uProjVP * modelMatrix * vec4(position, 1.);" + (withWind ? "\n" + WIND_GLSL : ""));
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D uProjTex; varying vec4 vProj;")
-      .replace("#include <map_fragment>", "vec2 puv = clamp(vProj.xy / vProj.w * .5 + .5, 0., 1.); diffuseColor.rgb = texture2D(uProjTex, puv).rgb;");
+      .replace("#include <common>", "#include <common>\nvarying vec4 vProj;\n" + PROJ_GLSL)
+      .replace("#include <map_fragment>", "vec2 puv = clamp(vProj.xy / vProj.w * .5 + .5, 0., 1.); diffuseColor.rgb = projCol(puv);");
   };
   m.customProgramCacheKey = () => "proj" + (withWind ? "w" : "");
   return m;
@@ -236,7 +282,7 @@ if (nodes.water && PROJ) {
     uniforms: { ...projU, uTime: { value: 0 }, sun: { value: SUN_DIR } }, toneMapped: false,
     vertexShader: `uniform mat4 uProjVP; varying vec4 vProj; varying vec3 vW;
       void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vProj = uProjVP * w; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform sampler2D uProjTex; uniform float uTime; uniform vec3 sun; varying vec4 vProj; varying vec3 vW;
+    fragmentShader: PROJ_GLSL + `uniform sampler2D uWaterMask; uniform float uTime, uGlint; uniform vec3 sun; varying vec4 vProj; varying vec3 vW;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
         return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
@@ -249,13 +295,13 @@ if (nodes.water && PROJ) {
         return g; }
       void main(){
         vec2 uv0 = clamp(vProj.xy / vProj.w * .5 + .5, 0., 1.);
-        vec3 base = texture2D(uProjTex, uv0).rgb;
-        float wet = smoothstep(-.035, .01, base.b - base.g) * step(uv0.y, .33);   // the image's lake (bluer than green, lower third), not the grass
+        vec3 base = projCol(uv0);
+        float wet = smoothstep(.3, .7, texture2D(uWaterMask, uv0).r);    // the lake, from Blender's water pass
         vec2 g = grad(vW.xz);
         vec2 uv = clamp(uv0 + vec2(g.x, g.y * 1.6) * .009 * wet, 0., 1.);
-        vec3 c = mix(base, texture2D(uProjTex, uv).rgb, wet);
+        vec3 c = mix(base, projCol(uv), wet);
         vec3 V = normalize(cameraPosition - vW), N = normalize(vec3(-g.x * .9, 1., -g.y * .9));
-        c += wet * vec3(1., .96, .88) * pow(max(dot(reflect(-V, N), sun), 0.), 220.) * 1.5;
+        c += wet * vec3(1., .96, .88) * pow(max(dot(reflect(-V, N), sun), 0.), 220.) * 1.5 * uGlint;
         c *= 1. + wet * .06 * (n(vW.xz * .9 + uTime * .6) - .5);
         gl_FragColor = vec4(c, 1.);
         #include <colorspace_fragment>
@@ -297,6 +343,21 @@ function pick() {
     if (h) tip.textContent = LINKS[h.userData.hub_id][0];
   }
   if (h) { tip.style.left = lastXY[0] + "px"; tip.style.top = lastXY[1] + "px"; }
+}
+
+// ---- clock (projection mode)
+const clockEl = document.getElementById("clock");
+if (PROJ) {
+  const fixed = Q.get("time"), speed = +Q.get("speed") || 0, start = fixed ? hm(fixed) : nowMinutes(), t0 = performance.now();
+  const fmt = (m) => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(Math.floor(m % 60)).padStart(2, "0");
+  const step = async () => {
+    const m = speed ? (start + (performance.now() - t0) / 1000 * speed) % 1440 : fixed ? start : nowMinutes();
+    await applyTime(m);
+    clockEl.textContent = `Monterey ${fmt(m)}${fixed || speed ? " (override)" : ""}`;
+    window.__tod = { m, state: todState };
+    setTimeout(step, speed ? 50 : 20000);
+  };
+  await step();
 }
 
 // ---- loop

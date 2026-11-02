@@ -14,6 +14,8 @@
          font: 600 13px/1.4 system-ui, sans-serif; pointer-events: none; transform: translate(-50%, -150%);
          opacity: 0; transition: opacity .15s; }
   #tip.on { opacity: 1; }
+  #clock { position: fixed; right: 14px; bottom: 10px; font: 12px/1.4 system-ui, sans-serif; color: #fff;
+           text-shadow: 0 1px 2px #0009; opacity: .8; pointer-events: none; }
   #load { position: fixed; inset: 0; display: grid; place-items: center; color: #fff;
           font: 14px system-ui, sans-serif; background: #9fb3c8; transition: opacity .6s; }
   #load.done { opacity: 0; pointer-events: none; }
@@ -26,6 +28,7 @@
 <canvas id="c"></canvas>
 <div id="tip"></div>
 <div id="hud"></div>
+<div id="clock"></div>
 <div id="load">loading the world…</div>
 <script type="module" src="live.js"></script>
 </body>
