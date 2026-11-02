@@ -40,3 +40,4 @@ date,model,input,out,credits,usd,note
 2026-11-01T23:22:24.897Z,seedream/5-pro-image-to-image,gen/m7/kf_20.json,gen/m7/kf_real_20.png,14.0,0.070,M7 keyframe redo: day t=20 (framing)
 2026-11-01T23:24:24.015Z,seedream/5-pro-image-to-image,gen/m7/kf_22.5.json,gen/m7/kf_real_22.5.png,14.0,0.070,M7 keyframe redo: day t=22.5 (framing)
 2026-11-01T23:31:09.069Z,kling-4.0/keyframe-to-video,gen/m7/kling_day.json,gen/m7/kling_day.mp4,712.5,3.563,M7 Kling 4.0 keyframe test: day; 25 s 720p; 4 keyframes
+2026-11-02T01:03:54.180Z,kling-4.0/keyframe-to-video,gen/m8/kling_world_day.json,gen/m8/kling_world_day.mp4,313.5,1.568,M8 Kling world build: day; Blender stop-2 frame -> realistic end; 11 s 720p
