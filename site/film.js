@@ -165,9 +165,10 @@
   // the load-in orbit to the name keeps its 5 s.
   const SEG_S = [5.0, 1.2, 3.33];
   const texts = [null, document.getElementById("t-name"), document.getElementById("t-bio"), null];
-  let stopIdx = 0, anim = null, arrivedAt = 0, lastWheel = 0;
+  let stopIdx = 0, anim = null, arrivedAt = 0, queued = 0;
   function go(dir) {
-    if (!STOPS || anim || !film.duration) return;
+    if (!STOPS || !film.duration) return;
+    if (anim) { if (anim.idx > 0 && anim.idx + dir >= 1 && anim.idx + dir <= 3) queued = dir; return; }   // one step queued while moving
     const to = stopIdx + dir;
     if (to < 1 || to > 3) return;              // stop 0 is only the load-in
     startAnim(to);
@@ -197,19 +198,32 @@
     if (from === 0) { film.currentTime = 0; film.play().catch(() => {}); return; }   // load-in: the film itself, 1x
     const c = clipFor(from, to); anim.clip = c;
     c.currentTime = 0; c.style.objectPosition = film.style.objectPosition;
-    c.play().then(() => c.classList.add("on")).catch(() => c.classList.add("on"));
+    const a = anim;
+    c.play().then(() => { if (anim === a) a.playing = true; }).catch(() => { if (anim === a) a.seek = true; });
+    setTimeout(() => { if (anim === a && !a.playing) a.seek = true; }, 700);   // clip can't play (phone power saving...): animate the film by seeking
   }
+  const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
   function stopsTick(dur) {
     if (!dur) return { t: 0, h: 0, live: false };
     const T = STOP_T(dur);
     if (!anim && stopIdx === 0 && film.readyState >= 2) startAnim(1);   // load-in: orbit to the name
     let t = T[stopIdx];
-    if (anim && !anim.clip) {                                   // load-in on the film
+    if (anim && anim.seek) {                                   // fallback: seek the film (no clip / no autoplay)
+      if (anim.clip) anim.clip.classList.remove("on"), anim.clip.pause();
+      if (!anim.s0) { anim.s0 = performance.now(); film.pause(); }
+      const u = Math.min(1, (performance.now() - anim.s0) / (anim.secs * 1000));
+      t = anim.from + (anim.to - anim.from) * ease(u);
+      if (!film.seeking && Math.abs(film.currentTime - t) > 0.01) film.currentTime = t;
+      if (u >= 1) { t = anim.to; film.currentTime = t; arrive(); }
+    } else if (anim && !anim.clip) {                            // load-in on the film
       t = film.currentTime;
+      if (!film.paused) anim.started = true;
+      else if (!anim.started && performance.now() - anim.t0 > 1500) anim.seek = true;   // autoplay blocked
       if (t >= anim.to - 0.01 || film.ended) { film.pause(); t = anim.to; film.currentTime = t; arrive(); }
     } else if (anim) {
       const c = anim.clip;
-      if (!anim.parked) { film.currentTime = anim.to; anim.parked = true; }   // film waits underneath on the destination frame
+      if (!anim.playing) return { t: anim.from, h: 0, live: false };          // clip not started yet: hold the current frame
+      if (!anim.parked) { c.classList.add("on"); film.currentTime = anim.to; anim.parked = true; }   // clip on top; film waits on the destination frame
       const u = c.duration ? Math.min(1, c.currentTime / c.duration) : 0;
       t = anim.from + (anim.to - anim.from) * u;               // film time the clip is showing (pan, hand-off)
       c.style.objectPosition = film.style.objectPosition;
@@ -222,15 +236,25 @@
     stopIdx = anim.idx; anim = null; arrivedAt = performance.now();
     const el = texts[stopIdx]; if (el) el.classList.add("on");
     document.documentElement.dataset.stop = stopIdx;
+    if (queued) { const d = queued; queued = 0; setTimeout(() => go(d), 60); }
   }
   if (STOPS) {
-    // wheel: one gesture = one stop. Trackpad inertia keeps firing for a second or two, so a new
-    // gesture needs a short gap since the last wheel event and a pause after arriving.
+    // wheel: ONE gesture = ONE stop. A trackpad swipe is a stream of small events followed by a
+    // momentum tail that keeps firing for 1-2 s (longer than a 1.2 s move), so: a gesture ends only
+    // after a 250 ms silence, it triggers once (after 25 px), and its tail is ignored. A fresh swipe
+    // during the tail shows up as the deltas jumping back up, which starts a new gesture.
+    let g = null;
     addEventListener("wheel", (e) => {
       e.preventDefault();
-      const now = performance.now(), gap = now - lastWheel; lastWheel = now;
-      if (Math.abs(e.deltaY) < 4 || anim || now - arrivedAt < 450 || gap < 140) return;
-      go(e.deltaY > 0 ? 1 : -1);
+      const now = performance.now();
+      let d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1);
+      const a = Math.abs(d);
+      const fresh = !g || now - g.last > 300 || Math.sign(d) !== g.dir && a > 6 ||
+        (g.fired && a > 12 && a > g.recent * 2.5 && now - g.firedAt > 180);
+      if (fresh) g = { sum: 0, fired: false, dir: Math.sign(d), recent: a, firedAt: 0 };
+      g.last = now; g.recent = g.recent * 0.6 + a * 0.4;
+      if (a >= 4) g.sum += d;              // momentum tails trickle 1-3 px events: never enough to step
+      if (!g.fired && Math.abs(g.sum) >= 25) { g.fired = true; g.firedAt = now; go(g.sum > 0 ? 1 : -1); }
     }, { passive: false });
     addEventListener("keydown", (e) => {
       if (["ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); go(1); }
@@ -238,6 +262,8 @@
     });
     let ty = null, tx = null;
     addEventListener("touchstart", (e) => { ty = e.touches[0].clientY; tx = e.touches[0].clientX; }, { passive: true });
+    // stop the phone's own vertical scrolling (bounce / pull-to-refresh) before the live scene; sideways pan stays
+    addEventListener("touchmove", (e) => { if (!live && e.cancelable) e.preventDefault(); }, { passive: false });
     addEventListener("touchend", (e) => {
       if (ty == null) return;
       const dy = ty - e.changedTouches[0].clientY, dx = tx - e.changedTouches[0].clientX; ty = null;
