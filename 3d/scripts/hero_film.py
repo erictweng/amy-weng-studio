@@ -37,10 +37,17 @@ ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 scene = bpy.context.scene
 set_state, hinges = G["set_state"], (G["hinge_A"], G["hinge_B"], G["hinge_C"])
 OUT = os.path.join(G["ROOT"], "3d", "out")
+# An area light only shines from its front face, so its plane leaves a hard edge where it cuts
+# the studio floor. The quarter-turn opening looks that way: push the side fill back along its
+# line to the model (same direction, same brightness on the model) so the edge falls out of shot.
+_fill = bpy.data.objects["Area.001"]
+_k = 3.0
+_fill.location = Vector((0.0, 0.0, 0.16)) + (_fill.location - Vector((0.0, 0.0, 0.16))) * _k
+_fill.data.energy *= _k * _k; _fill.data.size *= _k
 
 FPS = 24
 # Eric's 3 stages (24 fps):
-#  S1   1-144  half turn around the building; ends with the building on the RIGHT of frame (stop 1: name)
+#  S1   1-144  quarter turn around the building; ends with the building on the RIGHT of frame (stop 1: name)
 #  (S2 end = stop 2: bio, building on the LEFT; END = stop 3: the portfolio world. The site plays
 #   the film from stop to stop, one scroll each, so the camera is at rest at every stop.)
 #  S2 145-264  camera moves right -> the building ends on the LEFT of frame
@@ -127,7 +134,7 @@ def camera_at(f):
     Angle: 0 = in front (-y); increasing = camera moves to its RIGHT (counter-clockwise from above)."""
     if f <= S1[1]:   # S1: circle + zoom out, building drifts to the right of frame
         t = span(f, "B1")
-        ang = lerp(35 - 180, 35, ease(t))         # Eric: a HALF turn, starting and stopping gently (stop 1 = "Amy Weng")
+        ang = lerp(35 - 90, 35, ease(t))          # Eric: a QUARTER turn, starting and stopping gently (stop 1 = "Amy Weng")
         dist = lerp(1.0, 1.10, 1 - (1 - t) ** 2)    # start a bit wider: the whole building reads from the first frame
         h = lerp(0.09, 0.13, 1 - (1 - t) ** 2)
         sx = lerp(0.0, SHIFT_R, ease(t))
@@ -1120,7 +1127,7 @@ _L.new(_sm.outputs["Value"], _mc.inputs["Factor"]); _L.new(_mc.outputs["Result"]
 add_reveal(MT_MAT)
 _rv = MT_MAT.node_tree.nodes["reveal_z"].outputs[0]
 _rv.keyframe_delete("default_value")
-for f_, v_ in ((GEN_A + 84, 6.0), (GEN_B, 50.0)):                               # rises in with the sky
+for f_, v_ in ((GEN_A + 84, -3.0), (GEN_B, 50.0)):   # -3 = below the range's foot: hidden in the studio (the quarter turn looks its way)                               # rises in with the sky
     _rv.default_value = v_; _rv.keyframe_insert("default_value", frame=f_)
 # Peaks are placed by the ANGLE they reach above the end camera's eye, so they show where intended:
 # 14-17 deg everywhere (Eric: the same height right across the screen; the spire is ~24 deg up). Each peak is a steep, concave cone (pointy alpine horn, not a
