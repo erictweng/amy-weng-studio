@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
+import { buildAppleTree } from "./tree3d.js";
 
 const canvas = document.getElementById("c");
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
@@ -309,6 +310,20 @@ if (nodes.water && PROJ) {
   }));
   water.rotation.x = -Math.PI / 2; water.position.set(c.x, box.max.y + 0.02, c.z);
   scene.add(water);
+}
+
+// ---- ?tree3d=1: a real 3D apple tree (leaf cards that flutter, branches that bend) replaces the scene's tree
+let tree3d = null;
+if (Q.has("tree3d") && nodes.hot_tree) {
+  const tb = new THREE.Box3().setFromObject(nodes.hot_tree), tc = tb.getCenter(new THREE.Vector3());
+  nodes.hot_tree.visible = false;
+  hot.splice(hot.indexOf(nodes.hot_tree), 1);
+  tree3d = buildAppleTree({ base: new THREE.Vector3(tc.x, tb.min.y, tc.z), height: +(Q.get("th") || (tb.max.y - tb.min.y) * 1.04),
+    yaw: +(Q.get("tyaw") || 2.2), U: { uTime: U.uTime, uWind: U.uWind },
+    leafTint: Q.get("tint") ? parseInt(Q.get("tint"), 16) : undefined, leafType: Q.get("leaf") || undefined });
+  scene.add(tree3d);
+  for (const part of tree3d.userData.parts) { part.userData.hub_id = "tree"; hot.push(part); }
+  window.__tree = { box: tb, stats: tree3d.userData.stats };
 }
 
 // shadow frustum around the building / cliff (the part of the world the camera sees up close)
