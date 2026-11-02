@@ -7,15 +7,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
 const NIGHT = Q.has("night");
+const REAL = Q.get("real") !== "0";
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
 const canvas = document.getElementById("c");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 1.75 : 2));
 renderer.toneMapping = THREE.NeutralToneMapping;            // keeps the whites white
-renderer.toneMappingExposure = +(Q.get("exp") || (NIGHT ? 1.0 : 1.0));
+renderer.toneMappingExposure = +(Q.get("exp") || (NIGHT ? 1.0 : REAL ? 0.86 : 1.0));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const [S, W, CB] = await Promise.all([
@@ -74,11 +76,11 @@ sky.renderOrder = -1; sky.frustumCulled = false; scene.add(sky);
 // (the film's 13:15 sun sat behind the cliff and left the whole model in shade)
 const fwdFlat = new THREE.Vector3(FWD_.x, 0, FWD_.z).normalize();
 const SUN = fwdFlat.clone().negate().applyAxisAngle(new THREE.Vector3(0, 1, 0), -0.75).multiplyScalar(Math.cos(0.66)).setY(Math.sin(0.66)).normalize();
-const sunL = new THREE.DirectionalLight(NIGHT ? 0x9fb4e0 : 0xfff4e6, NIGHT ? 0.35 : 3.1);
+const sunL = new THREE.DirectionalLight(NIGHT ? 0x9fb4e0 : 0xfff4e6, NIGHT ? 0.35 : 3.4);
 sunL.castShadow = true; sunL.shadow.mapSize.setScalar(PHONE ? 2048 : 4096);
 sunL.shadow.bias = -0.0003; sunL.shadow.normalBias = 0.4; sunL.shadow.radius = 4;
 scene.add(sunL, sunL.target);
-const hemi = new THREE.HemisphereLight(NIGHT ? 0x2a3a5c : 0xe6eef6, NIGHT ? 0x141820 : 0xc8bba3, NIGHT ? 0.55 : 1.15);
+const hemi = new THREE.HemisphereLight(NIGHT ? 0x2a3a5c : 0xe6eef6, NIGHT ? 0x141820 : 0xc8bba3, NIGHT ? 0.55 : REAL ? 0.8 : 1.15);
 scene.add(hemi);
 
 // ---- terrain: stacked card layers
@@ -112,8 +114,9 @@ function cardMaterial(kind) {
         float f = fract((vWp.y - uLvl0) / uStep + .5);
         float skin = 1. - smoothstep(.0, .07, f) * smoothstep(1., .93, f);
         diffuseColor.rgb = mix(diffuseColor.rgb, uSkin, skin * .6) * layerTint(vWp.y + .5 * uStep);`}`);
+    if (REAL) cardRealism(sh, kind);
   };
-  m.customProgramCacheKey = () => "card_" + kind;
+  m.customProgramCacheKey = () => "card_" + kind + REAL;
   return m;
 }
 function meshFrom(pos, idx, nrm, mat) {
@@ -140,8 +143,8 @@ const snap = (y) => hdr.lvl0 + Math.floor((y - hdr.lvl0) / STEP + 1e-4) * STEP; 
 
 // ---- model-maker trees: foam crowns on wire trunks, swaying from the base
 const U = { uTime: { value: 0 }, uWind: { value: +(Q.get("wind") || 1) } };
-function swayMaterial(colorHex, rough = 0.9) {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: rough, metalness: 0 });
+function swayMaterial(isTrunk = false) {
+  const m = REAL ? flockMaterial(0xffffff, isTrunk) : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime, uWind; attribute float aH;")
@@ -155,8 +158,9 @@ function swayMaterial(colorHex, rough = 0.9) {
         float b = (sin(uTime * 1.05 + ph) + .3 * sin(uTime * 2.4 + ph * 1.7)) * gust * uWind;
         transformed.x += b * .045 * aH * hf / sx; transformed.z += b * .025 * aH * hf / sx;   // ~4.5% of the tree's height at the top
         #endif`);
+    if (m.userData.flock) flockShader(sh);
   };
-  m.customProgramCacheKey = () => "sway";
+  m.customProgramCacheKey = () => "sway" + !!m.userData.flock;
   return m;
 }
 const TREES = W.trees.filter((t) => Math.hypot(t.x - EYE.x, t.z - EYE.z) > t.r + 28);   // none overhead (the film kept them out of its frame, not out of the eye's space)
@@ -186,7 +190,7 @@ for (const [kind, v] of [["leafy", 0], ["leafy", 1], ["leafy", 2], ["pine", 0]])
   const all = TREES.filter((t) => t.kind === kind);
   const list = kind === "pine" ? all : all.filter((t, k) => k % 3 === v);
   const crown = new THREE.InstancedMesh(crownVariant(kind, v), swayMaterial(), list.length);
-  const trunk = new THREE.InstancedMesh(trunkGeo, swayMaterial(), list.length);
+  const trunk = new THREE.InstancedMesh(trunkGeo, swayMaterial(true), list.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), hs = [];
   list.forEach((t, k) => {
     const y = snap(heightAt(t.x, t.z));
@@ -230,7 +234,7 @@ const bBox = new THREE.Box3().setFromObject(building), bC = bBox.getCenter(new T
 
 // ---- night: lights inside the building (on by default after dark; brighter on hover)
 const lamp = new THREE.PointLight(0xffb36b, 0, 38, 1.6);
-lamp.castShadow = true; lamp.shadow.mapSize.setScalar(512); lamp.shadow.bias = -0.002; lamp.shadow.camera.near = 0.3;   // light leaves only through the openings
+lamp.castShadow = true; lamp.shadow.autoUpdate = false; lamp.shadow.needsUpdate = true; lamp.shadow.mapSize.setScalar(512); lamp.shadow.bias = -0.002; lamp.shadow.camera.near = 0.3;   // light leaves only through the openings
 lamp.position.copy(bC); lamp.position.y = bBox.min.y + (bBox.max.y - bBox.min.y) * 0.35; scene.add(lamp);
 const LAMP_ON = NIGHT ? 220 : 0;
 
@@ -260,7 +264,7 @@ const resin = new Reflector(new THREE.PlaneGeometry(lakeR * 2, lakeR * 2), {
         vec3 refl = texture2DProj(tDiffuse, uv).rgb;
         vec3 V = normalize(cameraPosition - vW), N = normalize(vec3(-g.x * .5, 1., -g.y * .5));
         float F = .04 + .96 * pow(1. - max(dot(N, V), 0.), 5.);
-        vec3 c = mix(tint, refl, clamp(F * .9 + .12, 0., .8));
+        vec3 c = mix(tint * .85, refl, clamp(F * 1.1 + .2, 0., .9));
         float a = mix(.55, .92, F);                                   // see the stepped basin through the resin
         gl_FragColor = vec4(c, a);
         #include <tonemapping_fragment>
@@ -282,6 +286,10 @@ const R = 320;
 Object.assign(sunL.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 3000 });
 sunL.shadow.camera.updateProjectionMatrix();
 sunL.target.position.copy(bC); sunL.position.copy(bC).addScaledVector(NIGHT ? new THREE.Vector3(-0.4, 0.8, 0.45).normalize() : SUN, 1500);
+
+const FX = REAL ? setupRealism({ renderer, scene, camera, night: NIGHT, phone: PHONE, skipInAO: [resin, sky] }) : null;
+const FOCUS = bC.clone().lerp(EYE, 0.15);              // focus just in front of the building, like a macro shot of it
+if (FX) { FX.focusOn(FOCUS); addEventListener("resize", () => FX.focusOn(FOCUS)); }
 
 // ---- pointer: parallax + hover the building
 const tip = document.getElementById("tip"), ray = new THREE.Raycaster(), ptr = new THREE.Vector2(), look = new THREE.Vector2(), lookT = new THREE.Vector2();
@@ -310,7 +318,7 @@ function tick() {
   lampNow += (target - lampNow) * (1 - Math.exp(-dt * 4));
   lamp.intensity = lampNow;
   building.material.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0 : hoverB ? 0.03 : 0);   // night: the lamp alone (outside faces stay moonlit)
-  renderer.render(scene, camera);
+  if (FX) FX.render(U.uTime.value); else renderer.render(scene, camera);
   fr++; ft += dt; if (ft > 1) { fps = Math.round(fr / ft); fr = ft = 0; if (Q.has("hud")) hud.textContent = `${fps} fps · ${renderer.info.render.triangles} tris · ${renderer.info.render.calls} calls`; }
   requestAnimationFrame(tick);
 }

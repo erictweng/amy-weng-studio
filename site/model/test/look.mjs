@@ -4,7 +4,7 @@ const require = createRequire("/Users/aibert/projects/quest-coder-seed/package.j
 const { chromium } = require("playwright-core");
 const OUT = new URL(".", import.meta.url).pathname;
 const b = await chromium.launch({ channel: "chrome", headless: false, args: ["--ignore-gpu-blocklist"] });
-for (const [tag, qs, hover] of [["day", "", false], ["night", "night=1", false], ["night_hover", "night=1", true]]) {
+for (const [tag, qs, hover] of (process.env.SET ? JSON.parse(process.env.SET) : [["day", "", false], ["night", "night=1", false], ["night_hover", "night=1", true]])) {
   const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
   const errs = []; p.on("pageerror", (e) => errs.push(String(e))); p.on("console", (m) => m.type() === "error" && errs.push(m.text()));
   await p.goto(`http://127.0.0.1:4510/model/?hud=1&${qs}`);
