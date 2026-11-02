@@ -168,6 +168,36 @@ function makeWater(src) {
   return w;
 }
 
+// ---- ?proj=day: "camera projection". The realistic AI still of this exact view (gen/m6, 2720x1530,
+// aligned to the Blender plate) is projected from the film camera onto the 3D geometry, unlit. The
+// world then looks like the video, yet plants still sway (texture rides the vertices from their rest
+// position) and the lake still mirrors it. Works near the film camera only (parallax of a few degrees).
+const PROJ = Q.get("proj");
+let projU = null;
+if (PROJ) {
+  const tex = await new THREE.TextureLoader().loadAsync(`assets/proj/${PROJ}.jpg`);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  const pc = new THREE.PerspectiveCamera(C.vfov_16x9, 16 / 9, 0.5, 60000);
+  pc.position.copy(EYE); pc.quaternion.copy(BASE_Q); pc.updateMatrixWorld(true); pc.updateProjectionMatrix();
+  pc.projectionMatrix.elements[8] += 2 * C.shift_x;
+  projU = { uProjTex: { value: tex }, uProjVP: { value: new THREE.Matrix4().multiplyMatrices(pc.projectionMatrix, pc.matrixWorldInverse) } };
+}
+function projMaterial(withWind) {
+  const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: false });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U, projU, { uRootScale: { value: 100 } });
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform mat4 uProjVP; varying vec4 vProj;" + (withWind ? "\nattribute float aSway; uniform float uTime, uWind, uRootScale;" : ""))
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvProj = uProjVP * modelMatrix * vec4(position, 1.);" + (withWind ? "\n" + WIND_GLSL : ""));
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform sampler2D uProjTex; varying vec4 vProj;")
+      .replace("#include <map_fragment>", "vec2 puv = clamp(vProj.xy / vProj.w * .5 + .5, 0., 1.); diffuseColor.rgb = texture2D(uProjTex, puv).rgb;");
+  };
+  m.customProgramCacheKey = () => "proj" + (withWind ? "w" : "");
+  return m;
+}
+
 // ---- load the world
 const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync("assets/world.glb");
 const root = gltf.scene;
@@ -191,11 +221,49 @@ root.traverse((o) => {
     addWind(m, 100);
   }
   if (ud.hub_id) { o.userData.hub_id = ud.hub_id; hot.push(o); }
+  if (PROJ) { o.material = projMaterial(!!o.geometry.attributes.aSway); o.castShadow = false; }
   if (name === "mountains") o.receiveShadow = false;
 });
 
+if (PROJ) { sky.material = projMaterial(false); sky.material.side = THREE.BackSide; sky.material.depthWrite = false; }
 let water = null;
-if (nodes.water) { water = makeWater(nodes.water); scene.add(water); }
+if (nodes.water && !PROJ) { water = makeWater(nodes.water); scene.add(water); }
+if (nodes.water && PROJ) {
+  // projection mode: the still already shows the lake (with its reflections), so ripple THAT: offset the
+  // projected lookup by the wave slope, only where the image is water (bluer than green), plus glints
+  const box = new THREE.Box3().setFromObject(nodes.water), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  water = new THREE.Mesh(new THREE.PlaneGeometry(size.x, size.z), new THREE.ShaderMaterial({
+    uniforms: { ...projU, uTime: { value: 0 }, sun: { value: SUN_DIR } }, toneMapped: false,
+    vertexShader: `uniform mat4 uProjVP; varying vec4 vProj; varying vec3 vW;
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vProj = uProjVP * w; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform sampler2D uProjTex; uniform float uTime; uniform vec3 sun; varying vec4 vProj; varying vec3 vW;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+        return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+      vec2 grad(vec2 p){ float e = .15; vec2 g = vec2(0.);
+        g += .55 * cos(p.x * .21 + p.y * .07 + uTime * .9) * vec2(.21, .07);
+        g += .35 * cos(-p.x * .11 + p.y * .29 + uTime * 1.3) * vec2(-.11, .29);
+        g += .25 * cos(p.x * .43 - p.y * .37 + uTime * 1.9) * vec2(.43, -.37);
+        vec2 q = p * .6 + vec2(uTime * .25, uTime * .17);
+        g += .25 * vec2(n(q + vec2(e,0)) - n(q - vec2(e,0)), n(q + vec2(0,e)) - n(q - vec2(0,e))) / (2.*e);
+        return g; }
+      void main(){
+        vec2 uv0 = clamp(vProj.xy / vProj.w * .5 + .5, 0., 1.);
+        vec3 base = texture2D(uProjTex, uv0).rgb;
+        float wet = smoothstep(-.035, .01, base.b - base.g) * step(uv0.y, .33);   // the image's lake (bluer than green, lower third), not the grass
+        vec2 g = grad(vW.xz);
+        vec2 uv = clamp(uv0 + vec2(g.x, g.y * 1.6) * .009 * wet, 0., 1.);
+        vec3 c = mix(base, texture2D(uProjTex, uv).rgb, wet);
+        vec3 V = normalize(cameraPosition - vW), N = normalize(vec3(-g.x * .9, 1., -g.y * .9));
+        c += wet * vec3(1., .96, .88) * pow(max(dot(reflect(-V, N), sun), 0.), 220.) * 1.5;
+        c *= 1. + wet * .06 * (n(vW.xz * .9 + uTime * .6) - .5);
+        gl_FragColor = vec4(c, 1.);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  water.rotation.x = -Math.PI / 2; water.position.set(c.x, box.max.y + 0.02, c.z);
+  scene.add(water);
+}
 
 // shadow frustum around the building / cliff (the part of the world the camera sees up close)
 const focus = new THREE.Box3().setFromObject(nodes.building || root).getCenter(new THREE.Vector3());
@@ -221,9 +289,9 @@ function pick() {
   const hit = ray.intersectObjects(hot.concat(nodes.terrain ? [nodes.terrain] : []), false)[0];
   const h = hit && hit.object.userData.hub_id ? hit.object : null;
   if (h !== hovered) {
-    if (hovered) hovered.material.emissive.setScalar(0);
+    if (hovered) (hovered.material.emissive || hovered.material.color).setScalar(PROJ ? 1 : 0);
     hovered = h;
-    if (h) h.material.emissive.setRGB(0.10, 0.10, 0.08);
+    if (h) PROJ ? h.material.color.setRGB(1.18, 1.18, 1.12) : h.material.emissive.setRGB(0.10, 0.10, 0.08);
     canvas.style.cursor = h ? "pointer" : "";
     tip.classList.toggle("on", !!h);
     if (h) tip.textContent = LINKS[h.userData.hub_id][0];
