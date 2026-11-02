@@ -43,6 +43,11 @@ const C = S.camera;
 const camera = new THREE.PerspectiveCamera(C.vfov_16x9, 16 / 9, 0.3, 60000);
 const EYE = new THREE.Vector3(...C.pos), FWD = new THREE.Vector3(...C.fwd).normalize(), FWD_ = FWD;
 camera.position.copy(EYE); camera.up.set(...C.up); camera.lookAt(EYE.clone().add(FWD));
+if (Q.get("view") === "over") {                         // establishing shot: the whole model on its board
+  const [bx0, bx1, bz0, bz1] = [-80, 125, -120, 105];
+  camera.position.set(bx1 + 95, 105, bz1 + 120); camera.lookAt((bx0 + bx1) / 2, -10, (bz0 + bz1) / 2);
+  C.shift_x = 0;
+}
 const BASE_Q = camera.quaternion.clone();
 const HFOV = 2 * Math.atan(C.sensor_w_mm / 2 / C.lens_mm);
 function fit() {
@@ -163,7 +168,9 @@ function swayMaterial(isTrunk = false) {
   m.customProgramCacheKey = () => "sway" + !!m.userData.flock;
   return m;
 }
-const TREES = W.trees.filter((t) => Math.hypot(t.x - EYE.x, t.z - EYE.z) > t.r + 28);   // none overhead (the film kept them out of its frame, not out of the eye's space)
+const BOX = hdr.box || [-1e9, 1e9, -1e9, 1e9], M = 1.5;   // board edges (metres); trees stay a little inside
+const TREES = W.trees.filter((t) => Math.hypot(t.x - EYE.x, t.z - EYE.z) > t.r + 28
+  && t.x - t.r > BOX[0] + M && t.x + t.r < BOX[1] - M && t.z - t.r > BOX[2] + M && t.z + t.r < BOX[3] - M);   // none overhead (the film kept them out of its frame, not out of the eye's space)
 function crownGeo(kind) {          // unit height (0..1), base at 0, crown on a thin trunk
   if (kind === "pine") {
     const cone = new THREE.ConeGeometry(0.3, 0.86, 18, 1).translate(0, 0.14 + 0.43, 0);
@@ -221,7 +228,7 @@ building.castShadow = building.receiveShadow = true;
 const bWorld = building.matrixWorld.clone();
 scene.add(building); building.matrixAutoUpdate = false; building.matrix.copy(bWorld); building.matrixWorldNeedsUpdate = true;
 const mountains = take("mountains");
-if (mountains) {
+if (mountains && Q.has("mtn")) {
   const mm = new THREE.MeshStandardMaterial({ color: NIGHT ? 0x6f788c : 0xd9d1c2, roughness: 1, flatShading: true });
   mm.onBeforeCompile = (sh) => {      // terrace the far range into card layers too (coarser: 30 m)
     sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvec4 wq = modelMatrix * vec4(transformed, 1.); float yq = floor(wq.y / 30.) * 30.; transformed.y += (yq - wq.y) / 100.;");
@@ -230,6 +237,20 @@ if (mountains) {
   mountains.material = mm; mountains.castShadow = false; mountains.receiveShadow = false;
   const mw = mountains.matrixWorld.clone(); scene.add(mountains); mountains.matrixAutoUpdate = false; mountains.matrix.copy(mw);
 }
+// ---- the board: plinth under the cards + the table it sits on (studio sweep behind)
+const PL = { h: 12, lip: 0.0 };
+const plinthMat = new THREE.MeshStandardMaterial({ color: NIGHT ? 0x8d8170 : 0xd9c6a3, roughness: 0.8 });
+plinthMat.onBeforeCompile = (sh) => {          // birch-ply edge: thin laminations
+  sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWp2;").replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWp2 = (modelMatrix * vec4(transformed, 1.)).xyz;");
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWp2;")
+    .replace("#include <color_fragment>", "#include <color_fragment>\nfloat ply = fract(vWp2.y / 1.3); diffuseColor.rgb *= .9 + .1 * smoothstep(.0, .18, ply) * smoothstep(1., .82, ply);");
+};
+const plinth = new THREE.Mesh(new THREE.BoxGeometry(BOX[1] - BOX[0], PL.h, BOX[3] - BOX[2]), plinthMat);
+plinth.position.set((BOX[0] + BOX[1]) / 2, hdr.lvl0 - PL.h / 2, (BOX[2] + BOX[3]) / 2);
+plinth.castShadow = plinth.receiveShadow = true; scene.add(plinth);
+const table = new THREE.Mesh(new THREE.CircleGeometry(30000, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: PAL.hor, roughness: 1 }));
+table.position.y = hdr.lvl0 - PL.h; table.receiveShadow = true; scene.add(table);
+
 const bBox = new THREE.Box3().setFromObject(building), bC = bBox.getCenter(new THREE.Vector3());
 
 // ---- night: lights inside the building (on by default after dark; brighter on hover)
@@ -239,8 +260,7 @@ lamp.position.copy(bC); lamp.position.y = bBox.min.y + (bBox.max.y - bBox.min.y)
 const LAMP_ON = NIGHT ? 220 : 0;
 
 // ---- resin lake: pale translucent tint over the stepped basin, ripples, a soft reflection
-const lakeR = 260;
-const resin = new Reflector(new THREE.PlaneGeometry(lakeR * 2, lakeR * 2), {
+const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BOX[2]), {
   clipBias: 0.003, multisample: PHONE ? 0 : 4,
   textureWidth: Math.round(innerWidth * renderer.getPixelRatio() * 0.5), textureHeight: Math.round(innerHeight * renderer.getPixelRatio() * 0.5),
   shader: {
@@ -278,7 +298,7 @@ resin.rotation.x = -Math.PI / 2;
 // centre the resin on the lowest ground near the eye (the lake)
 let low = { y: 1e9, x: 0, z: 0 };
 for (let x = EYE.x - 220; x < EYE.x + 120; x += 4) for (let z = EYE.z - 260; z < EYE.z + 40; z += 4) { const y = heightAt(x, z); if (y < low.y) low = { y, x, z }; }
-resin.position.set(low.x, W.water_y, low.z);
+resin.position.set((BOX[0] + BOX[1]) / 2, W.water_y, (BOX[2] + BOX[3]) / 2);   // the resin pour fills the board up to the waterline
 scene.add(resin);
 
 // shadows around the building / near ground
@@ -288,8 +308,9 @@ sunL.shadow.camera.updateProjectionMatrix();
 sunL.target.position.copy(bC); sunL.position.copy(bC).addScaledVector(NIGHT ? new THREE.Vector3(-0.4, 0.8, 0.45).normalize() : SUN, 1500);
 
 const FX = REAL ? setupRealism({ renderer, scene, camera, night: NIGHT, phone: PHONE, skipInAO: [resin, sky] }) : null;
-const FOCUS = bC.clone().lerp(EYE, 0.15);              // focus just in front of the building, like a macro shot of it
-if (FX) { FX.focusOn(FOCUS); addEventListener("resize", () => FX.focusOn(FOCUS)); }
+const FOCUS = Q.get("view") === "over" ? new THREE.Vector3(20, -10, -5) : bC.clone().lerp(EYE, 0.15);              // focus just in front of the building, like a macro shot of it
+const BAND = Q.get("view") === "over" ? 0.22 : 0.16;
+if (FX) { FX.focusOn(FOCUS, BAND); addEventListener("resize", () => FX.focusOn(FOCUS, BAND)); }
 
 // ---- pointer: parallax + hover the building
 const tip = document.getElementById("tip"), ray = new THREE.Raycaster(), ptr = new THREE.Vector2(), look = new THREE.Vector2(), lookT = new THREE.Vector2();

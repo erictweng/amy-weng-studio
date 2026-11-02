@@ -20,8 +20,12 @@ const LOW = W.hmin - 50;
 const h = new Float32Array(G * G).fill(LOW);
 for (let j = 0; j < N; j++) for (let i = 0; i < N; i++)
   h[(j + 1) * G + (i + 1)] = W.hmin + raw[j * N + i] / 65535 * (W.hmax - W.hmin);
+// the model's board: everything outside BOX is cut away, so the cards end in a clean section at the edge
+const BOX = (process.env.BOX || "-110,150,-200,110").split(",").map(Number);   // x0, x1, z0, z1 (metres)
+const inBox = (x, z) => x >= BOX[0] && x <= BOX[1] && z >= BOX[2] && z <= BOX[3];
 const dx = (W.x1 - W.x0) / (N - 1), dz = (W.z_at_rowN - W.z_at_row0) / (N - 1);
 const X = (i) => W.x0 + (i - 1) * dx, Z = (j) => W.z_at_row0 + (j - 1) * dz;
+for (let j = 1; j <= N; j++) for (let i = 1; i <= N; i++) if (!inBox(X(i), Z(j))) h[j * G + i] = LOW;
 const H = (i, j) => h[j * G + i];
 function sampleH(x, z) {                              // bilinear, world metres
   const fi = (x - W.x0) / dx + 1, fj = (z - W.z_at_row0) / dz + 1;
@@ -36,6 +40,9 @@ function edgePoint(e, L) {
   const k = e >> 1, i = k % G, j = (k / G) | 0;
   const a = H(i, j), b = (e & 1) ? H(i, j + 1) : H(i + 1, j);
   const t = Math.min(1, Math.max(0, (L - a) / (b - a)));
+  // an edge that crosses the board's border: put the cut exactly on the border (a straight section)
+  if (e & 1) { const za = Z(j), zb = Z(j + 1); if (inBox(X(i), za) !== inBox(X(i), zb)) { const zc = [BOX[2], BOX[3]].find((v) => (v - za) * (v - zb) <= 0); if (zc !== undefined) return [X(i), zc]; } }
+  else { const xa = X(i), xb = X(i + 1); if (inBox(xa, Z(j)) !== inBox(xb, Z(j))) { const xc = [BOX[0], BOX[1]].find((v) => (v - xa) * (v - xb) <= 0); if (xc !== undefined) return [xc, Z(j)]; } }
   return (e & 1) ? [X(i), Z(j) + t * dz] : [X(i) + t * dx, Z(j)];
 }
 
@@ -166,7 +173,7 @@ for (let k = 1; k <= nLev; k++) {
 function bbox(p) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, z] of p) { a = Math.min(a, x); b = Math.min(b, z); c = Math.max(c, x); d = Math.max(d, z); } return [a, b, c, d]; }
 
 const bufs = [new Float32Array(tops.pos), new Uint32Array(tops.idx), new Float32Array(walls.pos), new Float32Array(walls.nrm), new Uint32Array(walls.idx)];
-const header = JSON.stringify({ step: STEP, lvl0, levels: nLev, parts: ["tops.pos", "tops.idx", "walls.pos", "walls.nrm", "walls.idx"], lengths: bufs.map((b) => b.length) });
+const header = JSON.stringify({ step: STEP, lvl0, box: BOX, levels: nLev, parts: ["tops.pos", "tops.idx", "walls.pos", "walls.nrm", "walls.idx"], lengths: bufs.map((b) => b.length) });
 const hb = Buffer.from(header.padEnd(Math.ceil((header.length + 4) / 4) * 4 - 4));
 const out = Buffer.concat([Buffer.from(new Uint32Array([hb.length]).buffer), hb, ...bufs.map((b) => Buffer.from(b.buffer))]);
 fs.writeFileSync(path.join(DIR, "contours.bin"), out);

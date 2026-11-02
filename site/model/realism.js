@@ -121,7 +121,7 @@ export function setupRealism({ renderer, scene, camera, night, phone, skipInAO =
   addEventListener("resize", size); size();
   return {
     composer, ao, lens,
-    focusOn(world) { const p = world.clone().project(camera); lens.uniforms.focusY.value = p.y * 0.5 + 0.5; },
+    focusOn(world, band) { if (band) lens.uniforms.band.value = band; const p = world.clone().project(camera); lens.uniforms.focusY.value = p.y * 0.5 + 0.5; },
     render(t) { lens.uniforms.time.value = t; composer.render(); },
   };
 }
