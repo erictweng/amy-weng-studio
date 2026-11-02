@@ -5,8 +5,11 @@ html, body { margin: 0; background: #0b0d12; }
 .track { height: 720vh; position: relative; }
 .sticky { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
 
-#film, .tclip, .stage, .plate, .scribe { position: absolute; inset: 0; width: 100%; height: 100%; }
-#film, .tclip, .plate { object-fit: cover; }   /* same crop for film and plates, so they line up */
+.stage, .plate, .scribe { position: absolute; inset: 0; width: 100%; height: 100%; }
+.plate { object-fit: cover; }
+/* film + transition clips: a cover-sized box panned with a transform (film.js layoutReel/applyPan) */
+.reel { position: absolute; left: 0; top: 0; width: 100%; height: 100%; will-change: transform; }
+#film, .tclip { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }   /* same crop for film and plates, so they line up */
 
 /* the live ending sits on top of the film and fades in during the hand-off */
 .stage { opacity: 0; pointer-events: none; }

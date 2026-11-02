@@ -18,7 +18,9 @@
   // narrow screens: during the film the view follows the building (per-frame track from Blender,
   // 3d/scripts/focus_track.py), so the subject never drifts out of a portrait crop
   let FOCUS = null;
-  const STOPS = q.get("ai") === "1";   // stop-by-stop intro + AI world build (see "stops" below)
+  const STOPS = q.get("ai") === "1";
+  // phones / small screens: 720p film and clips (1080p 60 fps is a heavy decode + download there)
+  const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;   // stop-by-stop intro + AI world build (see "stops" below)
   if (STOPS) document.documentElement.classList.add("stops");
   fetch(STOPS ? "focus_stops.json" : "focus.json").then((r) => r.json()).then((d) => {
     const c = d.x.map(([a, b]) => (a + b) / 2), K = 12;            // smoothed centre per frame
@@ -57,10 +59,22 @@
   addEventListener("pointercancel", () => (drag = null));
   // a swipe is not a tap: swallow the click that follows it (capture phase, before ending.js sees it)
   stage.addEventListener("click", (e) => { if (dragged) { e.stopImmediatePropagation(); dragged = false; } }, true);
+  // The film and the transition clips sit in one .reel box sized like object-fit: cover, and the pan
+  // moves that box with a GPU transform (re-positioning the <video>s' object-position every frame
+  // made phones stutter). Same maths as object-position p% 50%: offset = -p * horizontal slack.
+  const reel = document.getElementById("reel");
+  let reelKey = "";
+  function layoutReel() {
+    const r = stage.getBoundingClientRect(), s = Math.max(r.width / RW, r.height / RH);
+    const key = `${r.width}x${r.height}`; if (key === reelKey) return; reelKey = key;
+    reel.style.width = `${RW * s}px`; reel.style.height = `${RH * s}px`;
+    reel.style.top = `${(r.height - RH * s) / 2}px`;
+  }
   function applyPan(p) {
+    layoutReel();
     if (Math.abs(p - pan) < 1e-4 && film.dataset.pan) return;
     pan = p; film.dataset.pan = "1";
-    film.style.objectPosition = `${(p * 100).toFixed(2)}% 50%`;
+    reel.style.transform = `translate3d(${(-p * slack()).toFixed(2)}px,0,0)`;
     window.ENDING_CFG.panX = p;
     window.ENDING && window.ENDING.layout();
   }
@@ -95,7 +109,7 @@
     const ai = q.get("ai") === "1";
     const v = ai ? "day" : VERSIONS.includes(q.get("v")) ? q.get("v") : versionFor(sunAlt(man.plates, m), m);
     document.documentElement.dataset.version = v;
-    film.src = ai ? `film/ai_${v}.mp4` : `film/${v}.mp4`;
+    film.src = ai ? `film/ai_${v}${PHONE ? "_m" : ""}.mp4` : `film/${v}.mp4`;
     film.load();
   });
 
@@ -184,8 +198,8 @@
       const c = document.createElement("video");
       Object.assign(c, { muted: true, playsInline: true, preload: "auto" });
       c.className = "tclip"; c.setAttribute("aria-hidden", "true");
-      c.src = `film/t/${document.documentElement.dataset.version || "day"}_${k}.mp4`;
-      film.after(c); CLIPS[k] = c;
+      c.src = `film/t/${document.documentElement.dataset.version || "day"}_${k}${PHONE ? "_m" : ""}.mp4`;
+      reel.appendChild(c); CLIPS[k] = c;
     }
     return CLIPS[k];
   }
@@ -197,9 +211,9 @@
     texts.forEach((el) => el && el.classList.remove("on"));
     if (from === 0) { film.currentTime = 0; film.play().catch(() => {}); return; }   // load-in: the film itself, 1x
     const c = clipFor(from, to); anim.clip = c;
-    c.currentTime = 0; c.style.objectPosition = film.style.objectPosition;
+    c.currentTime = 0;
     const a = anim;
-    c.play().then(() => { if (anim === a) a.playing = true; }).catch(() => { if (anim === a) a.seek = true; });
+    c.play().then(() => { if (anim === a) { a.playing = true; a.p0 = performance.now(); } }).catch(() => { if (anim === a) a.seek = true; });
     setTimeout(() => { if (anim === a && !a.playing) a.seek = true; }, 700);   // clip can't play (phone power saving...): animate the film by seeking
   }
   const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
@@ -216,18 +230,18 @@
       if (!film.seeking && Math.abs(film.currentTime - t) > 0.01) film.currentTime = t;
       if (u >= 1) { t = anim.to; film.currentTime = t; arrive(); }
     } else if (anim && !anim.clip) {                            // load-in on the film
-      t = film.currentTime;
-      if (!film.paused) anim.started = true;
-      else if (!anim.started && performance.now() - anim.t0 > 1500) anim.seek = true;   // autoplay blocked
+      if (!film.paused && !anim.started) { anim.started = true; anim.p0 = performance.now() - film.currentTime * 1000; }
+      t = anim.started ? Math.min(anim.to, (performance.now() - anim.p0) / 1000) : film.currentTime;
+      if (!anim.started && performance.now() - anim.t0 > 1500) anim.seek = true;   // autoplay blocked
       if (t >= anim.to - 0.01 || film.ended) { film.pause(); t = anim.to; film.currentTime = t; arrive(); }
     } else if (anim) {
       const c = anim.clip;
       if (!anim.playing) return { t: anim.from, h: 0, live: false };          // clip not started yet: hold the current frame
       if (!anim.parked) { c.classList.add("on"); film.currentTime = anim.to; anim.parked = true; }   // clip on top; film waits on the destination frame
-      const u = c.duration ? Math.min(1, c.currentTime / c.duration) : 0;
+      // progress from the wall clock (iPhones update currentTime in coarse steps -> jerky pan)
+      const u = Math.min(1, (performance.now() - anim.p0) / (anim.secs * 1000));
       t = anim.from + (anim.to - anim.from) * u;               // film time the clip is showing (pan, hand-off)
-      c.style.objectPosition = film.style.objectPosition;
-      if (c.ended || u >= 0.999) { t = anim.to; const cc = c; arrive(); requestAnimationFrame(() => cc.classList.remove("on")); }
+      if (c.ended || u >= 1) { t = anim.to; const cc = c; arrive(); requestAnimationFrame(() => cc.classList.remove("on")); }
     }
     const h = Math.max(0, Math.min(1, (t - (dur - 0.7)) / 0.6));        // live ending fades in over the last frames
     return { t, h, live: !anim && stopIdx === 3 };
