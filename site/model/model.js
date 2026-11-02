@@ -221,7 +221,54 @@ const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(
 gltf.scene.scale.setScalar(100); gltf.scene.updateMatrixWorld(true);
 const take = (name) => { const o = gltf.scene.getObjectByName(name); return o && (o.isMesh ? o : o.children.find((c) => c.isMesh)); };
 const building = take("building");
-building.material = new THREE.MeshStandardMaterial({ color: 0xf6f4ef, roughness: 0.88, metalness: 0, emissive: 0x000000 });
+building.material = new THREE.MeshStandardMaterial({ color: 0xf3f0e9, roughness: 0.82, metalness: 0, emissive: 0x000000 });
+// foam board: 5 mm boards in the cousin's model (~0.63 m here). Per triangle: is it a cut edge (one side
+// about one board thick)? and where across the thickness is each vertex (0..1) -> paper skins on the edge.
+{
+  let g = building.geometry; g = g.index ? g.toNonIndexed() : g; building.geometry = g;
+  const P = g.attributes.position, n = P.count, edge = new Float32Array(n), across = new Float32Array(n), panel = new Float32Array(n);
+  const sc = new THREE.Vector3(); building.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), sc);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], nn = new THREE.Vector3();
+  const T = 0.9;                                                   // metres: anything this thin is a cut edge
+  for (let t = 0; t < n; t += 3) {
+    a.fromBufferAttribute(P, t).multiply(sc); b.fromBufferAttribute(P, t + 1).multiply(sc); c.fromBufferAttribute(P, t + 2).multiply(sc);
+    e[0].subVectors(b, a); e[1].subVectors(c, b); e[2].subVectors(a, c);
+    const L = e.map((v) => v.length()), hyp = L.indexOf(Math.max(...L)), legs = [0, 1, 2].filter((i) => i !== hyp);
+    const short = L[legs[0]] < L[legs[1]] ? legs[0] : legs[1];
+    const isEdge = L[short] < T ? 1 : 0, dir = e[short].clone().normalize();
+    const verts = [a, b, c], base = Math.min(...verts.map((v) => v.dot(dir)));
+    nn.crossVectors(e[0], e[2]).normalize();
+    const id = Math.abs(Math.sin(Math.round(nn.x * 4) * 12.9 + Math.round(nn.y * 4) * 78.2 + Math.round(nn.z * 4) * 37.7 + Math.round(nn.dot(a) / 2) * 3.1) * 43758.5) % 1;
+    for (let k = 0; k < 3; k++) { edge[t + k] = isEdge; across[t + k] = isEdge ? (verts[k].dot(dir) - base) / L[short] : 0; panel[t + k] = id; }
+  }
+  g.setAttribute("aEdge", new THREE.BufferAttribute(edge, 1));
+  g.setAttribute("aAcross", new THREE.BufferAttribute(across, 1));
+  g.setAttribute("aPanel", new THREE.BufferAttribute(panel, 1));
+  g.computeVertexNormals();
+}
+const BU = { uGlow: { value: 0 }, uLampPos: { value: new THREE.Vector3() }, uBaseY: { value: 0 } };
+building.material.onBeforeCompile = (sh) => {
+  Object.assign(sh.uniforms, BU);
+  sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aEdge, aAcross, aPanel; varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn;")
+    .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvEdge = aEdge; vAcross = aAcross; vPanel = aPanel; vBp = (modelMatrix * vec4(transformed, 1.)).xyz; vBn = normalize(mat3(modelMatrix) * objectNormal);");
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+      varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn; uniform float uGlow, uBaseY; uniform vec3 uLampPos;
+      float bh(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`)
+    .replace("#include <color_fragment>", `#include <color_fragment>
+      diffuseColor.rgb *= .985 + .03 * vPanel;                           // each board a slightly different white
+      if (vEdge > .5) {
+        // the cut edge: bright foam core with fine bubbles between two cream paper skins
+        float skin = 1. - smoothstep(.0, .12, vAcross) * smoothstep(1., .88, vAcross);
+        vec3 foam = vec3(1.) * (.97 + .04 * bh(floor(vBp * 9.)));
+        diffuseColor.rgb = mix(foam, diffuseColor.rgb * vec3(.97, .95, .9), skin);
+      }
+      diffuseColor.rgb *= 1. - .06 * smoothstep(1.2, 0., vBp.y - uBaseY);   // a little grime at the foot`)
+    .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+      // night: surfaces facing the lamp inside the building glow warm (light boxes behind vellum, as model makers do)
+      { vec3 L = uLampPos - vBp; float d = length(L); float facing = max(dot(normalize(vBn), L / d), 0.);
+        totalEmissiveRadiance += vec3(1., .66, .36) * uGlow * facing * smoothstep(26., 4., d); }`);
+};
+building.material.customProgramCacheKey = () => "foamboard";
 building.castShadow = building.receiveShadow = true;
 const bWorld = building.matrixWorld.clone();
 scene.add(building); building.matrixAutoUpdate = false; building.matrix.copy(bWorld); building.matrixWorldNeedsUpdate = true;
@@ -252,7 +299,7 @@ table.position.y = hdr.lvl0 - PL.h; table.receiveShadow = true; scene.add(table)
 // ---- backdrop: the film's mountain ranges as cut-out card flats standing on the table behind the board.
 // Each range's skyline is measured from the hub camera (azimuth -> max elevation) so the flats sit where the
 // mountains sat in the film's frame; nearer flats darker, farther ones paler (aerial perspective in card).
-const flats = new THREE.Group(); scene.add(flats);
+const flats = new THREE.Group(); scene.add(flats);   // rises into view only near the hub pose (see tick)
 if (mountains && !Q.has("mtn")) {
   const pos = mountains.geometry.attributes.position, mw = mountains.matrixWorld, v = new THREE.Vector3();
   const fwd = new THREE.Vector3(FWD.x, 0, FWD.z).normalize(), rgt = new THREE.Vector3(-fwd.z, 0, fwd.x);
@@ -265,7 +312,7 @@ if (mountains && !Q.has("mtn")) {
   const ds = pts.map((p) => p.d).sort((a, b) => a - b), q = (t) => ds[Math.floor(t * (ds.length - 1))];
   const bands = [[q(0), q(0.4)], [q(0.4), q(0.75)], [q(0.75), q(1) + 1]];
   const AZ = 1.25, NB = 220;                               // +-72 deg, plenty for the widest screens and parallax
-  const tableY = hdr.lvl0 - PL.h;
+  const tableY = hdr.lvl0 - PL.h; flats.position.y = tableY;
   const tones = NIGHT ? [0x4c5568, 0x5d6779, 0x707a8c] : [0xa3a49d, 0xbabdba, 0xd0d5d8];
   const DEPTH = [228, 262, 296];                           // metres in front of the eye, just past the board's back edge
   bands.forEach(([d0, d1], b) => {
@@ -285,7 +332,7 @@ if (mountains && !Q.has("mtn")) {
     // place the flat facing the eye: local x -> right, y -> up, its face at depth D
     const basis = new THREE.Matrix4().makeBasis(rgt.clone().negate().negate(), new THREE.Vector3(0, 1, 0), fwd.clone().negate());
     m.matrixAutoUpdate = false;
-    m.matrix.copy(basis).setPosition(new THREE.Vector3(EYE.x, tableY, EYE.z).addScaledVector(fwd, D));
+    m.matrix.copy(basis).setPosition(new THREE.Vector3(EYE.x, 0, EYE.z).addScaledVector(fwd, D));
     m.castShadow = false; m.receiveShadow = true; flats.add(m);
   });
 }
@@ -296,7 +343,8 @@ const bBox = new THREE.Box3().setFromObject(building), bC = bBox.getCenter(new T
 const lamp = new THREE.PointLight(0xffb36b, 0, 38, 1.6);
 lamp.castShadow = true; lamp.shadow.autoUpdate = false; lamp.shadow.needsUpdate = true; lamp.shadow.mapSize.setScalar(512); lamp.shadow.bias = -0.002; lamp.shadow.camera.near = 0.3;   // light leaves only through the openings
 lamp.position.copy(bC); lamp.position.y = bBox.min.y + (bBox.max.y - bBox.min.y) * 0.35; scene.add(lamp);
-const LAMP_ON = NIGHT ? 220 : 0;
+const LAMP_ON = NIGHT ? 160 : 0;
+BU.uLampPos.value.copy(lamp.position); BU.uBaseY.value = bBox.min.y;
 
 // ---- resin lake: pale translucent tint over the stepped basin, ripples, a soft reflection
 const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BOX[2]), {
@@ -373,11 +421,15 @@ function tick() {
   qa.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -look.x * 0.021); qb.setFromAxisAngle(right, look.y * 0.01);
   camera.quaternion.copy(BASE_Q).premultiply(qb).premultiply(qa);
   if (needPick) { needPick = false; pick(); }
+  // backdrop flats: up near the hub camera, folded down (hidden) on the wide shot; they rise as the camera comes in
+  { const t = THREE.MathUtils.clamp(1 - (camera.position.distanceTo(EYE) - 15) / 160, 0, 1), e = t * t * (3 - 2 * t);
+    flats.scale.y = Math.max(e, 1e-3); flats.visible = e > 0.01; }
   // building: lit from inside after dark, brighter while hovered; a faint warm glow on the foam
   const target = NIGHT ? (hoverB ? LAMP_ON * 1.6 : LAMP_ON * 0.12) : (hoverB ? 25 : 0);   // dark until you point at it
   lampNow += (target - lampNow) * (1 - Math.exp(-dt * 4));
   lamp.intensity = lampNow;
-  building.material.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0 : hoverB ? 0.03 : 0);   // night: the lamp alone (outside faces stay moonlit)
+  building.material.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0 : hoverB ? 0.03 : 0);
+  BU.uGlow.value = NIGHT ? 0.9 * lampNow / LAMP_ON : 0;   // inner faces glow with the lamp
   if (FX) FX.render(U.uTime.value); else renderer.render(scene, camera);
   fr++; ft += dt; if (ft > 1) { fps = Math.round(fr / ft); fr = ft = 0; if (Q.has("hud")) hud.textContent = `${fps} fps · ${renderer.info.render.triangles} tris · ${renderer.info.render.calls} calls`; }
   requestAnimationFrame(tick);
@@ -387,6 +439,12 @@ document.getElementById("load").classList.add("done");
 window.__model = { scene, camera, renderer, fps: () => fps, info: () => ({ ...renderer.info.render }), trees: TREES.length, layers: hdr.levels,
   setHover: (v) => { hoverB = v; },
   // test hook: frame the n-th leafy tree (or pine) up close
+  frameBuilding(dist = 1) {
+    const s_ = bBox.getSize(new THREE.Vector3()).length() * 1.1 * dist;
+    camera.position.copy(bC).add(new THREE.Vector3(EYE.x - bC.x, 0, EYE.z - bC.z).normalize().multiplyScalar(s_)).add(new THREE.Vector3(0, s_ * 0.35, 0));
+    camera.lookAt(bC); BASE_Q.copy(camera.quaternion); C.shift_x = 0; fit(); if (FX) FX.focusOn(bC, 0.35);
+    return { size: bBox.getSize(new THREE.Vector3()).toArray(), c: bC.toArray() };
+  },
   frameTree(n = 0, kind = "leafy", dist = 2.4) {
     const list = TREES.filter((t) => t.kind === kind).sort((a, b) => Math.hypot(a.x - EYE.x, a.z - EYE.z) - Math.hypot(b.x - EYE.x, b.z - EYE.z));
     const t = list[n % list.length], y = snap(heightAt(t.x, t.z)), d = Math.max(t.h, 8) * dist;
