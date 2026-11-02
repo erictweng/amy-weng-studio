@@ -138,11 +138,14 @@ for m in bpy.data.materials:
             nt.links.new(mr.outputs["Result"], l2.to_socket)
 
 # ---- render (same blocking quality as the film)
-sc.render.resolution_percentage = 75
+# --hd: full-HD final quality (1920x1080, 32 samples) into variants_hd/<name>/, so the 960x540
+# blocking frames the normal film is built from are not overwritten (Eric: opening at full HD)
+HD = "--hd" in ARGS
+sc.render.resolution_percentage = 150 if HD else 75
 if hasattr(sc.eevee, "taa_render_samples"):
-    sc.eevee.taa_render_samples = 16
-sc.render.image_settings.file_format = "JPEG"; sc.render.image_settings.quality = 88
-d = os.path.join(ROOT, "3d", "out", "variants", name); os.makedirs(d, exist_ok=True)
+    sc.eevee.taa_render_samples = 32 if HD else 16
+sc.render.image_settings.file_format = "JPEG"; sc.render.image_settings.quality = 95 if HD else 88
+d = os.path.join(ROOT, "3d", "out", "variants_hd" if HD else "variants", name); os.makedirs(d, exist_ok=True)
 for f in (frames or range(FIRST, END + 1)):
     sc.frame_set(f)
     sc.render.filepath = os.path.join(d, f"{f:04d}.jpg")
