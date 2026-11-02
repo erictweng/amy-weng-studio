@@ -175,9 +175,9 @@
   // The camera is at rest in the film at every stop, so playing linearly keeps the film's own easing.
   const BL_FRAMES = 264;
   const STOP_T = (dur) => [0, 143 / 24, 263 / 24, dur - 0.02];
-  // seconds of motion for stop i -> i+1 (reverse: same). Eric: page-to-page 3x faster (was 3.6 / 10 s);
-  // the load-in orbit to the name keeps its 5 s.
-  const SEG_S = [5.0, 1.2, 3.33];
+  // seconds of motion for stop i -> i+1 (reverse: same). Eric: page-to-page 3x faster (was 3.6 / 10 s),
+  // and the load-in orbit to the name 3x faster too (6 s of film -> 2 s, its own 60 fps clip 01).
+  const SEG_S = [2.0, 1.2, 3.33];
   const texts = [null, document.getElementById("t-name"), document.getElementById("t-bio"), null];
   let stopIdx = 0, anim = null, arrivedAt = 0, queued = 0;
   function go(dir) {
@@ -209,8 +209,7 @@
     const secs = fwd ? SEG_S[from] : SEG_S[to];
     anim = { from: T[from], to: T[to], idx: to, t0: performance.now(), secs, fwd };
     texts.forEach((el) => el && el.classList.remove("on"));
-    if (from === 0) { film.currentTime = 0; film.play().catch(() => {}); return; }   // load-in: the film itself, 1x
-    const c = clipFor(from, to); anim.clip = c;
+    const c = clipFor(from, to); anim.clip = c;                // load-in too: clip 01 (orbit sped up 3x)
     c.currentTime = 0;
     const a = anim;
     c.play().then(() => { if (anim === a) { a.playing = true; a.p0 = performance.now(); } }).catch(() => { if (anim === a) a.seek = true; });
