@@ -53,13 +53,39 @@ if (Q.get("view") === "over") {                         // establishing shot: th
   C.shift_x = 0;
 }
 const BASE_Q = camera.quaternion.clone();
+const BASE_Q_HUB = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(EYE, EYE.clone().add(FWD), new THREE.Vector3(...C.up)));
 const HFOV = 2 * Math.atan(C.sensor_w_mm / 2 / C.lens_mm);
+// ---- scroll intro: the page scrolls the camera from the model on its table down into the hub
+const SCROLL = !Q.has("view") && Q.get("scroll") !== "0";
+const INTRO = {
+  pos: new THREE.CatmullRomCurve3([
+    new THREE.Vector3(250, 128, 262),               // load-in: a little higher and wider (settles into the next)
+    new THREE.Vector3(220, 105, 225),               // 0: the whole model on the table
+    new THREE.Vector3(150, 46, 168),                // the 3/4 view, coming down
+    new THREE.Vector3(85, 6, 118),                  // skimming in over the lake
+    EYE.clone(),                                    // the hub
+  ], false, "centripetal"),
+  look: [new THREE.Vector3(22, -10, -7), new THREE.Vector3(22, -10, -7), new THREE.Vector3(8, -2, 2), EYE.clone().addScaledVector(FWD, 60), EYE.clone().addScaledVector(FWD, 100)],
+};
+const sm = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function introPose(u, outPos, outQ) {               // u: 0 = load-in start .. 0.25 = page top .. 1 = hub
+  INTRO.pos.getPoint(u, outPos);
+  const k = u * (INTRO.look.length - 1), i = Math.min(INTRO.look.length - 2, Math.floor(k)), f = sm(0, 1, k - i);
+  const tgt = INTRO.look[i].clone().lerp(INTRO.look[i + 1], f);
+  const m = new THREE.Matrix4().lookAt(outPos, tgt, new THREE.Vector3(0, 1, 0)); outQ.setFromRotationMatrix(m);
+  outQ.slerp(BASE_Q_HUB, sm(0.86, 1, u));
+}
 function fit() {
   const w = innerWidth, h = innerHeight, a = w / h;
   renderer.setSize(w, h, false); camera.aspect = a;
   camera.fov = THREE.MathUtils.radToDeg(a >= 16 / 9 ? 2 * Math.atan(Math.tan(HFOV / 2) / a) : THREE.MathUtils.degToRad(C.vfov_16x9));
+  HUB_SHIFT = 2 * C.shift_x * (a < 1 ? 0.35 : 1) * (a >= 16 / 9 ? 1 : (16 / 9) / a);
+  applyProj();
+}
+let HUB_SHIFT = 0, SHIFT_E = 1;                     // lens shift blends in as the intro lands on the hub
+function applyProj() {
   camera.updateProjectionMatrix();
-  camera.projectionMatrix.elements[8] += 2 * C.shift_x * (a < 1 ? 0.35 : 1) * (a >= 16 / 9 ? 1 : (16 / 9) / a);
+  camera.projectionMatrix.elements[8] += HUB_SHIFT * SHIFT_E;
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
 addEventListener("resize", fit); fit();
@@ -406,6 +432,7 @@ addEventListener("pointermove", (e) => { ptr.set(e.clientX / innerWidth * 2 - 1,
 function pick() {
   ray.setFromCamera(ptr, camera);
   const hit = ray.intersectObject(building, false).length > 0;
+  if (hit) hintSeen = 1;
   if (hit !== hoverB) { hoverB = hit; canvas.style.cursor = hit ? "pointer" : ""; tip.classList.toggle("on", hit); tip.textContent = "projects"; }
   if (hit) { tip.style.left = lastXY[0] + "px"; tip.style.top = lastXY[1] + "px"; }
 }
@@ -413,16 +440,39 @@ function pick() {
 const clock = new THREE.Clock(), hud = document.getElementById("hud");
 const right = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
 let fps = 0, fr = 0, ft = 0, lampNow = 0;
+let loadT = 0, pS = 0;
+const track = SCROLL ? document.getElementById("track") : null;
+if (!SCROLL) { document.getElementById("track").remove(); document.body.classList.add("noscroll"); }
+const scrollP = () => track ? THREE.MathUtils.clamp(scrollY / Math.max(1, track.offsetHeight - innerHeight), 0, 1) : 1;
+const T_NAME = document.getElementById("t-name"), T_BIO = document.getElementById("t-bio"), T_HINT = document.getElementById("t-hint");
+function texts(p, hubE) {
+  const show = (el, o) => { if (!el) return; el.style.opacity = o.toFixed(3); el.style.transform = `translateY(${((1 - o) * 14).toFixed(1)}px)`; el.style.visibility = o > 0.01 ? "visible" : "hidden"; };
+  show(T_NAME, (1 - sm(0.12, 0.26, p)) * sm(0, 0.3, loadT));
+  show(T_BIO, sm(0.34, 0.44, p) * (1 - sm(0.6, 0.7, p)));
+  show(T_HINT, hubE * (1 - sm(0, 1, hintSeen)));
+}
+let hintSeen = 0;
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.1);
   U.uTime.value += dt; resin.material.uniforms.uTime.value = U.uTime.value;
   look.lerp(lookT, 1 - Math.exp(-dt * 2.5));
+  let hubE = 1;
+  if (SCROLL) {
+    loadT = Math.min(1, loadT + dt / 2.0);                                      // 2 s load-in settle
+    const pT = scrollP(); pS += (pT - pS) * (1 - Math.exp(-dt * 5));
+    const u = 0.25 * (1 - (1 - loadT) ** 3) + 0.75 * pS;
+    introPose(u, camera.position, BASE_Q);
+    hubE = sm(0.9, 1, u); SHIFT_E = hubE; applyProj();
+    if (FX) FX.focusOn(new THREE.Vector3(22, -10, -7).lerp(FOCUS, sm(0.3, 1, u)), 0.22 - 0.02 * hubE);
+    document.body.style.setProperty("--p", pS.toFixed(4));
+    texts(pS, hubE);
+  }
   right.set(1, 0, 0).applyQuaternion(BASE_Q);
-  qa.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -look.x * 0.021); qb.setFromAxisAngle(right, look.y * 0.01);
+  qa.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -look.x * 0.021 * hubE); qb.setFromAxisAngle(right, look.y * 0.01 * hubE);
   camera.quaternion.copy(BASE_Q).premultiply(qb).premultiply(qa);
-  if (needPick) { needPick = false; pick(); }
+  if (needPick && hubE > 0.98) { needPick = false; pick(); } else if (hubE <= 0.98 && hoverB) { hoverB = false; tip.classList.remove("on"); canvas.style.cursor = ""; }
   // backdrop flats: up near the hub camera, folded down (hidden) on the wide shot; they rise as the camera comes in
-  { const t = THREE.MathUtils.clamp(1 - (camera.position.distanceTo(EYE) - 15) / 160, 0, 1), e = t * t * (3 - 2 * t);
+  { const t = THREE.MathUtils.clamp(1 - (camera.position.distanceTo(EYE) - 20) / 120, 0, 1), e = t * t * (3 - 2 * t);
     flats.scale.y = Math.max(e, 1e-3); flats.visible = e > 0.01; }
   // building: lit from inside after dark, brighter while hovered; a faint warm glow on the foam
   const target = NIGHT ? (hoverB ? LAMP_ON * 1.6 : LAMP_ON * 0.12) : (hoverB ? 25 : 0);   // dark until you point at it
