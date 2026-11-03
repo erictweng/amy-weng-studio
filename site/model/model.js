@@ -57,23 +57,32 @@ const BASE_Q_HUB = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix
 const HFOV = 2 * Math.atan(C.sensor_w_mm / 2 / C.lens_mm);
 // ---- scroll intro: the page scrolls the camera from the model on its table down into the hub
 const SCROLL = !Q.has("view") && Q.get("scroll") !== "0";
-const INTRO = {
-  pos: new THREE.CatmullRomCurve3([
-    new THREE.Vector3(250, 128, 262),               // load-in: a little higher and wider (settles into the next)
-    new THREE.Vector3(220, 105, 225),               // 0: the whole model on the table
-    new THREE.Vector3(150, 46, 168),                // the 3/4 view, coming down
-    new THREE.Vector3(85, 6, 118),                  // skimming in over the lake
-    EYE.clone(),                                    // the hub
-  ], false, "centripetal"),
-  look: [new THREE.Vector3(22, -10, -7), new THREE.Vector3(22, -10, -7), new THREE.Vector3(8, -2, 2), EYE.clone().addScaledVector(FWD, 60), EYE.clone().addScaledVector(FWD, 100)],
-};
 const sm = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-function introPose(u, outPos, outQ) {               // u: 0 = load-in start .. 0.25 = page top .. 1 = hub
-  INTRO.pos.getPoint(u, outPos);
-  const k = u * (INTRO.look.length - 1), i = Math.min(INTRO.look.length - 2, Math.floor(k)), f = sm(0, 1, k - i);
-  const tgt = INTRO.look[i].clone().lerp(INTRO.look[i + 1], f);
+// u: 0..0.05 load-in, ..0.3 showcase orbit around the building, 0.3..0.86 the world builds while the camera pulls
+// back and up, 0.86..1 down over the lake into the hub. (BC/BOARD_C filled in once the building is loaded.)
+const BC = new THREE.Vector3(-3.9, 14, 0.45), BOARD_C = new THREE.Vector3(22, -10, -7), OVER = new THREE.Vector3(220, 105, 225);
+const A_END = Math.atan2(OVER.z - BC.z, OVER.x - BC.x);
+function orbitPos(u, out) {                         // u in 0..0.3
+  const t = THREE.MathUtils.clamp(u / 0.3, 0, 1), e = t;
+  const a = A_END + 1.9 * (1 - e), r = 60 + 8 * e, h = 2 + 12 * e;
+  return out.set(BC.x + Math.cos(a) * r, BC.y + h, BC.z + Math.sin(a) * r);
+}
+let PULL = null;
+function introPose(u, outPos, outQ) {
+  let tgt;
+  if (u <= 0.3) { orbitPos(u, outPos); tgt = BC.clone(); }
+  else {
+    if (!PULL) { const o = orbitPos(0.3, new THREE.Vector3()), d = new THREE.Vector3(Math.cos(A_END), 0, Math.sin(A_END));
+      PULL = new THREE.CatmullRomCurve3([orbitPos(0.25, new THREE.Vector3()), o, o.clone().addScaledVector(d, 70).add(new THREE.Vector3(0, 40, 0)),
+        OVER.clone(), new THREE.Vector3(150, 46, 168), new THREE.Vector3(85, 6, 118), EYE.clone()], false, "centripetal"); }
+    // map u 0.3..1 onto the curve from its 2nd point (the orbit end) to the hub
+    const t = (u - 0.3) / 0.7, n = PULL.points.length - 1, k0 = 1 / n;
+    PULL.getPoint(k0 + (1 - k0) * t, outPos);
+    const hubT = EYE.clone().addScaledVector(FWD, 100);
+    tgt = BC.clone().lerp(BOARD_C, sm(0.3, 0.6, u)).lerp(hubT, sm(0.8, 1, u));
+  }
   const m = new THREE.Matrix4().lookAt(outPos, tgt, new THREE.Vector3(0, 1, 0)); outQ.setFromRotationMatrix(m);
-  outQ.slerp(BASE_Q_HUB, sm(0.86, 1, u));
+  outQ.slerp(BASE_Q_HUB, sm(0.9, 1, u));
 }
 function fit() {
   const w = innerWidth, h = innerHeight, a = w / h;
@@ -127,6 +136,26 @@ hdr.parts.forEach((name, k) => {
   part[name] = new T(CB, off, n); off += n * 4;
 });
 const STEP = hdr.step;
+// ---- world-building animation: uBuild 0 -> 1 places every card by hand (bottom layers first, rippling out from
+// the building), then trees, the resin pour and the mountain flats. Cards drop ~3 m and settle, fading in by dither.
+const UB = { uBuild: { value: SCROLL ? 0 : 1 }, uKMax: { value: hdr.kMax || hdr.levels } };
+const BUILD_VS = `
+  uniform float uBuild, uKMax; attribute vec2 aKey; varying float vBp;
+  float bT(vec2 k){ return .5 * ((k.x - 1.) + 1.5 * min(k.y / 220., 1.)) / uKMax; }   // cards: 0 .. ~0.52`;
+const BUILD_MOVE = `
+  float bp = clamp((uBuild - bT(aKey)) / .06, 0., 1.); vBp = bp;
+  if (bp <= 0.) transformed = vec3(0., -500., 0.);
+  else transformed.y += 3. * pow(1. - bp, 3.);`;
+const BUILD_FS = `varying float vBp;
+  float bdh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
+const BUILD_DISCARD = `if (vBp < 1. && bdh(floor(gl_FragCoord.xy)) > vBp * 1.7) discard;`;
+function buildDepth(mat) {               // shadows must follow the animation too
+  const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  d.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, UB);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + BUILD_VS).replace("#include <begin_vertex>", "#include <begin_vertex>\n" + BUILD_MOVE);
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\n" + BUILD_FS).replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\n" + BUILD_DISCARD); };
+  d.customProgramCacheKey = () => "builddepth"; return d;
+}
 const LAYER_GLSL = `
   uniform float uStep, uLvl0;
   float lh(float x){ return fract(sin(x * 91.17) * 437.585); }
@@ -137,10 +166,12 @@ function cardMaterial(kind) {
     side: THREE.FrontSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uStep = { value: STEP }; sh.uniforms.uLvl0 = { value: hdr.lvl0 };
-    sh.uniforms.uSkin = { value: PAL.skin };
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWp;")
+    sh.uniforms.uSkin = { value: PAL.skin }; Object.assign(sh.uniforms, UB);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWp;\n" + BUILD_VS)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + BUILD_MOVE)
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.)).xyz;");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWp; uniform vec3 uSkin;\n" + LAYER_GLSL)
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWp; uniform vec3 uSkin;\n" + LAYER_GLSL + BUILD_FS)
+      .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\n" + BUILD_DISCARD)
       .replace("#include <color_fragment>", `#include <color_fragment>
         float grain = fract(sin(dot(floor(vWp.xz * 9.), vec2(12.9898, 78.233))) * 43758.5453);
         diffuseColor.rgb *= .985 + .03 * grain;                          // fine card grain
@@ -159,16 +190,17 @@ function cardMaterial(kind) {
   m.customProgramCacheKey = () => "card_" + kind + REAL;
   return m;
 }
-function meshFrom(pos, idx, nrm, mat) {
+function meshFrom(pos, idx, nrm, mat, key) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setAttribute("aKey", new THREE.BufferAttribute(key, 2));
   if (nrm) g.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   if (!nrm) { const n = new Float32Array(pos.length); for (let i = 1; i < n.length; i += 3) n[i] = 1; g.setAttribute("normal", new THREE.BufferAttribute(n, 3)); }
-  const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; return m;
+  const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = buildDepth(); m.frustumCulled = false; return m;
 }
-const tops = meshFrom(part["tops.pos"], part["tops.idx"], null, cardMaterial("top"));
-const walls = meshFrom(part["walls.pos"], part["walls.idx"], part["walls.nrm"], cardMaterial("wall"));
+const tops = meshFrom(part["tops.pos"], part["tops.idx"], null, cardMaterial("top"), part["tops.key"]);
+const walls = meshFrom(part["walls.pos"], part["walls.idx"], part["walls.nrm"], cardMaterial("wall"), part["walls.key"]);
 scene.add(tops, walls);
 
 // ---- heightmap sampler (for planting trees on the cards)
@@ -182,13 +214,9 @@ function heightAt(x, z) {
 const snap = (y) => hdr.lvl0 + Math.floor((y - hdr.lvl0) / STEP + 1e-4) * STEP;   // top of the card under a point
 
 // ---- model-maker trees: foam crowns on wire trunks, swaying from the base
-const U = { uTime: { value: 0 }, uWind: { value: +(Q.get("wind") || 1) } };
-function swayMaterial(isTrunk = false) {
-  const m = REAL ? flockMaterial(0xffffff, isTrunk) : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U);
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime, uWind; attribute float aH;")
-      .replace("#include <begin_vertex>", `#include <begin_vertex>
+const U = { uTime: { value: 0 }, uWind: { value: +(Q.get("wind") || 1) }, uBuild: UB.uBuild };
+const TREE_VS = `uniform float uTime, uWind, uBuild; attribute float aH, aBorn;`;
+const TREE_MOVE = `
         #ifdef USE_INSTANCING
         vec3 ip = instanceMatrix[3].xyz;
         float sy = length(instanceMatrix[1].xyz), sx = length(instanceMatrix[0].xyz);
@@ -197,7 +225,17 @@ function swayMaterial(isTrunk = false) {
         float gust = .6 + .4 * sin(uTime * .33 + ip.x * .006) * sin(uTime * .21 + ip.z * .007 + 1.);
         float b = (sin(uTime * 1.05 + ph) + .3 * sin(uTime * 2.4 + ph * 1.7)) * gust * uWind;
         transformed.x += b * .024 * aH * hf / sx; transformed.z += b * .013 * aH * hf / sx;   // ~2.4% of the tree height at the top (Eric: a third of the 1.6x preview)
-        #endif`);
+        float gr = clamp((uBuild - aBorn) / .05, 0., 1.);                // planted: pops up with a small overshoot
+        float s_ = gr <= 0. ? 0. : 1. + 2.2 * pow(gr - 1., 3.) + 1.2 * pow(gr - 1., 2.);
+        transformed *= s_;
+        #endif`;
+
+function swayMaterial(isTrunk = false) {
+  const m = REAL ? flockMaterial(0xffffff, isTrunk) : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + TREE_VS)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + TREE_MOVE);
     if (m.userData.flock) flockShader(sh);
   };
   m.customProgramCacheKey = () => "sway" + !!m.userData.flock;
@@ -207,6 +245,7 @@ const BOX = hdr.box || [-1e9, 1e9, -1e9, 1e9], M = 1.5;   // board edges (metres
 const TREES = W.trees.filter((t) => Math.hypot(t.x - EYE.x, t.z - EYE.z) > t.r + 28
   && t.x - t.r > BOX[0] + M && t.x + t.r < BOX[1] - M && t.z - t.r > BOX[2] + M && t.z + t.r < BOX[3] - M);   // none overhead (the film kept them out of its frame, not out of the eye's space)
 const trees = new THREE.Group(); scene.add(trees);
+const BLD = { x: (hdr.bld || [-3.87, 0.45])[0], z: (hdr.bld || [-3.87, 0.45])[1] };
 const rnd = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
 const TYPE = Q.get("trees");                         // ?trees=foam|lichen|wire|pine to see one type everywhere
 const groups = new Map();                            // "type:variant" -> trees
@@ -222,9 +261,10 @@ for (const [key, list] of groups) {
   const stemMat = swayMaterial(true); if (G.stemKind === "wire") { stemMat.roughness = 0.45; stemMat.metalness = 0.6; }
   const crown = new THREE.InstancedMesh(G.crown, crownMat, list.length);
   const stem = new THREE.InstancedMesh(G.stem, stemMat, list.length);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), hs = [];
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), hs = [], born = [];
   list.forEach((t, k) => {
     const y = snap(heightAt(t.x, t.z));
+    born.push(0.56 + 0.26 * Math.min(Math.hypot(t.x - BLD.x, t.z - BLD.z) / 180, 1) + 0.03 * rnd());   // planted after the terrain, rippling out from the building
     const near = Math.min(1, Math.hypot(t.x - EYE.x, t.z - EYE.z) / 140);
     const h = Math.min(t.h, 19) * (0.6 + 0.4 * near) * (0.92 + 0.16 * rnd()); hs.push(h);
     const wdt = (t.kind === "pine" ? t.r * 2.1 : t.r * 2.0) * (0.6 + 0.4 * near) * (type === "wire" ? 1.15 : 1);
@@ -238,6 +278,10 @@ for (const [key, list] of groups) {
   for (const im of [crown, stem]) {
     im.geometry = im.geometry.clone();
     im.geometry.setAttribute("aH", new THREE.InstancedBufferAttribute(new Float32Array(hs), 1));
+    im.geometry.setAttribute("aBorn", new THREE.InstancedBufferAttribute(new Float32Array(born), 1));
+    const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    dm.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, U); sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + TREE_VS).replace("#include <begin_vertex>", "#include <begin_vertex>\n" + TREE_MOVE); };
+    dm.customProgramCacheKey = () => "treedepth"; im.customDepthMaterial = dm; im.frustumCulled = false;
     im.castShadow = im.receiveShadow = true; im.userData.treeType = type; trees.add(im);
   }
 }
@@ -364,6 +408,10 @@ if (mountains && !Q.has("mtn")) {
 }
 
 const bBox = new THREE.Box3().setFromObject(building), bC = bBox.getCenter(new THREE.Vector3());
+BC.copy(bC);
+// the building's own base plate (her model sits on one); the world is built up around it
+const plate = new THREE.Mesh(new THREE.BoxGeometry(bBox.max.x - bBox.min.x + 4, 0.6, bBox.max.z - bBox.min.z + 4), new THREE.MeshStandardMaterial({ color: 0xf1eee8, roughness: 0.85 }));
+plate.position.set(bC.x, bBox.min.y - 0.3, bC.z); plate.castShadow = plate.receiveShadow = true; scene.add(plate);
 
 // ---- night: lights inside the building (on by default after dark; brighter on hover)
 const lamp = new THREE.PointLight(0xffb36b, 0, 38, 1.6);
@@ -420,7 +468,8 @@ Object.assign(sunL.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near
 sunL.shadow.camera.updateProjectionMatrix();
 sunL.target.position.copy(bC); sunL.position.copy(bC).addScaledVector(NIGHT ? new THREE.Vector3(-0.4, 0.8, 0.45).normalize() : SUN, 1500);
 
-const FX = REAL ? setupRealism({ renderer, scene, camera, night: NIGHT, phone: PHONE, skipInAO: [resin, sky] }) : null;
+const aoSkip = [resin, sky];
+const FX = REAL ? setupRealism({ renderer, scene, camera, night: NIGHT, phone: PHONE, skipInAO: aoSkip }) : null;
 const FOCUS = Q.get("view") === "over" ? new THREE.Vector3(20, -10, -5) : bC.clone().lerp(new THREE.Vector3(30, 5, 10), 0.5).lerp(EYE, 0.1);              // focus just in front of the building, like a macro shot of it
 const BAND = Q.get("view") === "over" ? 0.22 : 0.2;
 if (FX) { FX.focusOn(FOCUS, BAND); addEventListener("resize", () => FX.focusOn(FOCUS, BAND)); }
@@ -447,11 +496,34 @@ const scrollP = () => track ? THREE.MathUtils.clamp(scrollY / Math.max(1, track.
 const T_NAME = document.getElementById("t-name"), T_BIO = document.getElementById("t-bio"), T_HINT = document.getElementById("t-hint");
 function texts(p, hubE) {
   const show = (el, o) => { if (!el) return; el.style.opacity = o.toFixed(3); el.style.transform = `translateY(${((1 - o) * 14).toFixed(1)}px)`; el.style.visibility = o > 0.01 ? "visible" : "hidden"; };
-  show(T_NAME, (1 - sm(0.12, 0.26, p)) * sm(0, 0.3, loadT));
-  show(T_BIO, sm(0.34, 0.44, p) * (1 - sm(0.6, 0.7, p)));
+  show(T_NAME, (1 - sm(0.07, 0.13, p)) * sm(0, 0.3, loadT));
+  show(T_BIO, sm(0.15, 0.2, p) * (1 - sm(0.28, 0.33, p)));
   show(T_HINT, hubE * (1 - sm(0, 1, hintSeen)));
 }
 let hintSeen = 0;
+// ---- staging of the build: board slides out, studio light turns to day, resin pours, flats fold up
+const STUDIO = NIGHT ? { hor: col(0x2a2d33), zen: col(0x1b1d22) } : { hor: col(0xeeedea), zen: col(0xdcdbd7) };
+const tableY = hdr.lvl0 - PL.h;
+let lastB = -1;
+function stage(b) {
+  if (b === lastB) return; lastB = b;
+  UB.uBuild.value = b;
+  const pe = sm(0, 0.06, b);
+  plinth.visible = pe > 0.001;
+  plinth.scale.set(0.08 + 0.92 * pe, 1, 0.08 + 0.92 * pe);
+  plinth.position.x = THREE.MathUtils.lerp(bC.x, (BOX[0] + BOX[1]) / 2, pe); plinth.position.z = THREE.MathUtils.lerp(bC.z, (BOX[2] + BOX[3]) / 2, pe);
+  table.position.y = THREE.MathUtils.lerp(bBox.min.y - 0.6, tableY, sm(0, 0.05, b));
+  const we = sm(0.3, 0.55, b);
+  resin.visible = we > 0.001; resin.position.y = THREE.MathUtils.lerp(hdr.lvl0, W.water_y, we);
+  const fe = sm(0.86, 1, b); flats.scale.y = Math.max(fe, 1e-3); flats.visible = fe > 0.01;
+  const k = sm(0.05, 0.7, b);
+  sky.material.uniforms.hor.value.copy(STUDIO.hor).lerp(PAL.hor, k); sky.material.uniforms.zen.value.copy(STUDIO.zen).lerp(PAL.zen, k);
+  sky.material.uniforms.night.value = NIGHT ? k : 0;
+  table.material.color.copy(sky.material.uniforms.hor.value); scene.fog.color.copy(STUDIO.hor).lerp(PAL.fog, k);
+  sunL.intensity = THREE.MathUtils.lerp(NIGHT ? 0.6 : 2.2, NIGHT ? 0.35 : 3.4, k);
+  // the AO pass can't see the build animation: leave the unfinished world out of it
+  aoSkip.length = 2; if (b < 0.999) aoSkip.push(tops, walls, trees);
+}
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.1);
   U.uTime.value += dt; resin.material.uniforms.uTime.value = U.uTime.value;
@@ -460,10 +532,11 @@ function tick() {
   if (SCROLL) {
     loadT = Math.min(1, loadT + dt / 2.0);                                      // 2 s load-in settle
     const pT = scrollP(); pS += (pT - pS) * (1 - Math.exp(-dt * 5));
-    const u = 0.25 * (1 - (1 - loadT) ** 3) + 0.75 * pS;
+    const u = 0.05 * (1 - (1 - loadT) ** 3) + 0.95 * pS;
     introPose(u, camera.position, BASE_Q);
     hubE = sm(0.9, 1, u); SHIFT_E = hubE; applyProj();
-    if (FX) FX.focusOn(new THREE.Vector3(22, -10, -7).lerp(FOCUS, sm(0.3, 1, u)), 0.22 - 0.02 * hubE);
+    stage(THREE.MathUtils.clamp((u - 0.32) / 0.52, 0, 1));
+    if (FX) FX.focusOn(bC.clone().lerp(BOARD_C, sm(0.3, 0.55, u)).lerp(FOCUS, sm(0.8, 1, u)), 0.3 - 0.08 * sm(0.3, 0.55, u) - 0.02 * hubE);
     document.body.style.setProperty("--p", pS.toFixed(4));
     texts(pS, hubE);
   }
@@ -471,9 +544,7 @@ function tick() {
   qa.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -look.x * 0.021 * hubE); qb.setFromAxisAngle(right, look.y * 0.01 * hubE);
   camera.quaternion.copy(BASE_Q).premultiply(qb).premultiply(qa);
   if (needPick && hubE > 0.98) { needPick = false; pick(); } else if (hubE <= 0.98 && hoverB) { hoverB = false; tip.classList.remove("on"); canvas.style.cursor = ""; }
-  // backdrop flats: up near the hub camera, folded down (hidden) on the wide shot; they rise as the camera comes in
-  { const t = THREE.MathUtils.clamp(1 - (camera.position.distanceTo(EYE) - 20) / 120, 0, 1), e = t * t * (3 - 2 * t);
-    flats.scale.y = Math.max(e, 1e-3); flats.visible = e > 0.01; }
+  if (!SCROLL) stage(1);
   // building: lit from inside after dark, brighter while hovered; a faint warm glow on the foam
   const target = NIGHT ? (hoverB ? LAMP_ON * 1.6 : LAMP_ON * 0.12) : (hoverB ? 25 : 0);   // dark until you point at it
   lampNow += (target - lampNow) * (1 - Math.exp(-dt * 4));

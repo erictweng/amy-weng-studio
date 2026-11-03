@@ -59,7 +59,11 @@ for (let j = 0; j < G - 1; j++) for (let i = 0; i < G - 1; i++) {
 }
 
 const next = new Map();
-const tops = { pos: [], idx: [] }, walls = { pos: [], nrm: [], idx: [] };
+const tops = { pos: [], idx: [], key: [] }, walls = { pos: [], nrm: [], idx: [], key: [] };
+// build animation key per card: [level index k, distance from the building (0 if the card runs under it)]
+const BLD = (process.env.BLD || "-3.87,0.45").split(",").map(Number);
+let kMaxUsed = 0;
+const loopKey = (l, k) => { const d = inPoly(BLD[0], BLD[1], l.raw) ? 0 : Math.min(...l.raw.map((p) => Math.hypot(p[0] - BLD[0], p[1] - BLD[1]))); return [k, d]; };
 let loopsKept = 0, loopsDropped = 0;
 function rdp(pts, eps) {                              // closed loop -> simplified (keeps first point)
   if (pts.length < 8) return pts;
@@ -129,6 +133,8 @@ for (let k = 1; k <= nLev; k++) {
   const outers = loops.filter((l) => l.depth % 2 === 0), holesOf = outers.map(() => []);
   for (const l of loops) if (l.depth % 2 === 1 && l.parent) holesOf[outers.indexOf(l.parent)].push(l);
   const holes = loops.filter((l) => l.depth % 2 === 1);
+  for (const l of loops) { const pk = l.depth % 2 === 1 && l.parent ? l.parent : l; l.key = pk.key || (pk.key = loopKey(pk, k)); }
+  if (loops.length) kMaxUsed = k;
   // walls: the cut edge of this card, from L down one step, facing away from the land
   for (const l of loops) {
     const away = l.sA * (l.depth % 2 === 0 ? 1 : -1);    // outline: outward; hole: inward (towards the lower ground)
@@ -139,6 +145,7 @@ for (let k = 1; k <= nLev; k++) {
       const nx = ez / el * away, nz = -ex / el * away;
       const b = walls.pos.length / 3;
       walls.pos.push(p[0], L, p[1], q[0], L, q[1], q[0], L - STEP, q[1], p[0], L - STEP, p[1]);
+      for (let r_ = 0; r_ < 4; r_++) walls.key.push(l.key[0], l.key[1]);
       for (let r_ = 0; r_ < 4; r_++) walls.nrm.push(nx, 0, nz);
       // front face towards n: (q-p) x (down) has normal (-ez, 0, ex)*(-1)... check sign numerically
       const fx = ez * STEP, fz = -ex * STEP;                 // normal of triangle (p_top, q_top, q_bot) = (q-p) x (0,-STEP,0)
@@ -162,7 +169,7 @@ for (let k = 1; k <= nLev; k++) {
     if (Math.abs(r.ta - want) > 0.01 * want + 5) { r = tri(o.raw, holesOf[n].map((ho) => ho.raw)); fixed++;
       if (Math.abs(r.ta - want) > 0.01 * want + 5) console.log("STILL BAD L", L.toFixed(2), Math.round(r.ta), Math.round(want)); }
     const b = tops.pos.length / 3;
-    for (const v of r.all) tops.pos.push(v.x, L, v.y);
+    for (const v of r.all) { tops.pos.push(v.x, L, v.y); tops.key.push(o.key[0], o.key[1]); }
     for (const t of r.tris) {
       const [A1, B1, C1] = t.map((q) => r.all[q]);
       const ny = (C1.x - A1.x) * (B1.y - A1.y) - (B1.x - A1.x) * (C1.y - A1.y);   // y of (B-A)x(C-A) with (x, z) = (v.x, v.y)
@@ -172,8 +179,8 @@ for (let k = 1; k <= nLev; k++) {
 }
 function bbox(p) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, z] of p) { a = Math.min(a, x); b = Math.min(b, z); c = Math.max(c, x); d = Math.max(d, z); } return [a, b, c, d]; }
 
-const bufs = [new Float32Array(tops.pos), new Uint32Array(tops.idx), new Float32Array(walls.pos), new Float32Array(walls.nrm), new Uint32Array(walls.idx)];
-const header = JSON.stringify({ step: STEP, lvl0, box: BOX, levels: nLev, parts: ["tops.pos", "tops.idx", "walls.pos", "walls.nrm", "walls.idx"], lengths: bufs.map((b) => b.length) });
+const bufs = [new Float32Array(tops.pos), new Uint32Array(tops.idx), new Float32Array(walls.pos), new Float32Array(walls.nrm), new Uint32Array(walls.idx), new Float32Array(tops.key), new Float32Array(walls.key)];
+const header = JSON.stringify({ step: STEP, lvl0, box: BOX, levels: nLev, kMax: kMaxUsed, bld: BLD, parts: ["tops.pos", "tops.idx", "walls.pos", "walls.nrm", "walls.idx", "tops.key", "walls.key"], lengths: bufs.map((b) => b.length) });
 const hb = Buffer.from(header.padEnd(Math.ceil((header.length + 4) / 4) * 4 - 4));
 const out = Buffer.concat([Buffer.from(new Uint32Array([hb.length]).buffer), hb, ...bufs.map((b) => Buffer.from(b.buffer))]);
 fs.writeFileSync(path.join(DIR, "contours.bin"), out);
