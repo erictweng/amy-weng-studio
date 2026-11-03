@@ -41,6 +41,7 @@ const PAL = NIGHT ? {
   leaf: [0xa8b993, 0x98ad86, 0xb8c3a2], lichen: [0xa3ad7e, 0xb8b385, 0x91a275], pine: [0x86997e, 0x7c9177], trunk: col(0xcfbd9f),
 };
 scene.fog = new THREE.Fog(PAL.fog, 350, NIGHT ? 2200 : 3200);
+if (!Q.has("view")) { scene.fog.near = 170; scene.fog.far = NIGHT ? 700 : 900; }   // the world fades into haze beyond the frame
 
 // ---- camera (same view as the film's final frame; lens shift; cover-fit)
 const C = S.camera;
@@ -57,32 +58,22 @@ const BASE_Q_HUB = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix
 const HFOV = 2 * Math.atan(C.sensor_w_mm / 2 / C.lens_mm);
 // ---- scroll intro: the page scrolls the camera from the model on its table down into the hub
 const SCROLL = !Q.has("view") && Q.get("scroll") !== "0";
+const DOWNCAM = !Q.has("view");               // the downward hub (Eric); ?view=eye for the old eye-level hub
 const sm = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-// u: 0..0.05 load-in, ..0.3 showcase orbit around the building, 0.3..0.86 the world builds while the camera pulls
-// back and up, 0.86..1 down over the lake into the hub. (BC/BOARD_C filled in once the building is loaded.)
-const BC = new THREE.Vector3(-3.9, 14, 0.45), BOARD_C = new THREE.Vector3(22, -10, -7), OVER = new THREE.Vector3(220, 105, 225);
-const A_END = Math.atan2(OVER.z - BC.z, OVER.x - BC.x);
-function orbitPos(u, out) {                         // u in 0..0.3
-  const t = THREE.MathUtils.clamp(u / 0.3, 0, 1), e = t;
-  const a = A_END + 1.9 * (1 - e), r = 60 + 8 * e, h = 2 + 12 * e;
-  return out.set(BC.x + Math.cos(a) * r, BC.y + h, BC.z + Math.sin(a) * r);
-}
-let PULL = null;
+// u: 0..0.3 her building alone (name, about), 0.32..0.84 the world builds around it, ..1 settle into the hub.
+// One downward 3/4 camera the whole way (Eric: generated around the building, angled down, that's it): close on
+// the building at first, easing back a little as the world arrives, with a slow drift. The hub is the end pose.
+const BC = new THREE.Vector3(-3.9, 14, 0.45), HUB_T = new THREE.Vector3(14, -2, 4);
+const A_H = Math.atan2(EYE.z - BC.z, EYE.x - BC.x);  // look from the old hub side (across the lake)
+let DRIFT_T = 0;
 function introPose(u, outPos, outQ) {
-  let tgt;
-  if (u <= 0.3) { orbitPos(u, outPos); tgt = BC.clone(); }
-  else {
-    if (!PULL) { const o = orbitPos(0.3, new THREE.Vector3()), d = new THREE.Vector3(Math.cos(A_END), 0, Math.sin(A_END));
-      PULL = new THREE.CatmullRomCurve3([orbitPos(0.25, new THREE.Vector3()), o, o.clone().addScaledVector(d, 70).add(new THREE.Vector3(0, 40, 0)),
-        OVER.clone(), new THREE.Vector3(150, 46, 168), new THREE.Vector3(85, 6, 118), EYE.clone()], false, "centripetal"); }
-    // map u 0.3..1 onto the curve from its 2nd point (the orbit end) to the hub
-    const t = (u - 0.3) / 0.7, n = PULL.points.length - 1, k0 = 1 / n;
-    PULL.getPoint(k0 + (1 - k0) * t, outPos);
-    const hubT = EYE.clone().addScaledVector(FWD, 100);
-    tgt = BC.clone().lerp(BOARD_C, sm(0.3, 0.6, u)).lerp(hubT, sm(0.8, 1, u));
-  }
-  const m = new THREE.Matrix4().lookAt(outPos, tgt, new THREE.Vector3(0, 1, 0)); outQ.setFromRotationMatrix(m);
-  outQ.slerp(BASE_Q_HUB, sm(0.9, 1, u));
+  const e = sm(0.3, 0.92, u);
+  const az = A_H - 0.42 * (1 - u) + 0.035 * Math.sin(DRIFT_T * 0.07);
+  const pitch = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(30, 40, e)), r = THREE.MathUtils.lerp(64, 128, e);
+  const tgt = BC.clone().lerp(HUB_T, e);
+  outPos.set(Math.cos(az) * Math.cos(pitch), Math.sin(pitch), Math.sin(az) * Math.cos(pitch)).multiplyScalar(r).add(tgt);
+  outQ.setFromRotationMatrix(new THREE.Matrix4().lookAt(outPos, tgt, new THREE.Vector3(0, 1, 0)));
+  return tgt;
 }
 function fit() {
   const w = innerWidth, h = innerHeight, a = w / h;
@@ -509,13 +500,13 @@ function stage(b) {
   if (b === lastB) return; lastB = b;
   UB.uBuild.value = b;
   const pe = sm(0, 0.06, b);
-  plinth.visible = pe > 0.001;
+  plinth.visible = !DOWNCAM && pe > 0.001;
   plinth.scale.set(0.08 + 0.92 * pe, 1, 0.08 + 0.92 * pe);
   plinth.position.x = THREE.MathUtils.lerp(bC.x, (BOX[0] + BOX[1]) / 2, pe); plinth.position.z = THREE.MathUtils.lerp(bC.z, (BOX[2] + BOX[3]) / 2, pe);
-  table.position.y = THREE.MathUtils.lerp(bBox.min.y - 0.6, tableY, sm(0, 0.05, b));
+  table.position.y = THREE.MathUtils.lerp(bBox.min.y - 0.6, DOWNCAM ? hdr.lvl0 - 0.4 : tableY, sm(0, 0.04, b));
   const we = sm(0.3, 0.55, b);
   resin.visible = we > 0.001; resin.position.y = THREE.MathUtils.lerp(hdr.lvl0, W.water_y, we);
-  const fe = sm(0.86, 1, b); flats.scale.y = Math.max(fe, 1e-3); flats.visible = fe > 0.01;
+  const fe = sm(0.86, 1, b); flats.scale.y = Math.max(fe, 1e-3); flats.visible = !DOWNCAM && fe > 0.01;
   const k = sm(0.05, 0.7, b);
   sky.material.uniforms.hor.value.copy(STUDIO.hor).lerp(PAL.hor, k); sky.material.uniforms.zen.value.copy(STUDIO.zen).lerp(PAL.zen, k);
   sky.material.uniforms.night.value = NIGHT ? k : 0;
@@ -532,11 +523,12 @@ function tick() {
   if (SCROLL) {
     loadT = Math.min(1, loadT + dt / 2.0);                                      // 2 s load-in settle
     const pT = scrollP(); pS += (pT - pS) * (1 - Math.exp(-dt * 5));
-    const u = 0.05 * (1 - (1 - loadT) ** 3) + 0.95 * pS;
-    introPose(u, camera.position, BASE_Q);
-    hubE = sm(0.9, 1, u); SHIFT_E = hubE; applyProj();
+    DRIFT_T += dt;
+    const u = 0.04 * (1 - (1 - loadT) ** 3) + 0.96 * pS;
+    const tgt = introPose(u, camera.position, BASE_Q);
+    hubE = sm(0.9, 1, u); SHIFT_E = 0; applyProj();
     stage(THREE.MathUtils.clamp((u - 0.32) / 0.52, 0, 1));
-    if (FX) FX.focusOn(bC.clone().lerp(BOARD_C, sm(0.3, 0.55, u)).lerp(FOCUS, sm(0.8, 1, u)), 0.3 - 0.08 * sm(0.3, 0.55, u) - 0.02 * hubE);
+    if (FX) FX.focusOn(tgt, 0.2);
     document.body.style.setProperty("--p", pS.toFixed(4));
     texts(pS, hubE);
   }
@@ -545,6 +537,7 @@ function tick() {
   camera.quaternion.copy(BASE_Q).premultiply(qb).premultiply(qa);
   if (needPick && hubE > 0.98) { needPick = false; pick(); } else if (hubE <= 0.98 && hoverB) { hoverB = false; tip.classList.remove("on"); canvas.style.cursor = ""; }
   if (!SCROLL) stage(1);
+  if (!SCROLL && DOWNCAM) { DRIFT_T += dt; const tgt = introPose(1, camera.position, BASE_Q); SHIFT_E = 0; applyProj(); if (FX) FX.focusOn(tgt, 0.2); }
   // building: lit from inside after dark, brighter while hovered; a faint warm glow on the foam
   const target = NIGHT ? (hoverB ? LAMP_ON * 1.6 : LAMP_ON * 0.12) : (hoverB ? 25 : 0);   // dark until you point at it
   lampNow += (target - lampNow) * (1 - Math.exp(-dt * 4));
