@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio · Amy's portfolio</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg: #f3f1ec; --ink: #24221e; --mute: #8a857b; --line: #dedad1; --card: #fff; --accent: #2f6b4f; --warn: #a4562b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.45 "Avenir Next", "Helvetica Neue", system-ui, sans-serif; }
+  body { display: grid; grid-template-columns: 1fr 380px; height: 100vh; }
+  #stage { display: flex; flex-direction: column; min-width: 0; }
+  #bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  #bar .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  #bar .seg button { border: 0; background: transparent; padding: 5px 11px; cursor: pointer; color: var(--mute); font: inherit; }
+  #bar .seg button.on { background: var(--card); color: var(--ink); }
+  #bar .seg button:disabled { opacity: .4; cursor: default; }
+  #q { flex: 0 0 170px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: 12px ui-monospace, Menlo, monospace; }
+  #bar .sp { flex: 1; }
+  #bar .meta { color: var(--mute); font-size: 12px; }
+  .icon { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 5px 9px; cursor: pointer; font: inherit; }
+  #frames { flex: 1; display: grid; grid-template-columns: 1fr; gap: 1px; background: var(--line); min-height: 0; }
+  #frames.split { grid-template-columns: 1fr 1fr; }
+  .pane { position: relative; background: #e9ecee; min-width: 0; }
+  .pane iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .pane .tag { position: absolute; z-index: 2; top: 10px; left: 10px; padding: 3px 9px; border-radius: 99px; font-size: 11px;
+               letter-spacing: .08em; text-transform: uppercase; background: #fffd; color: var(--ink); pointer-events: none; }
+  .pane.preview .tag { background: var(--accent); color: #fff; }
+  .pane[hidden] { display: none; }
+
+  #side { display: flex; flex-direction: column; border-left: 1px solid var(--line); background: #faf9f6; min-height: 0; }
+  #side header { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+  #side header h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  #side header p { margin: 2px 0 0; color: var(--mute); font-size: 12px; }
+  #log { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .m { max-width: 100%; white-space: pre-wrap; word-wrap: break-word; }
+  .m.user { align-self: flex-end; background: var(--ink); color: #fff; padding: 8px 11px; border-radius: 12px 12px 3px 12px; max-width: 88%; }
+  .m.agent { background: var(--card); border: 1px solid var(--line); padding: 8px 11px; border-radius: 12px 12px 12px 3px; }
+  .m.tool { color: var(--mute); font-size: 12px; padding-left: 4px; }
+  .m.tool b { font-weight: 500; color: #5d594f; }
+  .m.sys { color: var(--mute); font-size: 12px; text-align: center; }
+  .m.err { color: var(--warn); font-size: 13px; background: #fbefe7; border-radius: 8px; padding: 6px 9px; }
+  .m.ok { color: var(--accent); font-size: 12px; text-align: center; }
+  .dots::after { content: "…"; animation: d 1.2s steps(4) infinite; display: inline-block; width: 1.2em; overflow: hidden; vertical-align: bottom; }
+  @keyframes d { from { width: 0 } to { width: 1.2em } }
+
+  #pending { display: none; margin: 0 14px 10px; padding: 10px 12px; border: 1px solid #b8d3c3; background: #eef6f1; border-radius: 10px; }
+  #pending.on { display: block; }
+  #pending .t { font-weight: 600; margin-bottom: 4px; }
+  #pending ul { margin: 0 0 8px; padding: 0; list-style: none; font: 12px ui-monospace, Menlo, monospace; color: #4b5a51; }
+  #pending ul span.a { color: var(--accent); } #pending ul span.d { color: var(--warn); }
+  #pending .row { display: flex; gap: 8px; }
+  #pending button { flex: 1; padding: 7px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); cursor: pointer; font: inherit; font-weight: 600; }
+  #pending button.keep { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #pending details { margin-top: 8px; } #pending summary { cursor: pointer; color: var(--mute); font-size: 12px; }
+  #pending pre { max-height: 260px; overflow: auto; font: 11px/1.4 ui-monospace, Menlo, monospace; background: #fff; border: 1px solid var(--line); padding: 8px; border-radius: 6px; }
+  #pending pre .a { color: #1f6a3f; } #pending pre .d { color: #a33b2b; } #pending pre .h { color: #6c6aa8; }
+
+  form { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 12px; border-top: 1px solid var(--line); }
+  textarea { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--card); }
+  textarea:focus { outline: 2px solid #b8d3c3; }
+  form .row { display: flex; gap: 8px; align-items: center; }
+  form .hint { color: var(--mute); font-size: 11px; flex: 1; }
+  #send { padding: 7px 16px; border-radius: 8px; border: 0; background: var(--ink); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  #send:disabled { opacity: .4; cursor: default; }
+  #stop { display: none; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); cursor: pointer; font: inherit; }
+  body.busy #stop { display: inline-block; }
+  #hist { border-top: 1px solid var(--line); padding: 8px 14px; max-height: 150px; overflow-y: auto; font-size: 12px; }
+  #hist summary { cursor: pointer; color: var(--mute); }
+  #hist li { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; }
+  #hist li code { color: var(--mute); }
+  #hist li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #hist li button { border: 0; background: none; color: var(--warn); cursor: pointer; font: inherit; font-size: 12px; }
+  #hist ul { list-style: none; margin: 6px 0 0; padding: 0; }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; } #side { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<main id="stage">
+  <div id="bar">
+    <div class="seg" id="view">
+      <button data-v="split">Side by side</button><button data-v="live">Live</button><button data-v="preview">Preview</button>
+    </div>
+    <input id="q" value="?scroll=0" title="Page options for both views, e.g. ?scroll=0  ?night=1  (empty = scroll intro)">
+    <button class="icon" id="reload" title="Reload both views">↻</button>
+    <span class="sp"></span>
+    <span class="meta" id="meta"></span>
+  </div>
+  <div id="frames">
+    <section class="pane live"><span class="tag">Live</span><iframe id="f-live" title="Live site"></iframe></section>
+    <section class="pane preview" hidden><span class="tag">Preview</span><iframe id="f-prev" title="Preview of the change"></iframe></section>
+  </div>
+</main>
+<aside id="side">
+  <header><h1>Studio</h1><p>Ask for a change to Amy's model page. You'll see it in Preview first.</p></header>
+  <div id="log"></div>
+  <div id="pending">
+    <div class="t">Change ready in Preview</div>
+    <ul id="files"></ul>
+    <div class="row"><button class="keep" id="keep">Keep (go live)</button><button id="undo">Undo</button></div>
+    <details><summary>Show the code diff</summary><pre id="diff"></pre></details>
+  </div>
+  <form id="f">
+    <textarea id="txt" placeholder="e.g. make the grass a bit greener, or slow the camera drift by half"></textarea>
+    <div class="row"><span class="hint" id="hint">Enter to send · Shift+Enter for a new line</span><button type="button" id="stop">Stop</button><button id="send">Send</button></div>
+  </form>
+  <details id="hist"><summary>Kept changes</summary><ul id="hlist"></ul></details>
+</aside>
+<script>
+const $ = (s) => document.querySelector(s);
+const TOKEN = new URLSearchParams(location.search).get("token");
+const hdrs = { "Content-Type": "application/json", ...(TOKEN ? { "X-Studio-Token": TOKEN } : {}) };
+const tq = TOKEN ? "token=" + encodeURIComponent(TOKEN) : "";
+const LIVE = `${location.protocol}//${location.hostname}:4510/model/`;
+let seq = 0, view = "live", hasPending = false, busy = false, waitEl = null;
+
+function frameUrl(base, extra) {
+  const q = $("#q").value.trim().replace(/^\?/, "");
+  const parts = [q, "_=" + Date.now(), extra].filter(Boolean).join("&");
+  return base + "?" + parts;
+}
+function loadLive() { $("#f-live").src = frameUrl(LIVE); }
+function loadPrev() { $("#f-prev").src = frameUrl("/preview/model/", tq); }
+function setView(v) {
+  if (!hasPending && v !== "live") v = "live";
+  view = v;
+  document.querySelectorAll("#view button").forEach((b) => { b.classList.toggle("on", b.dataset.v === v); b.disabled = !hasPending && b.dataset.v !== "live"; });
+  $(".pane.live").hidden = v === "preview"; $(".pane.preview").hidden = v === "live";
+  $("#frames").classList.toggle("split", v === "split");
+}
+document.querySelectorAll("#view button").forEach((b) => (b.onclick = () => setView(b.dataset.v)));
+$("#reload").onclick = () => { loadLive(); if (hasPending) loadPrev(); };
+$("#q").onchange = $("#reload").onclick;
+
+function add(cls, html) {
+  const d = document.createElement("div"); d.className = "m " + cls; d.innerHTML = html; $("#log").appendChild(d);
+  $("#log").scrollTop = 1e9; return d;
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const VERB = { Read: "Reading", Edit: "Editing", MultiEdit: "Editing", Write: "Writing", Grep: "Searching", Glob: "Looking for" };
+function render(e) {
+  if (waitEl && e.kind !== "tool") { waitEl.remove(); waitEl = null; }
+  switch (e.kind) {
+    case "user": add("user", esc(e.text)); break;
+    case "agent": add("agent", esc(e.text)); break;
+    case "tool": add("tool", `${VERB[e.name] || e.name} <b>${esc(e.target)}</b>`); break;
+    case "status": if (e.text !== "Agent started") add("sys", esc(e.text)); break;
+    case "warn": case "error": add("err", esc(e.text)); break;
+    case "done": add("sys", e.changed ? `Done in ${e.secs}s · ${e.files.length} file${e.files.length === 1 ? "" : "s"} changed` : `Done in ${e.secs}s · no files changed`); break;
+    case "kept": add("ok", `Kept: live now has this change (${esc(e.sha)})`); break;
+    case "undone": add("sys", "Undone: preview is back to the live version"); break;
+    case "reverted": add("ok", `Reverted ${esc(e.sha)} (new commit ${esc(e.by)})`); break;
+  }
+}
+function diffHtml(d) {
+  return esc(d).split("\n").map((l) => l.startsWith("+") && !l.startsWith("+++") ? `<span class="a">${l}</span>` :
+    l.startsWith("-") && !l.startsWith("---") ? `<span class="d">${l}</span>` : l.startsWith("@@") ? `<span class="h">${l}</span>` : l).join("\n");
+}
+let lastPendingKey = "";
+async function poll() {
+  try {
+    const r = await fetch(`/api/state?since=${seq}`, { headers: hdrs, cache: "no-store" });
+    const s = await r.json();
+    for (const e of s.events) { if (seq && e.seq <= seq) continue; render(e); }
+    const first = seq === 0; seq = s.seq;
+    busy = s.busy; document.body.classList.toggle("busy", busy); $("#send").disabled = busy;
+    if (busy && !waitEl) waitEl = add("sys dots", "Working");
+    if (!busy && waitEl) { waitEl.remove(); waitEl = null; }
+    $("#meta").textContent = `live ${s.live_sha}` + (s.session ? " · agent remembers this conversation" : "");
+    const p = s.pending, key = p ? JSON.stringify(p.files) + p.diff.length : "";
+    if (!busy) {
+      hasPending = !!p;
+      $("#pending").classList.toggle("on", hasPending);
+      if (p) {
+        $("#files").innerHTML = p.files.map((f) => `<li>${esc(f.path.replace(/^site\/model\//, ""))} <span class="a">+${f.add}</span> <span class="d">−${f.del}</span></li>`).join("");
+        $("#diff").innerHTML = diffHtml(p.diff);
+      }
+      if (key !== lastPendingKey) {
+        lastPendingKey = key;
+        if (p) { loadPrev(); setView("split"); } else setView("live");
+        if (!first && !p) loadLive();
+      }
+    }
+    $("#hlist").innerHTML = s.history.map((h) => `<li><code>${esc(h.sha)}</code><span title="${esc(h.title)}">${esc(h.title)}</span>` +
+      (h.reverted_by ? `<em>reverted</em>` : `<button data-sha="${esc(h.sha)}">Revert</button>`) + "</li>").join("") || "<li><span>None yet</span></li>";
+  } catch (err) { $("#meta").textContent = "studio offline, retrying…"; }
+  setTimeout(poll, busy ? 700 : 1500);
+}
+async function post(path, body = {}) {
+  const r = await fetch(path, { method: "POST", headers: hdrs, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) add("err", esc(j.error || r.statusText));
+  return r.ok;
+}
+$("#f").onsubmit = async (e) => {
+  e.preventDefault(); const t = $("#txt").value.trim(); if (!t || busy) return;
+  $("#send").disabled = true;
+  if (await post("/api/prompt", { text: t })) $("#txt").value = "";
+  else $("#send").disabled = false;
+};
+$("#txt").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#f").requestSubmit(); } };
+$("#stop").onclick = () => post("/api/stop");
+$("#keep").onclick = async () => { $("#keep").disabled = true; await post("/api/keep"); $("#keep").disabled = false; };
+$("#undo").onclick = async () => { if (confirm("Throw away the change in Preview?")) await post("/api/undo"); };
+$("#hlist").onclick = async (e) => {
+  const sha = e.target.dataset && e.target.dataset.sha;
+  if (sha && confirm(`Revert ${sha} on the live site?`)) { await post("/api/revert", { sha }); loadLive(); }
+};
+loadLive(); setView("live"); poll();
+</script>
+</body>
+</html>

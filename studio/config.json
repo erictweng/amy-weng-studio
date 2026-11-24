@@ -1,0 +1,7 @@
+{
+  "stage_dir": "~/projects/scroll-video-sites-studio",
+  "scope": "site/model/",
+  "allowed_logins": ["erictweng@gmail.com"],
+  "live_port": 4510,
+  "studio_port": 4512
+}
