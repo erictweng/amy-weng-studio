@@ -64,6 +64,27 @@ const tops = { pos: [], idx: [], key: [] }, walls = { pos: [], nrm: [], idx: [],
 const BLD = (process.env.BLD || "-3.87,0.45").split(",").map(Number);
 let kMaxUsed = 0;
 const loopKey = (l, k) => { const d = inPoly(BLD[0], BLD[1], l.raw) ? 0 : Math.min(...l.raw.map((p) => Math.hypot(p[0] - BLD[0], p[1] - BLD[1]))); return [k, d]; };
+// TILE > 0 (default 16 m): cards are cut into sheets on a world grid, each keyed by its own distance from the
+// building (sheet centre; walls by the sheet their top edge sits on). TILE=0 = the old one-key-per-card build.
+const TILE = +(process.env.TILE ?? 16);
+let fullTiles = 0, edgeTiles = 0;
+// Sheets get bigger away from the building (quadtree: a cell is split while its nearest point is within
+// SPLIT[size] metres of the building), so the far board, mostly lost in the haze, stays cheap.
+const BIG = TILE * 16, SPLIT = { [TILE * 16]: 460, [TILE * 4]: 210 };
+function leafCells(x0, z0, s, out) {
+  const nx = Math.max(x0, Math.min(BLD[0], x0 + s)), nz = Math.max(z0, Math.min(BLD[1], z0 + s));
+  if (s > TILE && Math.hypot(nx - BLD[0], nz - BLD[1]) < SPLIT[s]) { const h = s / 4;
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) leafCells(x0 + i * h, z0 + j * h, h, out); }
+  else out.push([x0, z0, s]);
+  return out;
+}
+function leafAt(x, z) {
+  let s = BIG, x0 = Math.floor(x / s) * s, z0 = Math.floor(z / s) * s;
+  for (;;) { const nx = Math.max(x0, Math.min(BLD[0], x0 + s)), nz = Math.max(z0, Math.min(BLD[1], z0 + s));
+    if (s > TILE && Math.hypot(nx - BLD[0], nz - BLD[1]) < SPLIT[s]) { s /= 4; x0 += Math.min(3, Math.floor((x - x0) / s)) * s; z0 += Math.min(3, Math.floor((z - z0) / s)) * s; } else return [x0, z0, s]; }
+}
+const tileKey = (k, x0, z0, s) => [k, Math.hypot(x0 + s / 2 - BLD[0], z0 + s / 2 - BLD[1])];
+const wallKey = (k, x, z, l) => { if (!TILE) return l.key; const [x0, z0, s] = leafAt(x, z); return tileKey(k, x0, z0, s); };
 let loopsKept = 0, loopsDropped = 0;
 function rdp(pts, eps) {                              // closed loop -> simplified (keeps first point)
   if (pts.length < 8) return pts;
@@ -140,16 +161,32 @@ for (let k = 1; k <= nLev; k++) {
     const away = l.sA * (l.depth % 2 === 0 ? 1 : -1);    // outline: outward; hole: inward (towards the lower ground)
     const pts = l.pts;
     for (let s_ = 0; s_ < pts.length; s_++) {
-      const p = pts[s_], q = pts[(s_ + 1) % pts.length];
+      const p0 = pts[s_], q0 = pts[(s_ + 1) % pts.length];
+      // cut the edge where it crosses sheet lines, so each piece of wall drops with the sheet above it
+      const ts = [0, 1];
+      if (TILE) for (const ax of [0, 1]) {
+        const a = p0[ax], b = q0[ax]; if (a === b) continue;
+        for (let g = Math.ceil(Math.min(a, b) / TILE) * TILE; g < Math.max(a, b); g += TILE) { const t = (g - a) / (b - a); if (t > 1e-6 && t < 1 - 1e-6) ts.push(t); }
+      }
+      ts.sort((a, b) => a - b);
+      if (TILE) {            // keep only the cuts where the sheet actually changes (big sheets far out)
+        const cell = (t0, t1) => { const tm = (t0 + t1) / 2; return leafAt(p0[0] + tm * (q0[0] - p0[0]), p0[1] + tm * (q0[1] - p0[1])).join(","); };
+        for (let c_ = ts.length - 2; c_ >= 1; c_--) if (cell(ts[c_ - 1], ts[c_]) === cell(ts[c_], ts[c_ + 1])) ts.splice(c_, 1);
+      }
+      for (let c_ = 0; c_ < ts.length - 1; c_++) {
+      const lp = (t) => [p0[0] + t * (q0[0] - p0[0]), p0[1] + t * (q0[1] - p0[1])];
+      const p = lp(ts[c_]), q = lp(ts[c_ + 1]);
       const ex = q[0] - p[0], ez = q[1] - p[1], el = Math.hypot(ex, ez) || 1;
       const nx = ez / el * away, nz = -ex / el * away;
+      const key = wallKey(k, (p[0] + q[0]) / 2 - nx * 1e-3, (p[1] + q[1]) / 2 - nz * 1e-3, l);   // nudged onto the land side
       const b = walls.pos.length / 3;
       walls.pos.push(p[0], L, p[1], q[0], L, q[1], q[0], L - STEP, q[1], p[0], L - STEP, p[1]);
-      for (let r_ = 0; r_ < 4; r_++) walls.key.push(l.key[0], l.key[1]);
+      for (let r_ = 0; r_ < 4; r_++) walls.key.push(key[0], key[1]);
       for (let r_ = 0; r_ < 4; r_++) walls.nrm.push(nx, 0, nz);
       // front face towards n: (q-p) x (down) has normal (-ez, 0, ex)*(-1)... check sign numerically
       const fx = ez * STEP, fz = -ex * STEP;                 // normal of triangle (p_top, q_top, q_bot) = (q-p) x (0,-STEP,0)
       if (fx * nx + fz * nz >= 0) walls.idx.push(b, b + 1, b + 2, b, b + 2, b + 3); else walls.idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+      }
     }
   }
   const unassigned = holes.length - holesOf.reduce((a, x) => a + x.length, 0);
@@ -168,20 +205,75 @@ for (let k = 1; k <= nLev; k++) {
     let r = tri(o.pts, holesOf[n].map((ho) => ho.pts));
     if (Math.abs(r.ta - want) > 0.01 * want + 5) { r = tri(o.raw, holesOf[n].map((ho) => ho.raw)); fixed++;
       if (Math.abs(r.ta - want) > 0.01 * want + 5) console.log("STILL BAD L", L.toFixed(2), Math.round(r.ta), Math.round(want)); }
-    const b = tops.pos.length / 3;
-    for (const v of r.all) { tops.pos.push(v.x, L, v.y); tops.key.push(o.key[0], o.key[1]); }
-    for (const t of r.tris) {
+    if (!TILE) {
+      const b = tops.pos.length / 3;
+      for (const v of r.all) { tops.pos.push(v.x, L, v.y); tops.key.push(o.key[0], o.key[1]); }
+      for (const t of r.tris) {
+        const [A1, B1, C1] = t.map((q) => r.all[q]);
+        const ny = (C1.x - A1.x) * (B1.y - A1.y) - (B1.x - A1.x) * (C1.y - A1.y);   // y of (B-A)x(C-A) with (x, z) = (v.x, v.y)
+        if (ny >= 0) tops.idx.push(b + t[0], b + t[1], b + t[2]); else tops.idx.push(b + t[0], b + t[2], b + t[1]);
+      }
+      return;
+    }
+    // Split the card into TILE x TILE sheets on a world grid (Eric: the big bottom cards appeared all at once).
+    // Each sheet gets its own build key (distance of the sheet from the building), so every layer is laid
+    // sheet by sheet outwards. A sheet the card covers completely becomes one quad.
+    const bins = new Map();
+    r.tris.forEach((t, n) => {
       const [A1, B1, C1] = t.map((q) => r.all[q]);
-      const ny = (C1.x - A1.x) * (B1.y - A1.y) - (B1.x - A1.x) * (C1.y - A1.y);   // y of (B-A)x(C-A) with (x, z) = (v.x, v.y)
-      if (ny >= 0) tops.idx.push(b + t[0], b + t[1], b + t[2]); else tops.idx.push(b + t[0], b + t[2], b + t[1]);
+      const ti0 = Math.floor(Math.min(A1.x, B1.x, C1.x) / BIG), ti1 = Math.floor(Math.max(A1.x, B1.x, C1.x) / BIG);
+      const tj0 = Math.floor(Math.min(A1.y, B1.y, C1.y) / BIG), tj1 = Math.floor(Math.max(A1.y, B1.y, C1.y) / BIG);
+      for (let tj = tj0; tj <= tj1; tj++) for (let ti = ti0; ti <= ti1; ti++) {
+        const id = ti + "," + tj; if (!bins.has(id)) bins.set(id, []); bins.get(id).push(n);
+      }
+    });
+    for (const [id, list] of bins) {
+      const [bi, bj] = id.split(",").map(Number);
+      const big = [];
+      for (const n of list) { const poly = clipRect(r.tris[n].map((q) => [r.all[q].x, r.all[q].y]), bi * BIG, bi * BIG + BIG, bj * BIG, bj * BIG + BIG); if (poly.length >= 3) big.push(poly); }
+      if (!big.length) continue;
+      for (const [x0, z0, s] of leafCells(bi * BIG, bj * BIG, BIG, [])) {
+        const x1 = x0 + s, z1 = z0 + s;
+        const pieces = []; let pa = 0;
+        for (const bp of big) {
+          const poly = clipRect(bp, x0, x1, z0, z1);
+          if (poly.length < 3) continue;
+          const a_ = Math.abs(area(poly)); if (a_ < 1e-4) continue;
+          pieces.push(poly); pa += a_;
+        }
+        if (!pieces.length) continue;
+        const key = tileKey(k, x0, z0, s);
+        const emit = (poly) => {
+          const b = tops.pos.length / 3;
+          for (const [x, z] of poly) { tops.pos.push(x, L, z); tops.key.push(key[0], key[1]); }
+          const up = area(poly) < 0;          // (x, z) winding that faces +y
+          for (let q = 1; q < poly.length - 1; q++) if (up) tops.idx.push(b, b + q, b + q + 1); else tops.idx.push(b, b + q + 1, b + q);
+        };
+        if (Math.abs(pa - s * s) < 1e-3 * s * s) { emit([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]); fullTiles++; }
+        else { pieces.forEach(emit); edgeTiles++; }
+      }
     }
   });
+}
+// Sutherland-Hodgman: convex polygon (a clipped triangle) against an axis-aligned rectangle
+function clipRect(poly, x0, x1, z0, z1) {
+  const cut = (P, inside, hit) => { const out = []; for (let k = 0; k < P.length; k++) {
+    const a = P[k], b = P[(k + 1) % P.length], ia = inside(a), ib = inside(b);
+    if (ia) out.push(a); if (ia !== ib) out.push(hit(a, b)); } return out; };
+  const lerpX = (v) => (a, b) => { const t = (v - a[0]) / (b[0] - a[0]); return [v, a[1] + t * (b[1] - a[1])]; };
+  const lerpZ = (v) => (a, b) => { const t = (v - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), v]; };
+  let P = poly;
+  P = cut(P, (p) => p[0] >= x0, lerpX(x0)); if (P.length < 3) return [];
+  P = cut(P, (p) => p[0] <= x1, lerpX(x1)); if (P.length < 3) return [];
+  P = cut(P, (p) => p[1] >= z0, lerpZ(z0)); if (P.length < 3) return [];
+  P = cut(P, (p) => p[1] <= z1, lerpZ(z1));
+  return P;
 }
 function bbox(p) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, z] of p) { a = Math.min(a, x); b = Math.min(b, z); c = Math.max(c, x); d = Math.max(d, z); } return [a, b, c, d]; }
 
 const bufs = [new Float32Array(tops.pos), new Uint32Array(tops.idx), new Float32Array(walls.pos), new Float32Array(walls.nrm), new Uint32Array(walls.idx), new Float32Array(tops.key), new Float32Array(walls.key)];
-const header = JSON.stringify({ step: STEP, lvl0, box: BOX, levels: nLev, kMax: kMaxUsed, bld: BLD, parts: ["tops.pos", "tops.idx", "walls.pos", "walls.nrm", "walls.idx", "tops.key", "walls.key"], lengths: bufs.map((b) => b.length) });
+const header = JSON.stringify({ step: STEP, lvl0, box: BOX, levels: nLev, kMax: kMaxUsed, bld: BLD, tile: TILE, parts: ["tops.pos", "tops.idx", "walls.pos", "walls.nrm", "walls.idx", "tops.key", "walls.key"], lengths: bufs.map((b) => b.length) });
 const hb = Buffer.from(header.padEnd(Math.ceil((header.length + 4) / 4) * 4 - 4));
 const out = Buffer.concat([Buffer.from(new Uint32Array([hb.length]).buffer), hb, ...bufs.map((b) => Buffer.from(b.buffer))]);
 fs.writeFileSync(path.join(DIR, "contours.bin"), out);
-console.log(`step ${STEP} m, ${nLev} levels, loops kept ${loopsKept} dropped ${loopsDropped}, top tris ${tops.idx.length / 3}, wall tris ${walls.idx.length / 3}, ${(out.length / 1e6).toFixed(1)} MB`);
+console.log(`step ${STEP} m, ${nLev} levels, loops kept ${loopsKept} dropped ${loopsDropped}, top tris ${tops.idx.length / 3}, wall tris ${walls.idx.length / 3}, ${(out.length / 1e6).toFixed(1)} MB` + (TILE ? `, ${TILE} m sheets: ${fullTiles} whole + ${edgeTiles} edge` : ""));

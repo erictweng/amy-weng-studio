@@ -129,10 +129,13 @@ hdr.parts.forEach((name, k) => {
 const STEP = hdr.step;
 // ---- world-building animation: uBuild 0 -> 1 places every card by hand (bottom layers first, rippling out from
 // the building), then trees, the resin pour and the mountain flats. Cards drop ~3 m and settle, fading in by dither.
-const UB = { uBuild: { value: SCROLL ? 0 : 1 }, uKMax: { value: hdr.kMax || hdr.levels } };
+const UB = { uBuild: { value: SCROLL ? 0 : 1 }, uKMax: { value: hdr.kMax || hdr.levels }, uSheets: { value: hdr.tile ? 1 : 0 } };
 const BUILD_VS = `
-  uniform float uBuild, uKMax; attribute vec2 aKey; varying float vBp;
-  float bT(vec2 k){ return .5 * ((k.x - 1.) + 1.5 * min(k.y / 220., 1.)) / uKMax; }   // cards: 0 .. ~0.52`;
+  uniform float uBuild, uKMax, uSheets; attribute vec2 aKey; varying float vBp;
+  // cards: 0 .. ~0.5. Sheets (16 m pieces near the building): laid outwards (the framed ground, ~170 m, over the first ~45%) while each
+  // spot still stacks bottom-up; the old one-key-per-card files keep the old timing.
+  float bT(vec2 k){ return uSheets > .5 ? .5 * (.55 * (k.x - 1.) / uKMax + .45 * min(k.y / 170., 1.))
+                                        : .5 * ((k.x - 1.) + 1.5 * min(k.y / 220., 1.)) / uKMax; }`;
 const BUILD_MOVE = `
   float bp = clamp((uBuild - bT(aKey)) / .06, 0., 1.); vBp = bp;
   if (bp <= 0.) transformed = vec3(0., -500., 0.);
@@ -177,6 +180,7 @@ function cardMaterial(kind) {
         diffuseColor.rgb += .06 * smoothstep(.95, 1., g);
         diffuseColor.rgb *= layerTint(vWp.y - .5 * uStep);`}`);
     if (REAL) cardRealism(sh, kind);
+    if (kind === "top" && !Q.has("nograss")) grassShader(sh);
   };
   m.customProgramCacheKey = () => "card_" + kind + REAL;
   return m;
@@ -203,6 +207,77 @@ function heightAt(x, z) {
   return W.hmin + HU[j * N + i] / 65535 * (W.hmax - W.hmin);
 }
 const snap = (y) => hdr.lvl0 + Math.floor((y - hdr.lvl0) / STEP + 1e-4) * STEP;   // top of the card under a point
+const BLD_XZ = hdr.bld || [-3.87, 0.45];
+
+// ---- grass mats (Eric: the flat ground read as a plain brown area). Model makers lay static-grass mats and
+// flock patches on the flat parts of a contour model. Mask: flat (under ~1.5 cards of relief within ~7 m),
+// above the shore, clear of her building's base. The shader cuts it into irregular patches and lays them
+// after the cards, outwards from the building.
+const GR = (() => {
+  const n = 512, [x0, x1, z0, z1] = BOX_ALL(), sx = (x1 - x0) / n, sz = (z1 - z0) / n;
+  const hh = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) hh[j * n + i] = heightAt(x0 + (i + 0.5) * sx, z0 + (j + 0.5) * sz);
+  const r = Math.max(1, Math.round(7 / sx)), m = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    let lo = 1e9, hi = -1e9;
+    for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) {
+      const ii = Math.min(n - 1, Math.max(0, i + a)), jj = Math.min(n - 1, Math.max(0, j + b)), v = hh[jj * n + ii];
+      if (v < lo) lo = v; if (v > hi) hi = v;
+    }
+    const x = x0 + (i + 0.5) * sx, z = z0 + (j + 0.5) * sz, h = hh[j * n + i];
+    const flat = 1 - THREE.MathUtils.smoothstep(hi - lo, 0.8, 1.6);
+    const dry = THREE.MathUtils.smoothstep(h, W.water_y + 0.6, W.water_y + 1.6);
+    const clear = THREE.MathUtils.smoothstep(Math.hypot(x - BLD_XZ[0], z - BLD_XZ[1]), 13, 20);
+    m[j * n + i] = flat * dry * clear;
+  }
+  const d8 = new Uint8Array(n * n);                     // soften a little (box blur r=1)
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    let s = 0, c = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < n && jj < n) { s += m[jj * n + ii]; c++; } }
+    d8[j * n + i] = Math.round(255 * s / c);
+  }
+  const tex = new THREE.DataTexture(d8, n, n, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  return { tex, box: new THREE.Vector4(x0, z0, 1 / (x1 - x0), 1 / (z1 - z0)) };
+})();
+function BOX_ALL() { const b = hdr.box || [W.x0, W.x1, W.z_at_row0, W.z_at_rowN]; return [b[0], b[1], b[2], b[3]]; }
+const GRASS = NIGHT ? [0x55634a, 0x4c5a44, 0x66704f, 0x6b6a4c] : [0x95a072, 0x869664, 0xa5aa78, 0xb3ad7f];   // static grass + a straw tone
+function grassShader(sh) {
+  Object.assign(sh.uniforms, { uGrass: { value: GR.tex }, uGrassBox: { value: GR.box }, uBld2: { value: new THREE.Vector2(...BLD_XZ) },
+    uG0: { value: col(GRASS[0]) }, uG1: { value: col(GRASS[1]) }, uG2: { value: col(GRASS[2]) }, uG3: { value: col(GRASS[3]) } });
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+      uniform sampler2D uGrass; uniform vec4 uGrassBox; uniform vec2 uBld2; uniform vec3 uG0, uG1, uG2, uG3; uniform float uBuild;
+      float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+        return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
+      float gGrass, gTuft;`)
+    .replace("#include <color_fragment>", `#include <color_fragment>
+      {
+        vec2 p = vWp.xz;
+        float mask = texture2D(uGrass, (p - uGrassBox.xy) * uGrassBox.zw).r;
+        float n = .55 * gn(p * .05) + .3 * gn(p * .14 + 7.) + .15 * gn(p * .45 + 3.);   // mat outlines: torn by hand
+        float cutv = mask * .9 + n * .55 - .62;
+        // laid after the cards, outwards from the building, a mat at a time (~4 m pieces)
+        float born = .44 + .14 * min(length(p - uBld2) / 200., 1.) + .025 * gh(floor(p / 4.));
+        float laid = smoothstep(born, born + .012, uBuild);
+        gGrass = smoothstep(0., .035, cutv) * laid;
+        float fib = gh(floor(p * 26.)), clump = gn(p * 1.3);
+        gTuft = clump;
+        vec3 g = mix(mix(uG0, uG1, clump), uG2, smoothstep(.55, .9, gn(p * .33 + 11.)));
+        g = mix(g, uG3, .55 * smoothstep(.62, .95, gn(p * .2 + 5.)));                    // straw-coloured drifts
+        g *= .82 + .3 * fib;                                                              // single static-grass fibres
+        g *= 1. - .18 * (1. - smoothstep(0., .12, cutv));                                 // the mat edge thins out over the card
+        diffuseColor.rgb = mix(diffuseColor.rgb, g, gGrass);
+      }`)
+    .replace("#include <emissivemap_fragment>", `
+      if (gGrass > .01) {                                                                 // fuzzy, not paper: bumpy fibres, no sheen
+        float e = .08; vec2 p = vWp.xz * 3.1;
+        float h0 = gn(p), hx = gn(p + vec2(e, 0.)), hz = gn(p + vec2(0., e));
+        vec3 nw = normalize(vec3(-(hx - h0) / e * .18, 1., -(hz - h0) / e * .18));
+        normal = normalize(mix(normal, normalize((viewMatrix * vec4(nw, 0.)).xyz), gGrass));
+        roughnessFactor = mix(roughnessFactor, 1., gGrass);
+      }
+      #include <emissivemap_fragment>`);
+}
 
 // ---- model-maker trees: foam crowns on wire trunks, swaying from the base
 const U = { uTime: { value: 0 }, uWind: { value: +(Q.get("wind") || 1) }, uBuild: UB.uBuild };
@@ -235,6 +310,25 @@ function swayMaterial(isTrunk = false) {
 const BOX = hdr.box || [-1e9, 1e9, -1e9, 1e9], M = 1.5;   // board edges (metres); trees stay a little inside
 const TREES = W.trees.filter((t) => Math.hypot(t.x - EYE.x, t.z - EYE.z) > t.r + 28
   && t.x - t.r > BOX[0] + M && t.x + t.r < BOX[1] - M && t.z - t.r > BOX[2] + M && t.z + t.r < BOX[3] - M);   // none overhead (the film kept them out of its frame, not out of the eye's space)
+// Front-right of the hub (Eric: those trees were big and pulled the eye). Seen from the hub camera, trees in the
+// right part of the frame and nearer than ~160 m are scaled to 0.68x and thinned: one whose crown would overlap a
+// bigger kept neighbour's is left out (scale 0, so every other tree keeps its type, colour and size).
+// ?trees_fr=0 for the old planting.
+const FR = Q.get("trees_fr") !== "0";
+{
+  const hp = new THREE.Vector3(), hq = new THREE.Quaternion(); introPose(1, hp, hq);
+  const hf = new THREE.Vector3(0, 0, -1).applyQuaternion(hq), hr = new THREE.Vector3(1, 0, 0).applyQuaternion(hq), tanH = Math.tan(HFOV / 2), d = new THREE.Vector3();
+  for (const t of TREES) {
+    d.set(t.x, heightAt(t.x, t.z), t.z).sub(hp);
+    const a = d.dot(hr) / Math.max(1e-3, d.dot(hf)) / tanH;                    // -1 .. 1 across the 16:9 frame
+    t._fr = FR ? THREE.MathUtils.smoothstep(a, 0.2, 0.4) * (1 - THREE.MathUtils.smoothstep(d.length(), 160, 200)) : 0;
+    t._shrink = 1 - 0.32 * t._fr; t._out = false;
+  }
+  const kept = [];
+  TREES.filter((t) => t._fr > 0.3).sort((p, q) => q.r - p.r).forEach((t) => {
+    if (kept.some((k) => Math.hypot(k.x - t.x, k.z - t.z) < 0.8 * (t.r * t._shrink + k.r * k._shrink))) t._out = true; else kept.push(t);
+  });
+}
 const trees = new THREE.Group(); scene.add(trees);
 const BLD = { x: (hdr.bld || [-3.87, 0.45])[0], z: (hdr.bld || [-3.87, 0.45])[1] };
 const rnd = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
@@ -257,10 +351,11 @@ for (const [key, list] of groups) {
     const y = snap(heightAt(t.x, t.z));
     born.push(0.56 + 0.26 * Math.min(Math.hypot(t.x - BLD.x, t.z - BLD.z) / 180, 1) + 0.03 * rnd());   // planted after the terrain, rippling out from the building
     const near = Math.min(1, Math.hypot(t.x - EYE.x, t.z - EYE.z) / 140);
-    const h = Math.min(t.h, 19) * (0.6 + 0.4 * near) * (0.92 + 0.16 * rnd()); hs.push(h);
-    const wdt = (t.kind === "pine" ? t.r * 2.1 : t.r * 2.0) * (0.6 + 0.4 * near) * (type === "wire" ? 1.15 : 1);
+    const h = Math.min(t.h, 19) * (0.6 + 0.4 * near) * (0.92 + 0.16 * rnd()) * t._shrink; hs.push(h);
+    const wdt = (t.kind === "pine" ? t.r * 2.1 : t.r * 2.0) * (0.6 + 0.4 * near) * (type === "wire" ? 1.15 : 1) * t._shrink;
+    t._h = h; t._w = wdt; t._y = y; t._type = type;
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
-    m4.compose(new THREE.Vector3(t.x, y, t.z), q, new THREE.Vector3(wdt, h, wdt));
+    m4.compose(new THREE.Vector3(t.x, y, t.z), q, t._out ? new THREE.Vector3(1e-4, 1e-4, 1e-4) : new THREE.Vector3(wdt, h, wdt));
     crown.setMatrixAt(k, m4); stem.setMatrixAt(k, m4);
     const pal = t.kind === "pine" ? PAL.pine : type === "lichen" ? PAL.lichen : PAL.leaf;
     crown.setColorAt(k, c.set(pal[(k + +v) % pal.length]).multiplyScalar(0.94 + 0.12 * rnd()));
@@ -552,6 +647,13 @@ tick();
 document.getElementById("load").classList.add("done");
 window.__model = { scene, camera, renderer, fps: () => fps, info: () => ({ ...renderer.info.render }), trees: TREES.length, layers: hdr.levels,
   setHover: (v) => { hoverB = v; },
+  // test hook: every planted tree with its size and where it lands on screen from the current camera
+  treeProbe() {
+    camera.updateMatrixWorld(true); const v = new THREE.Vector3();
+    return TREES.filter((t) => t._h && !t._out).map((t, i) => { v.set(t.x, t._y + t._h * 0.5, t.z).project(camera);
+      return { i, x: +t.x.toFixed(1), z: +t.z.toFixed(1), h: +t._h.toFixed(1), w: +t._w.toFixed(1), type: t._type, kind: t.kind,
+        sx: +((v.x * 0.5 + 0.5) * innerWidth).toFixed(0), sy: +((0.5 - v.y * 0.5) * innerHeight).toFixed(0), dcam: +camera.position.distanceTo(new THREE.Vector3(t.x, t._y, t.z)).toFixed(1) }; });
+  },
   // test hook: frame the n-th leafy tree (or pine) up close
   frameBuilding(dist = 1) {
     const s_ = bBox.getSize(new THREE.Vector3()).length() * 1.1 * dist;
