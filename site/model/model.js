@@ -246,7 +246,7 @@ const GR = (() => {
   return { tex, box: new THREE.Vector4(x0, z0, 1 / (x1 - x0), 1 / (z1 - z0)) };
 })();
 function BOX_ALL() { const b = hdr.box || [W.x0, W.x1, W.z_at_row0, W.z_at_rowN]; return [b[0], b[1], b[2], b[3]]; }
-const GRASS = NIGHT ? [0x55634a, 0x4c5a44, 0x66704f, 0x6b6a4c] : [0x97a36f, 0x879a60, 0xa8ae74, 0xb7b07b];   // static grass + a straw tone (day: ~15% more saturated, same hue/lightness)
+const GRASS = NIGHT ? [0x55634a, 0x4c5a44, 0x66704f, 0x6b6a4c] : [0x95a072, 0x869664, 0xa5aa78, 0xb3ad7f];   // static grass + a straw tone
 function grassShader(sh) {
   Object.assign(sh.uniforms, { uGrass: { value: GR.tex }, uGrassBox: { value: GR.box }, uBld2: { value: new THREE.Vector2(...BLD_XZ) },
     uG0: { value: col(GRASS[0]) }, uG1: { value: col(GRASS[1]) }, uG2: { value: col(GRASS[2]) }, uG3: { value: col(GRASS[3]) } });
