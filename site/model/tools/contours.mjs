@@ -1,7 +1,8 @@
 // Contour-model terrain: heightmap -> stacked "cardboard" layers (flat tops + vertical cut edges).
-//   node site/model/tools/contours.mjs [step_m=0.75]
+//   SIMP=0.3 BOX=-590,590,-590,590 node site/model/tools/contours.mjs [step_m=0.75]   (the settings of the shipped file)
 // In:  assets/height.bin + assets/world.json (3d/scripts/export_model_world.py)
-// Out: assets/contours.bin  = header JSON (length-prefixed) + Float32/Uint32 buffers:
+// Out: assets/contours2.bin (TILE > 0, what the page loads; see C2 below), or with TILE=0 the old
+//      assets/contours.bin  = header JSON (length-prefixed) + Float32/Uint32 buffers:
 //      tops:  position (x,y,z) + index    one flat polygon set per layer, at the layer's top height
 //      walls: position + normal + index   the layer's cut edge, from its top down by one step
 // Marching squares per level (linear interpolation on grid edges, saddles split by the cell mean),
@@ -68,6 +69,10 @@ const loopKey = (l, k) => { const d = inPoly(BLD[0], BLD[1], l.raw) ? 0 : Math.m
 // building (sheet centre; walls by the sheet their top edge sits on). TILE=0 = the old one-key-per-card build.
 const TILE = +(process.env.TILE ?? 16);
 let fullTiles = 0, edgeTiles = 0;
+// compact copy of the same geometry (written as contours2.bin when TILE > 0): x/z as Int16 in 2 cm units,
+// levels as Uint8, build distances as Uint16 in 10 cm units. The page rebuilds the identical meshes from it.
+const QXZ = 50, C2 = { tile: [], tileS: [], tileK: [], tileD: [], pv: [], pn: [], pk: [], pd: [], wxz: [], wk: [], wf: [], wd: [] };
+const qx = (v) => Math.round(v * QXZ), qd = (v) => Math.min(65535, Math.round(v * 10));
 // Sheets get bigger away from the building (quadtree: a cell is split while its nearest point is within
 // SPLIT[size] metres of the building), so the far board, mostly lost in the haze, stays cheap.
 const BIG = TILE * 16, SPLIT = { [TILE * 16]: 460, [TILE * 4]: 210 };
@@ -182,6 +187,7 @@ for (let k = 1; k <= nLev; k++) {
       const b = walls.pos.length / 3;
       walls.pos.push(p[0], L, p[1], q[0], L, q[1], q[0], L - STEP, q[1], p[0], L - STEP, p[1]);
       for (let r_ = 0; r_ < 4; r_++) walls.key.push(key[0], key[1]);
+      C2.wxz.push(qx(p[0]), qx(p[1]), qx(q[0]), qx(q[1])); C2.wk.push(k); C2.wf.push(away > 0 ? 1 : 0); C2.wd.push(qd(key[1]));
       for (let r_ = 0; r_ < 4; r_++) walls.nrm.push(nx, 0, nz);
       // front face towards n: (q-p) x (down) has normal (-ez, 0, ex)*(-1)... check sign numerically
       const fx = ez * STEP, fz = -ex * STEP;                 // normal of triangle (p_top, q_top, q_bot) = (q-p) x (0,-STEP,0)
@@ -249,8 +255,10 @@ for (let k = 1; k <= nLev; k++) {
           const up = area(poly) < 0;          // (x, z) winding that faces +y
           for (let q = 1; q < poly.length - 1; q++) if (up) tops.idx.push(b, b + q, b + q + 1); else tops.idx.push(b, b + q + 1, b + q);
         };
-        if (Math.abs(pa - s * s) < 1e-3 * s * s) { emit([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]); fullTiles++; }
-        else { pieces.forEach(emit); edgeTiles++; }
+        if (Math.abs(pa - s * s) < 1e-3 * s * s) { emit([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]); fullTiles++;
+          C2.tile.push(qx(x0), qx(z0)); C2.tileS.push(s); C2.tileK.push(k); C2.tileD.push(qd(key[1])); }
+        else { pieces.forEach(emit); edgeTiles++;
+          for (const poly of pieces) { for (const [x, z] of poly) C2.pv.push(qx(x), qx(z)); C2.pn.push(poly.length); C2.pk.push(k); C2.pd.push(qd(key[1])); } }
       }
     }
   });
@@ -275,5 +283,35 @@ const bufs = [new Float32Array(tops.pos), new Uint32Array(tops.idx), new Float32
 const header = JSON.stringify({ step: STEP, lvl0, box: BOX, levels: nLev, kMax: kMaxUsed, bld: BLD, tile: TILE, parts: ["tops.pos", "tops.idx", "walls.pos", "walls.nrm", "walls.idx", "tops.key", "walls.key"], lengths: bufs.map((b) => b.length) });
 const hb = Buffer.from(header.padEnd(Math.ceil((header.length + 4) / 4) * 4 - 4));
 const out = Buffer.concat([Buffer.from(new Uint32Array([hb.length]).buffer), hb, ...bufs.map((b) => Buffer.from(b.buffer))]);
-fs.writeFileSync(path.join(DIR, "contours.bin"), out);
+if (!TILE) fs.writeFileSync(path.join(DIR, "contours.bin"), out);
+else {
+  // what the page used to read height.bin (4.7 MB) for, baked here: the ground under each tree, under the
+  // building, and the grass-mat mask (flat within ~7 m, above the shore, clear of the building)
+  const hAt = (x, z) => { const i = Math.round((x - W.x0) / dx), j = Math.round((z - W.z_at_row0) / dz);
+    return i < 0 || j < 0 || i >= N || j >= N ? W.hmin : W.hmin + raw[j * N + i] / 65535 * (W.hmax - W.hmin); };
+  const sst = (x, a, b) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const GN = 512, sx = (BOX[1] - BOX[0]) / GN, sz = (BOX[3] - BOX[2]) / GN, hh = new Float32Array(GN * GN), gm = new Float32Array(GN * GN);
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) hh[j * GN + i] = hAt(BOX[0] + (i + 0.5) * sx, BOX[2] + (j + 0.5) * sz);
+  const rr = Math.max(1, Math.round(7 / sx));
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+    let lo = 1e9, hi = -1e9;
+    for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const v = hh[Math.min(GN - 1, Math.max(0, j + b)) * GN + Math.min(GN - 1, Math.max(0, i + a))]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    const x = BOX[0] + (i + 0.5) * sx, z = BOX[2] + (j + 0.5) * sz;
+    gm[j * GN + i] = (1 - sst(hi - lo, 0.8, 1.6)) * sst(hh[j * GN + i], W.water_y + 0.6, W.water_y + 1.6) * sst(Math.hypot(x - BLD[0], z - BLD[1]), 13, 20);
+  }
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+    let sm_ = 0, c = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < GN && jj < GN) { sm_ += gm[jj * GN + ii]; c++; } }
+    C2.grass = C2.grass || []; C2.grass[j * GN + i] = Math.round(255 * sm_ / c);
+  }
+  const treeY = W.trees.map((t) => hAt(t.x, t.z)), bldY = hAt(BLD[0], BLD[1]);
+  // compact file: Int16/Uint16 arrays first, then the Uint8 ones (keeps every array aligned)
+  const arrs = [["tile", Int16Array], ["tileS", Uint16Array], ["tileD", Uint16Array], ["pv", Int16Array], ["pd", Uint16Array], ["wxz", Int16Array], ["wd", Uint16Array],
+                ["tileK", Uint8Array], ["pn", Uint8Array], ["pk", Uint8Array], ["wk", Uint8Array], ["wf", Uint8Array], ["grass", Uint8Array]].map(([n, T]) => [n, T.from(C2[n])]);
+  const h2 = JSON.stringify({ v: 2, step: STEP, lvl0, box: BOX, levels: nLev, kMax: kMaxUsed, bld: BLD, tile: TILE, qxz: QXZ, grassN: GN, treeY, bldY,
+    parts: arrs.map(([n, a]) => [n, a.constructor.name, a.length]) });
+  const hb2 = Buffer.from(h2.padEnd(Math.ceil((h2.length + 4) / 4) * 4 - 4));
+  const out2 = Buffer.concat([Buffer.from(new Uint32Array([hb2.length]).buffer), hb2, ...arrs.map(([, a]) => Buffer.from(a.buffer))]);
+  fs.writeFileSync(path.join(DIR, "contours2.bin"), out2);
+  console.log(`contours2.bin ${(out2.length / 1e6).toFixed(2)} MB (${C2.tileK.length} sheets, ${C2.pn.length} sheet pieces, ${C2.wk.length} edge pieces)`);
+}
 console.log(`step ${STEP} m, ${nLev} levels, loops kept ${loopsKept} dropped ${loopsDropped}, top tris ${tops.idx.length / 3}, wall tris ${walls.idx.length / 3}, ${(out.length / 1e6).toFixed(1)} MB` + (TILE ? `, ${TILE} m sheets: ${fullTiles} whole + ${edgeTiles} edge` : ""));
