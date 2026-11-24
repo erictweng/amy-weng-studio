@@ -560,7 +560,10 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
 resin.material.transparent = true; resin.material.fog = true;
 resin.rotation.x = -Math.PI / 2;
 // centre the resin on the lowest ground near the eye (the lake)
-resin.position.set((BOX[0] + BOX[1]) / 2, W.water_y, (BOX[2] + BOX[3]) / 2);   // the resin pour fills the board up to the waterline
+// water_y (-9) is a whole number of card steps, so the shoreline card tops sit exactly in the resin plane and the two
+// z-fight (the waterline flickers). Pour the resin 10 cm shy of that card top so the depth test always has a winner.
+const RESIN_Y = W.water_y - 0.1;
+resin.position.set((BOX[0] + BOX[1]) / 2, RESIN_Y, (BOX[2] + BOX[3]) / 2);   // the resin pour fills the board up to just under the waterline card
 scene.add(resin);
 
 // shadows around the building / near ground
@@ -615,7 +618,7 @@ function stage(b) {
   plinth.position.x = THREE.MathUtils.lerp(bC.x, (BOX[0] + BOX[1]) / 2, pe); plinth.position.z = THREE.MathUtils.lerp(bC.z, (BOX[2] + BOX[3]) / 2, pe);
   table.position.y = THREE.MathUtils.lerp(bBox.min.y - (BASE ? 0.6 : 0.02), DOWNCAM ? hdr.lvl0 - 0.4 : tableY, sm(0, 0.04, b));
   const we = sm(0.3, 0.55, b);
-  resin.visible = we > 0.001; resin.position.y = THREE.MathUtils.lerp(hdr.lvl0, W.water_y, we);
+  resin.visible = we > 0.001; resin.position.y = THREE.MathUtils.lerp(hdr.lvl0, RESIN_Y, we);
   const fe = sm(0.86, 1, b); flats.scale.y = Math.max(fe, 1e-3); flats.visible = !DOWNCAM && fe > 0.01;
   const k = sm(0.05, 0.7, b);
   sky.material.uniforms.hor.value.copy(STUDIO.hor).lerp(PAL.hor, k); sky.material.uniforms.zen.value.copy(STUDIO.zen).lerp(PAL.zen, k);
