@@ -23,8 +23,8 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadow
 
 const [S, W, CB] = await Promise.all([
   fetch("../live/assets/scene.json").then((r) => r.json()),
-  fetch("assets/world.json").then((r) => r.json()),
-  fetch("assets/contours.bin").then((r) => r.arrayBuffer()),
+  fetch("assets/world.json?v=e96a736").then((r) => r.json()),
+  fetch("assets/contours.bin?v=e96a736").then((r) => r.arrayBuffer()),
 ]);
 const scene = new THREE.Scene();
 const col = (hex) => new THREE.Color(hex);
@@ -199,7 +199,7 @@ const walls = meshFrom(part["walls.pos"], part["walls.idx"], part["walls.nrm"], 
 scene.add(tops, walls);
 
 // ---- heightmap sampler (for planting trees on the cards)
-const HB = await (await fetch("assets/height.bin")).arrayBuffer(), HU = new Uint16Array(HB), N = W.N;
+const HB = await (await fetch("assets/height.bin?v=e96a736")).arrayBuffer(), HU = new Uint16Array(HB), N = W.N;
 const dx = (W.x1 - W.x0) / (N - 1), dz = (W.z_at_rowN - W.z_at_row0) / (N - 1);
 function heightAt(x, z) {
   const i = Math.round((x - W.x0) / dx), j = Math.round((z - W.z_at_row0) / dz);
