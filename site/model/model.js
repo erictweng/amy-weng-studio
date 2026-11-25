@@ -7,14 +7,15 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-66";
-import { buildTree } from "./forest.js?v=c2-66";
-import { cragGeo } from "./crag.js?v=c2-66";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-66";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-66";
+import { BUILD, pickType } from "./trees.js?v=c2-67";
+import { buildTree } from "./forest.js?v=c2-67";
+import { cragGeo } from "./crag.js?v=c2-67";
+import { slabGeo } from "./ledge.js?v=c2-67";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-67";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-67";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-66";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-67";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -36,6 +37,8 @@ const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTe
 // evening light. assets/headland.json from tools/terrain_headland.py. ?layout=lh = the lighthouse island version
 // (needs its terrain back: assets/height_lighthouse.bin etc).
 const HJ = COAST && Q.get("layout") !== "lh" ? await fetch("assets/headland.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+// ?ledges=art = the Artlist ledge boulders of the first headland version (assets/headland_boulders.json); default = procedural slabs (ledge.js)
+const HJ_ART = HJ && Q.get("ledges") === "art" ? await fetch("assets/headland_boulders.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 const TOWER = Q.get("tower") === "1";                 // Eric removed the lighthouse tower; ?tower=1 brings it back
 const LHJ = COAST && !HJ && Q.get("lh") !== "0" ? await fetch("assets/lighthouse.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 const BIGSAND = COAST && Q.get("sand") === "1", SAND_CUT = +(Q.get("sandcut") ?? -34);   // see coastGround()
@@ -63,6 +66,33 @@ const GARDEN_GLSL = `
     float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5), b = fract(sin(dot(i + vec2(1, 0), vec2(127.1, 311.7))) * 43758.5),
           c = fract(sin(dot(i + vec2(0, 1), vec2(127.1, 311.7))) * 43758.5), d = fract(sin(dot(i + 1., vec2(127.1, 311.7))) * 43758.5);
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+  // headland ledge rock, shared by the ground and the slab models (ledge.js): weathered grey, ochre and rust staining,
+  // bedding lines on the side faces, dark and weedy at the waterline. tl: photo texture luminance (~1), ly: height in the bed
+  vec3 ledgeRock(vec3 wp, float tl, float side, float ly){
+    vec2 p = wp.xz;
+    float m = gN(p * .11) * .55 + gN(p * .47 + wp.y * .6) * .3 + gN(p * 1.9) * .15;
+    vec3 rc = mix(vec3(.29, .3, .33), vec3(.5, .51, .53), smoothstep(.25, .75, m)) * (.5 + .5 * tl);
+    rc = mix(rc, vec3(.5, .44, .35) * (.5 + .5 * tl), smoothstep(.55, .75, gN(p * .06 + 3.) * .7 + gN(p * .33) * .3) * .4);   // ochre
+    rc = mix(rc, vec3(.4, .27, .19) * (.6 + .4 * tl), smoothstep(.74, .86, gN(p * .21 + 11.)) * .3);                        // rust
+    float bed = gN(vec2(ly * 7. + gN(p * .35) * 1.2, dot(p, vec2(.7, .7)) * .22));
+    rc *= mix(1., mix(.8, 1.05, smoothstep(.3, .62, bed)), side);
+    float h = wp.y - uWaterY;
+    rc *= mix(.4, 1., smoothstep(.3, 2.2 + .8 * gN(p * .3), h)) * mix(.62, 1., smoothstep(1.5, 6. + 2. * gN(p * .12), h));   // wet, then the dark splash zone                                                             // wet
+    rc = mix(rc, vec3(.07, .075, .05), (1. - smoothstep(.2, 1.1 + .5 * gN(p * .8), h)) * .75);                               // weed at the tide line
+    return rc; }
+  // cobble beach: rounded stones (cells) in greys, tan and near-black; fades to their average far off (no shimmer)
+  vec3 cobbles(vec2 p, float y){
+    float fw = length(fwidth(p));
+    vec2 s = p * 4.2 + vec2(gN(p * .7), gN(p * .7 + 5.)) * .6, i = floor(s), f = fract(s); float d1 = 9., d2 = 9., id = 0.;
+    for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { vec2 o = vec2(float(a), float(b));
+      vec2 hh = vec2(fract(sin(dot(i + o, vec2(127.1, 311.7))) * 43758.5), fract(sin(dot(i + o, vec2(269.5, 183.3))) * 43758.5));
+      float d = length(o + hh - f); if (d < d1) { d2 = d1; d1 = d; id = hh.x; } else if (d < d2) d2 = d; }
+    vec3 stone = mix(vec3(.15, .155, .165), vec3(.33, .33, .33), id);
+    stone = mix(stone, vec3(.3, .26, .2), step(.82, fract(id * 7.3)));
+    vec3 c = stone * mix(.62, 1., smoothstep(.0, .25, d2 - d1)) * (1.08 - .3 * d1);
+    vec3 avg = vec3(.2, .2, .2) * (.8 + .4 * gN(p * .35));
+    c = mix(c, avg, smoothstep(.08, .32, fw));
+    return c * mix(.5, 1., smoothstep(uWaterY + .1, uWaterY + 1.6 + .5 * gN(p * .2), y)); }
   // Monterey coast ground at a point: grass meadow (gm = how much fresh green), ice plant mats on the rise above the
   // beach, decomposed-granite court round her building, sand beach, wet sand at the waterline
   // p: ground position (masks), q: texture coordinates (= p on the flat; along-wall + height on a riser)
@@ -126,23 +156,21 @@ const GARDEN_GLSL = `
     if (HDM > .5) {
       // the headland: zones baked by tools/terrain_headland.py (R ledge rock, G pebble cove, B dry grass top, A low shelf)
       vec4 zn = texture2D(tZones, clamp((p + 400.) / 800., 0., 1.));
-      // layered ledge rock: grey-brown strata, rust and ochre streaks, darker wet lower down
-      float strata = smoothstep(.3, .7, gN(vec2(y * 1.3 + gN(p * .04) * 3., dot(p, vec2(.6, .8)) * .03)) * .7 + gN(p * .4) * .3);
-      vec3 slate = mix(vec3(.36, .34, .32), vec3(.55, .49, .41), strata) * (.75 + .5 * gTex(uGranite, q / 3.).r);
-      slate = mix(slate, vec3(.62, .45, .26), smoothstep(.62, .8, gN(p * .09 + 3.)) * .55);              // rust
-      slate *= mix(.55, 1., smoothstep(uWaterY + .2, uWaterY + 2.5, y));                                   // wet foot
-      // the headland top: dry golden grass with green scrub patches
-      float scrub = smoothstep(.5, .7, gN(p * .07) * .6 + gN(p * .3) * .4);
-      vec3 top = mix(grass * vec3(1.18, 1.0, .62), grass * vec3(.78, .9, .62), scrub);
-      top = mix(top, vec3(.58, .33, .2) * (.8 + .4 * gN(p * .9)), smoothstep(.7, .8, gN(p * .12 + 7.)) * .5);   // russet scrub
-      // pebbles: grey-brown cobbles
-      float pb = gN(p * .9) * .6 + gN(p * 2.1) * .4;                                                   // cobbles (photo gravel + colour patches, no fine noise: it streaks at a low angle)
-      vec3 peb = mix(vec3(dot(gTex(uGravel, q / 1.6), vec3(.33))), gTex(uGravel, q / 1.6), .35) * vec3(.5, .49, .5) * mix(.75, 1.15, pb) * mix(.6, 1., smoothstep(uWaterY + .1, uWaterY + 1.4, y));
+      // ledge rock (the same rock as the slab models), dry-grass headland top with scrub and russet patches, cobble beach
+      float tl = dot(gTex(uGranite, q / 3.), vec3(.33)) / .32;
+      float under = 1. - smoothstep(uWaterY - .6, uWaterY + .3, y);                                       // seabed
+      vec3 slate = vec3(.3); if (zn.r + zn.a + under > .004 || zn.b > .004) slate = ledgeRock(vec3(p.x, y, p.y), tl, 0., y);   // (skipped where it can't show: perf)
+      float gl = dot(grass, vec3(.33)) / .12;
+      float scrub = smoothstep(.45, .7, gN(p * .07) * .6 + gN(p * .3) * .4);
+      vec3 straw = vec3(.5, .4, .17) * (.5 + .5 * gl) * (.8 + .4 * gN(p * .8));
+      vec3 top = mix(straw, grass * vec3(1., .86, .6), scrub * .7);
+      top = mix(top, vec3(.34, .18, .1) * (.6 + .5 * gl) * (.7 + .5 * gN(p * .9)), smoothstep(.52, .7, gN(p * .1 + 7.) * .7 + gN(p * .45) * .3) * .65);   // russet scrub
+      top = mix(top, slate, smoothstep(.8, .9, gN(p * .16 + 20.) * .7 + gN(p * .6) * .3) * .55);                     // bare rock showing through
+      vec3 peb = vec3(.2); if (zn.g + zn.a + under > .004) peb = cobbles(q, y);
       vec3 g2 = top;
       g2 = mix(g2, slate, zn.r);
-      g2 = mix(g2, mix(slate, peb, .45 * smoothstep(.4, .7, gN(p * .15))), zn.a);
+      g2 = mix(g2, mix(slate, peb, .6 * smoothstep(.45, .7, gN(p * .15))), zn.a);
       g2 = mix(g2, peb, zn.g);
-      float under = 1. - smoothstep(uWaterY - .6, uWaterY + .3, y);                                       // seabed
       g2 = mix(g2, mix(peb, slate, .5) * .8, under);
       return g2;
     }
@@ -256,7 +284,7 @@ const PAL = NIGHT ? {
   top: col(BOARDS[BOARD][0]), wall: col(BOARDS[BOARD][1]), skin: col(BOARDS[BOARD][2]), resin: col(0x9cc7c9),
   leaf: [0xa8b993, 0x98ad86, 0xb8c3a2], lichen: [0xa3ad7e, 0xb8b385, 0x91a275], pine: [0x86997e, 0x7c9177], trunk: col(0xcfbd9f),
 };
-if (HJ && !NIGHT) Object.assign(PAL, { hor: col(0xe6d8d2), zen: col(0x77a5dc), fog: col(0xd2d0d8) });   // evening: peach-lavender horizon, clear blue above
+if (HJ && !NIGHT) Object.assign(PAL, { hor: col(0xe6d8d2), zen: col(Q.get("sky") === "wisps" ? 0x77a5dc : 0x8db2dc), fog: col(0xd2d0d8) });   // evening: peach-lavender horizon, clear blue above
 if (COAST) Object.assign(PAL, NIGHT ? {
   resin: col(0x24504a), leaf: [0x4b6040, 0x52664a], lichen: [0x4f6444, 0x5b6a48], pine: [0x2c4634, 0x34503a], trunk: col(0x4a3c30),
 } : {
@@ -345,14 +373,29 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(40000, 32, 16), new THREE.Sh
   side: THREE.BackSide, depthWrite: false, fog: false,
   uniforms: { hor: { value: PAL.hor.clone() }, zen: { value: PAL.zen.clone() }, night: { value: NIGHT ? 1 : 0 }, clouds: { value: 0 } },   // clones: stage() lerps these from the studio grey (it used to overwrite PAL itself, so the sky stayed grey)
   vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position.z = gl_Position.w; }`,
-  fragmentShader: `uniform vec3 hor, zen; uniform float night, clouds; varying vec3 vD;
+  fragmentShader: `uniform vec3 hor, zen; uniform float night, clouds; varying vec3 vD; const float SKY_WISPS = ${Q.get("sky") === "wisps" ? "1." : "0."};
     float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719))) * 43758.5453); }
     float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
       return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + 1.), f.x), f.y); }
     float fb(vec2 p){ float a = 0., s = .5; for (int i = 0; i < 5; i++) { a += s * n2(p); p = p * 2.03 + 7.1; s *= .5; } return a; }
     void main(){ float y = max(vD.y, 0.); vec3 c = mix(hor, zen, smoothstep(clouds > .001 ? -.02 : 0., clouds > .001 ? .2 : .55, y));
-      if (clouds > .001) {                                         // wispy evening cirrus, streaked along the wind, warm-lit
+      if (clouds > .001 && SKY_WISPS < .5) {                       // soft evening cloud banks: high cirrus streaks + altocumulus, warm underlight low down
+        vec2 cp = vD.xz / max(vD.y + .1, .03);
+        vec2 sp = vec2(cp.x * .9 + cp.y * .45, -cp.x * .45 + cp.y * .9);
+        float wsp = smoothstep(.5, .85, fb(sp * vec2(.22, 1.1)));                                   // long streaks along the wind
+        float b1 = fb(sp * .5 + 3.), b2 = fb(sp * 1.4 + b1 * 1.5 + 11.);
+        float bank = smoothstep(.46, .8, b1 * .7 + b2 * .3 + .1 * sin(sp.x * .35 + 1.));            // broad soft banks
+        float puff = smoothstep(.5, .75, b2) * smoothstep(.35, .6, b1);                             // dappled altocumulus inside them
+        float cov = clamp(bank * .75 + puff * .25 + wsp * .35, 0., 1.) * smoothstep(.0, .09, vD.y);
+        float low = 1. - smoothstep(.04, .3, vD.y);
+        vec3 lit = mix(vec3(1., .985, .97), vec3(1., .86, .74), low * .8);                          // white above, peach towards the horizon
+        vec3 shd = mix(vec3(.7, .74, .83), vec3(.76, .68, .72), low);                               // blue-grey bases, mauve low down
+        vec3 cc = mix(lit, shd, smoothstep(.55, 1., bank) * .6 + puff * .15);
+        c = mix(c, cc, cov * .9 * clamp(clouds, 0., 1.5));
+        c += vec3(.1, .06, .03) * low * low * clouds * (.5 + .5 * fb(sp * .3));                     // glow along the horizon
+      }
+      if (clouds > .001 && SKY_WISPS > .5) {                                         // wispy evening cirrus, streaked along the wind, warm-lit
         vec2 cp = vD.xz / max(vD.y + .08, .02);
         vec2 sp = vec2(cp.x * .9 + cp.y * .45, -cp.x * .45 + cp.y * .9) * vec2(.35, 1.6);
         float w = smoothstep(.6, .82, fb(sp * .55)) * smoothstep(.02, .12, vD.y);
@@ -994,9 +1037,12 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
         o.x = a1 * sin(f1) + a2 * sin(f2) + a3 * sin(f3) + a4 * sin(f4);
         o.yz = a1 * k1 * cos(f1) * d1 + a2 * k2 * cos(f2) * d2 + a3 * k3 * cos(f3) * d3 + a4 * k4 * cos(f4) * d4;
         return o; }
+      const float CHOP = ${(+(Q.get("chop") ?? 0.5)).toFixed(3)}, REFL = ${(+(Q.get("refl") ?? 0.2)).toFixed(3)}, REFL_SKY = ${(+(Q.get("reflsky") ?? 0.55)).toFixed(3)};   // headland sea knobs: ?chop= ?refl= ?reflsky=
       float oh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float on(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
         return mix(mix(oh(i), oh(i + vec2(1, 0)), f.x), mix(oh(i + vec2(0, 1)), oh(i + vec2(1, 1)), f.x), f.y); }
+      float chop(vec2 p, float t){ vec2 w = vec2(dot(p, uIn), dot(p, vec2(-uIn.y, uIn.x)));       // crests across the wind
+        return on(w * vec2(.9, .38) + t * vec2(.55, .1)) * .6 + on(w * vec2(2.6, 1.3) - t * vec2(.3, .5) + 7.) * .4; }
       #include <fog_pars_fragment>
       void main(){
         vec2 p = vW.xz;
@@ -1019,18 +1065,25 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
           vec3 sw = swell(p, uTime) * smoothstep(.2, 5., D);
           // fine chop on top of the swell
           vec2 ch = g * .6 + vec2(on(p * .7 + uTime * .4) - .5, on(p * .7 - uTime * .37 + 9.) - .5) * (HDM_W > .5 ? .9 : .35);
-          vec3 Nw = normalize(vec3(-sw.y - ch.x * .4, 1., -sw.z - ch.y * .4));
-          vec4 uv2 = vUv; uv2.xy += (Nw.xz) * uv2.w * .05;
+          vec2 cn = vec2(0.); float far = length(cameraPosition.xz - p);
+          if (HDM_W > .5) {                                                 // wind chop: drifting ripples, finer near the camera
+            float e = .35, c0 = chop(p, uTime);
+            cn = vec2(chop(p + vec2(e, 0.), uTime) - c0, chop(p + vec2(0., e), uTime) - c0) / e * (CHOP / (1. + far * .012));
+          }
+          vec3 Nw = normalize(vec3(-sw.y - ch.x * .4 - cn.x, 1., -sw.z - ch.y * .4 - cn.y));
+          vec4 uv2 = vUv; uv2.xy += (Nw.xz) * uv2.w * (HDM_W > .5 ? .1 : .05);
           vec3 rf = texture2DProj(tDiffuse, uv2).rgb;
+          if (HDM_W > .5) rf = mix(rf, vec3(.5, .55, .64), REFL_SKY);        // mostly open sky in the reflection, the building only a hint
           float Fw = .02 + .98 * pow(1. - max(dot(Nw, V), 0.), 5.);
           // colour by depth: clear turquoise over the sand -> teal -> deep Monterey blue
           vec3 shallow = vec3(.32, .68, .64), mid = vec3(.07, .4, .47), deep = vec3(.03, .18, .29);   // Monterey: cold teal, not Caribbean
-          if (HDM_W > .5) { shallow = vec3(.2, .3, .33); mid = vec3(.12, .21, .27); deep = vec3(.09, .16, .23); }   // headland: grey-blue evening sea
+          if (HDM_W > .5) { shallow = vec3(.14, .19, .21); mid = vec3(.095, .135, .17); deep = vec3(.07, .105, .14); }   // headland: dark grey-blue evening sea
           vec3 wc = mix(shallow, mid, smoothstep(.2, 1.6 + 1.6 * on(p * .05), D));
           wc = mix(wc, deep, smoothstep(3., 11., D));
           wc *= .9 + .25 * max(sw.x, 0.);                                   // light through the crests
           wc = mix(wc, wc * vec3(.16, .2, .3), night);                       // night: dark sea
-          vec3 oc = mix(wc, rf * vec3(.92, .97, 1.), clamp(Fw * 1.2, 0., HDM_W > .5 ? .38 : .6));
+          if (HDM_W > .5) wc *= .72 + .55 * smoothstep(-.3, .3, dot(cn, normalize(uSun.xz)));   // lit and shaded faces of the chop
+          vec3 oc = mix(wc, rf * vec3(.92, .97, 1.), clamp(Fw * 1.2, 0., HDM_W > .5 ? mix(REFL, .5, smoothstep(60., 320., far)) : .6));
           // sun glint
           vec3 Rv = reflect(-V, Nw); oc += vec3(1., .95, .85) * pow(max(dot(Rv, normalize(uSun)), 0.), 220.) * 2.2 * (1. - night);
           // shore waves: crests follow the depth contours and roll in; they steepen, turn white and break in the shallows
@@ -1043,11 +1096,11 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
           vec2 gD = vec2(depthAt(p + vec2(1.5, 0.)) - depthAt(p - vec2(1.5, 0.)), depthAt(p + vec2(0., 1.5)) - depthAt(p - vec2(0., 1.5)));
           float expo = smoothstep(-.4, .6, dot(normalize(gD + 1e-4), -uIn));
           float patchy = smoothstep(.3, .65, on(p * .045 + uTime * .03) * .7 + on(p * .16 - uTime * .05) * .3);   // surf breaks in sets/patches
-          float foam = band * breakZone * (.55 + .45 * foamTex) * mix(.35, 1., expo) * (.4 + .6 * patchy);
+          float foam = band * breakZone * (.55 + .45 * foamTex) * mix(.35, 1., expo) * (.4 + .6 * patchy) * (HDM_W > .5 ? .3 * patchy : 1.);   // headland: no rings round the cove
           foam += smoothstep(.9, .1, D) * smoothstep(-.3, .1, D) * (.3 + .45 * foamTex) * (.5 + .5 * sin(uTime * .9 + D * 3.)) * mix(.35, 1., max(expo, patchy * .6));   // broken white water at the edge
           foam += smoothstep(.93, .99, on(p * .22 + uTime * .05)) * smoothstep(.55, .8, on(p * 1.4 - uTime * .1)) * smoothstep(3., 8., D) * .1;   // rare small whitecaps offshore
           oc = mix(oc, vec3(.96, .97, .95), clamp(foam, 0., 1.) * (1. - .7 * night));
-          float aw = mix(.6, 1., smoothstep(.2, 2.2, D));                       // see the sand through the shallows only
+          float aw = mix(HDM_W > .5 ? .86 : .6, 1., smoothstep(.2, HDM_W > .5 ? 1.2 : 2.2, D));   // see the sand through the shallows only
           aw = max(aw, clamp(foam, 0., 1.)); aw = mix(aw, 1., Fw * .5);
           aw *= smoothstep(-1.2, -.2, D);                                    // fade out over the beach (no hard edge)
           c = mix(c, oc, uGM); a = mix(a, aw, uGM);
@@ -1369,19 +1422,22 @@ if (LHJ) {
 }
 // ---- headland (Eric's photo): ledge rocks, keeper-style cottages, white fence, surf spray
 const hd = new THREE.Group(); scene.add(hd);
+let slabM = null;
 let hdSpray = null;
 if (HJ) {
-  const LEDGES = ROCKG && ROCKG.ledges;
-  const byM = new Map(); for (const r of HJ.rocks) { if (!byM.has(r[7])) byM.set(r[7], []); byM.get(r[7]).push(r); }
+  const LEDGES = HJ_ART && ROCKG && ROCKG.ledges;
+  const RL = HJ_ART ? HJ_ART.rocks : HJ.rocks, SLABS = !HJ_ART;
+  const byM = new Map(); RL.forEach((r, i) => { const k = SLABS ? r[7] * 10 + (i % 3) : r[7]; if (!byM.has(k)) byM.set(k, []); byM.get(k).push(r); });
   const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   for (const [k, list] of byM) {
-    const art = LEDGES ? LEDGES[k] : ROCKG ? ROCKG[[1, 2, 0, 3][k]] : null;
-    const geo = art ? art.geo : cragGeo(k + 50, { detail: 6, boxy: 0.3, rough: 0.6 });
-    const im = new THREE.InstancedMesh(geo, art ? rockGlbMat(art, true) : bMatShared(), list.length);
-    list.forEach(([x, y, z, w, h, d, yaw], i) => {
-      qq.setFromAxisAngle(up, THREE.MathUtils.degToRad(-yaw)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(k === 2 ? 0 : 0.26 + 0.08 * Math.sin(i * 2.3), 0, 0.1 * Math.sin(i * 1.7))));
+    const art = SLABS ? null : LEDGES ? LEDGES[k] : ROCKG ? ROCKG[[1, 2, 0, 3][k]] : null, type = Math.floor(k / 10);
+    const geo = SLABS ? slabGeo(k + 1, type) : art ? art.geo : cragGeo(k + 50, { detail: 6, boxy: 0.3, rough: 0.6 });
+    const im = new THREE.InstancedMesh(geo, SLABS ? slabMat() : art ? rockGlbMat(art, true) : bMatShared(), list.length);
+    list.forEach(([x, y, z, w, h, d, yaw, , dip, tone = 1], i) => {
+      const tilt = SLABS ? (dip ?? 0.2) : k === 2 ? 0 : 0.26 + 0.08 * Math.sin(i * 2.3);
+      qq.setFromAxisAngle(up, THREE.MathUtils.degToRad(-yaw)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0.1 * Math.sin(i * 1.7))));
       im.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, z), qq, new THREE.Vector3(w, h, d)));
-      const v = 0.8 + 0.3 * Math.abs(Math.sin(i * 12.9898 + k * 4.1)); im.setColorAt(i, new THREE.Color(v * 1.03, v, v * 0.95));
+      const v = (SLABS ? 0.8 : 0.8) + (SLABS ? 0.24 : 0.3) * Math.abs(Math.sin(i * 12.9898 + k * 4.1)); im.setColorAt(i, SLABS ? new THREE.Color(v * 0.97 * tone, v * tone, v * (tone < 1 ? 0.92 : 1.04) * tone) : new THREE.Color(v * 1.03, v, v * 0.95));
     });
     im.castShadow = true; im.receiveShadow = true; hd.add(im);
   }
@@ -1432,11 +1488,34 @@ if (HJ) {
     HJ.pebbles.forEach(([x, y, z, sz], i) => {
       q6.setFromEuler(new THREE.Euler(Math.sin(i) * 0.4, i * 2.4, Math.cos(i * 1.3) * 0.4));
       pi.setMatrixAt(i, m6.compose(new THREE.Vector3(x, snap(y) - sz * 0.25, z), q6, new THREE.Vector3(sz * 1.3, sz * 0.7, sz)));
-      const v = 0.16 + 0.24 * Math.abs(Math.sin(i * 7.77)); pi.setColorAt(i, c6.setRGB(v * 1.05, v, v * (0.92 + 0.1 * Math.sin(i))));
+      const hh = Math.abs(Math.sin(i * 7.77)), h2 = Math.abs(Math.sin(i * 3.31 + 1)), v = 0.07 + 0.15 * hh;   // greys, some tan, some near-black
+      if (h2 > 0.82) pi.setColorAt(i, c6.setRGB(v * 1.08, v, v * 0.9)); else if (h2 < 0.1) pi.setColorAt(i, c6.setRGB(0.045, 0.045, 0.05)); else pi.setColorAt(i, c6.setRGB(v * 0.92, v, v * 1.1));
     });
     pi.receiveShadow = true; hd.add(pi);
   }
   if (Q.get("spray") !== "0" && HJ.spray.length) { hdSpray = buildSpray(HJ.spray, W.water_y - 0.1, GU, { phone: PHONE }); hdSpray.material.uniforms.uNight.value = NIGHT ? 1 : 0; scene.add(hdSpray); }
+}
+function slabMat() {                                                  // ledge.js slabs: the headland's ledge rock (ledgeRock GLSL), flat-shaded
+  if (slabM) return slabM;
+  const m = slabM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0, flatShading: true, vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, GU);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vGp; varying float vLy;")
+      .replace("#include <worldpos_vertex>", `#include <worldpos_vertex>
+        vGp = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz; vLy = position.y * length(instanceMatrix[1].xyz);`);
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vGp; varying float vLy;\n" + GARDEN_GLSL)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        {
+          vec3 n_ = normalize(cross(dFdx(vGp), dFdy(vGp)));
+          float tl = dot(gTri(uGranite, vGp, n_, 1. / 3.), vec3(.33)) / .32;
+          vec3 rc = ledgeRock(vGp, tl, 1. - smoothstep(.45, .8, abs(n_.y)), vLy) * diffuseColor.rgb;
+          float lich = smoothstep(.66, .8, gN(vGp.xz * .9 + vGp.y * .3) * .6 + gN(vGp.xz * 3.1) * .4) * smoothstep(.5, .9, n_.y) * smoothstep(uWaterY + 3., uWaterY + 6., vGp.y);
+          rc = mix(rc, mix(vec3(.5, .46, .28), vec3(.13, .13, .12), step(.3, gN(vGp.xz * 1.7 + 4.))), lich * .45);   // lichen on the dry tops
+          diffuseColor.rgb = mix(vec3(.66, .64, .6), rc, uGM);
+        }`);
+  };
+  m.customProgramCacheKey = () => "slab";
+  return m;
 }
 function bMatShared() { return new THREE.MeshStandardMaterial({ color: 0x8a8278, roughness: 0.9, flatShading: true }); }
 function placeHD(b) {
@@ -1518,6 +1597,7 @@ function placeProps(b) {
 
 let hintSeen = 0;
 // ---- staging of the build: board slides out, studio light turns to day, resin pours, flats fold up
+const CLOUDS = +(Q.get("clouds") ?? 1);
 const STUDIO = NIGHT ? { hor: col(0x2a2d33), zen: col(0x1b1d22) } : { hor: col(0xeeedea), zen: col(0xdcdbd7) };
 const tableY = hdr.lvl0 - PL.h;
 let lastB = -1;
@@ -1541,7 +1621,7 @@ function stage(b) {
   sky.material.uniforms.night.value = NIGHT ? k : 0;
   table.material.color.copy(sky.material.uniforms.hor.value); scene.fog.color.copy(STUDIO.hor).lerp(PAL.fog, k);
   sunL.intensity = THREE.MathUtils.lerp(NIGHT ? 0.6 : 2.2, NIGHT ? 0.35 : HJ ? 3.0 : 3.4, k);
-  if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NIGHT ? 0 : k; }
+  if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NIGHT ? 0 : k * CLOUDS; }
   // the AO pass can't see the build animation: leave the unfinished world out of it
   aoSkip.length = 2; if (b < 0.999) aoSkip.push(tops, walls, trees);
 }

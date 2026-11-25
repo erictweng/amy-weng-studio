@@ -120,7 +120,8 @@ def samp(arr, px, pz):
     return arr[j, i]
 zd, zk, zt = samp(d, ZX, ZZ), samp(kind, ZX, ZZ), samp(t0, ZX, ZZ)
 zh = samp(h, ZX, ZZ)
-R_ = ((zk == 0) & (zd > -3) & (zt < 1.02)) | (zh < PAD - 1.5) & (zk == 0)
+# (zt < 1.02 used to be true for the whole headland, so everything but her lot was bare rock: now the rock ends at a ragged line where the ledges end)
+R_ = ((zk == 0) & (zd > -3) & (zt + 0.3 * (noise(ZU, ZV, 1 / 9, 21) - .5) + 0.12 * (noise(ZU, ZV, 1 / 2.5, 23) - .5) < 0.97)) | (zh < PAD - 1.5) & (zk == 0)
 R_ = R_.astype(float) * (1 - ((np.abs(ZU - 2) < 27) & (ZV > -26) & (ZV < 27)))
 G_ = ((zk == 1) & (zd > -4)).astype(float)
 A_ = ((zk == 2) & (zd > -4)).astype(float)
@@ -131,38 +132,48 @@ Image.merge("RGBA", ch).save(A / "zones.png")
 gm = np.asarray(ch[2]).astype(np.float32) / 255                            # grass mats only on the headland top
 (A / "zones.bin").write_bytes(json.dumps({"n": ZN, "box": [-400, 400, -400, 400]}).encode().ljust(64) + (gm * 255).astype(np.uint8).tobytes())
 
-# rocks: [x, y, z, w, h, d, yaw deg, model] model 0 long ledge, 1 block, 2 stack, 3 low ledge
+# rocks: [x, y, z, w, h, d, yaw deg, model, dip rad]: ledge.js slabs. model 0 wide slab, 1 block, 2 tall stack, 3 low flat ledge.
+# One continuous shelf: wide, low, overlapping slabs, all struck along the shore and dipping the same way (the photo's
+# tilted strata), dense enough that no boulder stands alone. (The first version's Artlist boulders: headland_boulders.json)
 rng = np.random.default_rng(7)
-rocks, spray = [], []
+rocks, ruv, spray = [], [], []
 tangent = math.degrees(math.atan2(*(world(-44, 84) - world(30, 22))[::-1]))
-for _ in range(9000):
+def put(uu, vv, w, h, dd_, yaw, m, dip, y, tone=1.0):
+    x, z = world(uu, vv)
+    rocks.append([round(x, 2), round(y, 2), round(z, 2), round(w, 2), round(h, 2), round(dd_, 2), round(yaw, 1), int(m), round(dip, 3), tone]); ruv.append((uu, vv, w))
+def near(uu, vv, k): return any(math.hypot(uu - a_, vv - b_) < k * max(w_, 5) for a_, b_, w_ in ruv)
+inlot = lambda uu, vv: abs(uu - 2) < 29 and -28 < vv < 29
+for _ in range(30000):                                   # the ledge shelf
     uu, vv = rng.uniform(-90, 140), rng.uniform(-60, 160)
     dd, kk, al = Dg(uu, vv)
-    if kk == 0 and -3 < dd < 13 + 40 * al ** 1.1 and (not (abs(uu - 2) < 29 and -28 < vv < 29) or Hg(uu, vv) < PAD - 1.5):
-        if any(math.hypot(uu - r[8], vv - r[9]) < 6.5 for r in rocks): continue
-        y = Hg(uu, vv); sz = rng.uniform(9, 17)
-        x, z = world(uu, vv)
-        rocks.append([round(x, 2), round(y - sz * 0.22, 2), round(z, 2), round(sz, 2), round(sz * rng.uniform(.3, .42), 2), round(sz * rng.uniform(.6, .85), 2),
-                      round(tangent + rng.uniform(-10, 10), 1), int(rng.choice([1, 1, 2, 1])), uu, vv])
-    elif kk == 2 and -3 < dd < 30 and vv > 95:
-        if any(math.hypot(uu - r[8], vv - r[9]) < 6 for r in rocks) or math.hypot(uu - 14, vv - 130) < 16: continue
-        y = Hg(uu, vv); sz = rng.uniform(5, 10)
-        x, z = world(uu, vv)
-        rocks.append([round(x, 2), round(y - sz * 0.25, 2), round(z, 2), round(sz, 2), round(sz * rng.uniform(.3, .5), 2), round(sz * rng.uniform(.6, .9), 2),
-                      round(tangent + 180 + rng.uniform(-20, 20), 1), int(rng.choice([1, 2, 1])), uu, vv])
-    if len(rocks) > 300: break
-# a wall of big blocks along the point's cliff, under her building (the terrain riser there is a flat wall)
+    if kk == 0 and -2 < dd < 13 + 40 * al ** 1.1 + 3 and (not inlot(uu, vv) or Hg(uu, vv) < PAD - 1.5):
+        big = rng.random() < 0.6; sz = rng.uniform(9, 16) if big else rng.uniform(4, 8)
+        if near(uu, vv, 0.42): continue
+        y = Hg(uu, vv); m = int(rng.choice([0, 0, 0, 1, 3])); hh = sz * (rng.uniform(.2, .3) if m == 1 else rng.uniform(.13, .2))
+        put(uu, vv, sz, hh, sz * rng.uniform(.55, .8), tangent + rng.uniform(-9, 9), m, rng.uniform(.17, .27), y - hh * 0.5)
+    elif kk == 2 and -3 < dd < 30 and vv > 95:           # the low shelf by the camera
+        if near(uu, vv, 0.5) or math.hypot(uu - 14, vv - 130) < 16: continue
+        y = Hg(uu, vv); sz = rng.uniform(5, 11); m = int(rng.choice([0, 1, 3])); hh = sz * rng.uniform(.18, .3)
+        put(uu, vv, sz, hh, sz * rng.uniform(.6, .9), tangent + 180 + rng.uniform(-14, 14), m, rng.uniform(.12, .22), y - hh * 0.45, 0.6)
+    elif kk == 1 and 2 < dd < 26 and uu < 6 and rng.random() < 0.25:   # loose slabs lying in the cobbles at the ledge's foot
+        if near(uu, vv, 0.9): continue
+        sz = rng.uniform(1.6, 4.5); hh = sz * rng.uniform(.18, .3)
+        put(uu, vv, sz, hh, sz * rng.uniform(.6, .9), tangent + rng.uniform(-40, 40), 3, rng.uniform(.0, .2), Hg(uu, vv) - hh * 0.35)
+    if len(rocks) > 520: break
+# stacked blocks along the point's cliff, under her building (the terrain riser there is a flat wall)
 for i in range(1, 6):
     a, b = P[i], P[i + 1]; L_ = float(np.hypot(*(b - a))); nrm = np.array([(b - a)[1], -(b - a)[0]]) / L_   # toward the sea
-    for t in np.arange(0, L_, 7.5):
+    for t in np.arange(0, L_, 6.5):
         q = a + (b - a) * t / L_ + nrm * rng.uniform(0.5, 2.5); sz = rng.uniform(10, 14)
-        x, z = world(*q)
-        rocks.append([round(x, 2), round(WATER - 2.5, 2), round(z, 2), round(sz, 2), round(PAD - WATER + 2.0 + rng.uniform(-1, 0.5), 2), round(sz * .7, 2),
-                      round(math.degrees(math.atan2(*(world(*b) - world(*a))[::-1])) + rng.uniform(-12, 12), 1), int(rng.choice([1, 2])), q[0], q[1]])
-for cu, cv, w_, h_, d_, yaw, m in ((56, 26, 28, 12, 18, 30, 2), (46, 21, 18, 10, 13, 10, 1), (65, 31, 18, 9, 13, 50, 1), (58, 16, 15, 7, 11, 80, 2), (50, 33, 14, 8, 10, 120, 2), (68, 20, 12, 6, 9, 200, 1),
-                                   (84, 6, 9, 4, 6, 20, 1), (110, 66, 8, 3, 5, 60, 3), (36, 62, 6, 2.6, 4, 0, 3), (42, 2, 10, 6, 8, 15, 2)):
-    x, z = world(cu, cv)
-    rocks.append([round(x, 2), round(min(Hg(cu, cv), -1.5) - h_ * 0.55, 2), round(z, 2), w_, h_, d_, round(tangent + yaw, 1), m, cu, cv])
+        put(q[0], q[1], sz, PAD - WATER + 2.0 + rng.uniform(-1.2, 0.4), sz * .7, math.degrees(math.atan2(*(world(*b) - world(*a))[::-1])) + rng.uniform(-10, 10), int(rng.choice([1, 2, 2])), rng.uniform(.04, .12), WATER - 2.5)
+        if rng.random() < 0.7:                           # and a lower step at its foot, in the water
+            q2 = q + nrm * rng.uniform(4, 7); s2 = rng.uniform(7, 11)
+            put(q2[0], q2[1], s2, rng.uniform(2.5, 4.5), s2 * .7, tangent + rng.uniform(-12, 12), int(rng.choice([0, 1])), rng.uniform(.12, .22), WATER - 1.6)
+# the sea stack and the rocks in the water: tilted stacks
+for cu, cv, w_, h_, d_, yaw, m in ((56, 26, 28, 12, 18, 30, 2), (46, 21, 18, 10, 13, 10, 1), (65, 31, 18, 9, 13, 50, 1), (58, 16, 15, 7, 11, 80, 2), (50, 33, 14, 8, 10, 120, 1), (68, 20, 12, 6, 9, 200, 1),
+                                   (61, 27, 16, 9, 12, 20, 2), (52, 25, 13, 9, 10, 160, 2),
+                                   (84, 6, 9, 4, 6, 20, 1), (110, 66, 8, 3, 5, 60, 0), (36, 62, 6, 2.6, 4, 0, 0), (42, 2, 10, 6, 8, 15, 2)):
+    put(cu, cv, w_, h_, d_, tangent + yaw * 0.25, m, 0.2, min(Hg(cu, cv), -1.5) - h_ * 0.55)
 for k in range(4000):                                    # surf: on the point, the stack, the ledge foot, the shelf
     uu, vv = rng.uniform(20, 140), rng.uniform(-40, 110)
     dd, kk, _ = Dg(uu, vv)
@@ -208,18 +219,22 @@ W2 = dict(W, hmin=hmin, hmax=hmax, trees=[{"x": round(t[0], 2), "y": round(Hg(t[
 
 # cobbles on the storm beach near the camera (the ground texture alone streaks at such a low angle)
 pebbles = []
-for _ in range(40000):
-    uu, vv = rng.uniform(-20, 60), rng.uniform(96, 140)
+CU, CV = 14.0, 130.0
+for _ in range(200000):
+    uu, vv = rng.uniform(-30, 70), rng.uniform(94, 142)
     dd, kk, _ = Dg(uu, vv)
-    if kk != 1 or dd < 1.5: continue
-    x, z = world(uu, vv); sz = float(rng.uniform(0.14, 0.42) * (1.7 if rng.random() < 0.08 else 1))
+    if kk == 0 or dd < 0.6: continue
+    dc = math.hypot(uu - CU, vv - CV)
+    if rng.random() > (1.0 if dc < 16 else 16 / dc) * (1.0 if kk == 1 else 0.45): continue   # thick underfoot, thinning with distance
+    big = rng.random()
+    x, z = world(uu, vv); sz = float(rng.uniform(0.16, 0.46) * (2.2 if big < 0.03 else 1.5 if big < 0.12 else 1))
     pebbles.append([round(x, 2), round(Hg(uu, vv), 2), round(z, 2), round(sz, 2)])
-    if len(pebbles) >= 4500: break
+    if len(pebbles) >= 7500: break
 cam_uv = (14.0, 130.0); cam_y = PAD + 1.6
 cx, cz = world(*cam_uv); tx, tz = world(26.0, -20.0)
 HJ = {"note": "headland layout after Eric's reference photo; tools/terrain_headland.py", "R": Rv.tolist(), "B": Bv.tolist(), "origin": B0.tolist(),
       "camera": {"pos": [round(cx, 2), round(cam_y, 2), round(cz, 2)], "target": [round(tx, 2), round(PAD - 14.0, 2), round(tz, 2)]},
-      "rocks": [r[:8] for r in rocks], "pebbles": pebbles, "spray": spray, "cottages": cot, "fence": fence}
+      "rocks": rocks, "pebbles": pebbles, "spray": spray, "cottages": cot, "fence": fence}
 (A / "headland.json").write_text(json.dumps(HJ))
 print(f"h {hmin:.1f}..{hmax:.1f}; rocks {len(rocks)}, spray {len(spray)}, fence posts {len(fence)}, trees {len(trees)}; camera y {cam_y:.1f}")
 for uv in ((0, 0), (32, 0), (20, 40), (0, 60), (-30, 80), (-30, 104), (14, 117), (56, 26), (-60, -4), (-200, 0)):

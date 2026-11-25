@@ -33,3 +33,4 @@ When you finish, reply with 1 to 3 short sentences in plain English for Eric: wh
 tuned value, old -> new. No code blocks, no file paths unless he needs them. The preview reloads by itself.
 
 - Look: painted is the default (`LOOK`, `?look=white|real`). Every landscape material goes through `paintify(sh, tone, washK)`; the paint fades in with the world via `LOOK_U.uPM` in `stage()`. New materials should call paintify too.
+- Headland rocks are procedural slabs (`site/model/ledge.js` `slabGeo`, material `slabMat()` + GLSL `ledgeRock()` shared with the ground). `?ledges=art` = the older Artlist boulders. Sea knobs: `?chop=` (0.5), `?refl=` (0.2, how much reflection near the camera), `?reflsky=` (0.55, how much the building's reflection is washed out). Sky: `?clouds=` (1), `?sky=wisps` = the older thin streaks. Cobble ground = GLSL `cobbles()`. Rock/pebble positions come from `assets/headland.json` (not editable here).
