@@ -42,8 +42,8 @@ export function buildLighthouse({ night = false } = {}) {
 
 // wave spray: bursts of white water thrown up where swells hit the rocks. All motion on the GPU (one draw call).
 // sites: [x, z, nx, nz, phase]; waterY: sea level.
-export function buildSpray(sites, waterY, uniforms, { perSite = 130, phone = false } = {}) {
-  const n = sites.length * (phone ? 28 : perSite);
+export function buildSpray(sites, waterY, uniforms, { perSite = 130, phone = false, mist = false } = {}) {   // mist: many small faint droplets (a haze of spray, not cotton puffs)
+  const n = sites.length * (phone ? 28 : mist ? 320 : perSite);
   const pos = new Float32Array(n * 3), dir = new Float32Array(n * 3), rnd = new Float32Array(n * 4);
   let k = 0;
   let st = 12345; const r = () => (st = (st * 16807) % 2147483647) / 2147483647;
@@ -74,13 +74,13 @@ export function buildSpray(sites, waterY, uniforms, { perSite = 130, phone = fal
         vA = on * pow(1. - clamp(t / life, 0., 1.), 1.4) * (.55 + .45 * big);
         vec4 mv = modelViewMatrix * vec4(p, 1.);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = on * (.7 + 2.2 * t + (aRnd.z > .8 ? 2.2 : .6) * aRnd.z) * uPx * 300. / -mv.z;
+        gl_PointSize = on * (.7 + 2.2 * t + (aRnd.z > .8 ? 2.2 : .6) * aRnd.z) * uPx * ${mist ? "150." : "300."} / -mv.z;
       }`,
     fragmentShader: `
       uniform float uGM, uNight; varying float vA;
       void main(){
         vec2 c = gl_PointCoord - .5; float d = dot(c, c);
-        float a = smoothstep(.25, .05, d) * vA * uGM;
+        float a = smoothstep(.25, ${mist ? ".0" : ".05"}, d) * vA * uGM * ${mist ? ".3" : "1."};
         if (a < .01) discard;
         gl_FragColor = vec4(mix(vec3(.97, .98, 1.), vec3(.32, .38, .46), uNight), a * .9);
       }`,

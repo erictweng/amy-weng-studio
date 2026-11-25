@@ -217,8 +217,8 @@ for i in range(1, 6):
     a, b = P[i], P[i + 1]; L_ = float(np.hypot(*(b - a))); nrm = np.array([(b - a)[1], -(b - a)[0]]) / L_
     if i == 1: a = a + (b - a) * 0.55; L_ *= 0.45                    # (the far stretch is out of sight)
     for t in np.arange(4, L_, 13.0):
-        q = a + (b - a) * t / L_ - nrm * rs.uniform(1.0, 3.0)
-        scan(q[0], q[1], 1, rs.uniform(1.15, 1.45), nrm, y=WATER - 1.2, embed=0.0, pitch=rs.uniform(-.04, .04), jit=9, sq=(0.8, 1.0, 1.3))
+        q = a + (b - a) * t / L_ - nrm * rs.uniform(-2.5, 3.5)
+        scan(q[0], q[1], 1, rs.uniform(1.0, 1.5), nrm, y=WATER - 1.2 - rs.uniform(0, 1.2), embed=0.0, pitch=rs.uniform(-.04, .04), jit=22, sq=(0.8, 1.0, 1.3))
         if rs.random() < 0.6:
             q2 = q + nrm * rs.uniform(3, 6); scan(q2[0], q2[1], 4, rs.uniform(1.6, 2.6), nrm, y=WATER - 0.4, embed=0.25, jit=40, sq=(1, 1.6, 1))
 # her lot's seaward edges: the terrain there is a straight riser (read as a concrete wall), so face it with jointed rock
@@ -230,10 +230,12 @@ for (ea, eb, out) in (((-24, 28.5), (29, 28.5), (0, 1)), ((30.5, 27), (30.5, -24
         hh = PAD - g + 2.2
         scan(q[0], q[1], 1 if rs.random() < 0.7 else 2, 1.0, out, y=g - 1.6, embed=0.0, pitch=rs.uniform(-.03, .05), jit=10, sq=(0.62, hh / 7.2, 1.0) if True else None)
         if scans[-1][7] == 2: scans[-1][3:6] = [round(11 * rs.uniform(.9, 1.2), 2), round(hh, 2), round(7.0, 2)]
+for uu, vv, m, sc, out in ((16, 31, 2, 3.1, (0.1, 1)), (27, 30, 2, 2.6, (0.5, 1)), (4, 32, 3, 4.6, (-0.1, 1)), (31, 18, 2, 2.8, (1, 0.3))):
+    scan(uu, vv, m, sc, out, y=min(Hg(uu + out[0] * 5, vv + out[1] * 5) - 1.0, PAD + 0.9 - NAT[m][1] * sc), embed=0.0, pitch=rs.uniform(-.05, .05), jit=8)   # top no higher than her lot's edge
 # the sea stack + rocks in the water
-for cu, cv, m, sc, sq in ((56, 26, 1, 1.25, (.75, 1.25, 1.6)), (60, 30, 4, 4.6, (1, 2.4, 1)), (50, 22, 2, 2.6, (1, 1, 1)), (64, 22, 4, 3.2, (1, 2.2, 1)), (52, 32, 4, 2.6, (1, 2.0, 1)),
+for cu, cv, m, sc, sq in ((57, 27, 4, 5.6, (1, 1.9, 1)), (62, 31, 4, 3.6, (1, 2.0, 1)), (50, 22, 2, 1.8, (1, 1, 1)), (64, 22, 4, 3.2, (1, 2.2, 1)), (52, 32, 4, 2.6, (1, 2.0, 1)),
                           (84, 6, 4, 2.2, (1, 2.2, 1)), (110, 66, 4, 2.0, (1, 1.8, 1)), (36, 62, 4, 1.5, (1, 1.6, 1)), (42, 2, 4, 2.4, (1, 2.4, 1))):
-    scan(cu, cv, m, sc, (0.25, 1.0), y=min(Hg(cu, cv), WATER + 0.5) - (1.5 if m == 4 else 2.5), embed=0.0, jit=25, sq=sq)
+    scan(cu, cv, m, sc, (0.25, 1.0), y=min(Hg(cu, cv), WATER + 0.5) - (2.6 if m == 4 else 2.8), embed=0.0, jit=25, sq=sq)   # (sunk: no floating aprons)
 # the low shelf by the camera (right foreground) and loose blocks at the ledge's foot in the cobbles
 suv = []; n0 = len(scans)
 for _ in range(1500):
@@ -247,7 +249,7 @@ for _ in range(600):
     uu, vv = rs.uniform(-30, 8), rs.uniform(90, 122)
     dd, kk, al = Dg(uu, vv)
     if kk != 1 or not (2 < dd < 24) or rs.random() > 0.2 or crowded(uu, vv, 5): continue
-    scan(uu, vv, 4, rs.uniform(.5, 1.2), (0.2, 1.0), embed=0.55, jit=90, sq=(1, 2.2, 1), keep=True)   # (sunk: the scan has a sandy apron round its foot)
+    scan(uu, vv, 4, rs.uniform(.5, 1.2), (0.2, 1.0), embed=0.55, jit=90, sq=(1, 2.2, 1), keep=True, tone=0.5)   # (sunk: the scan has a sandy apron round its foot)
 for k in range(4000):                                    # surf: on the point, the stack, the ledge foot, the shelf
     uu, vv = rng.uniform(20, 140), rng.uniform(-40, 110)
     dd, kk, _ = Dg(uu, vv)
@@ -331,11 +333,18 @@ for _ in range(200000):
     x, z = world(uu, vv); sz = float(rng.uniform(0.16, 0.46) * (2.2 if big < 0.03 else 1.5 if big < 0.12 else 1))
     pebbles.append([round(x, 2), round(Hg(uu, vv), 2), round(z, 2), round(sz, 2)])
     if len(pebbles) >= 7500: break
+# heightfield for the page's smooth terrain (16 bit in a PNG's R + G, 768 px over the whole 1200 m; sea floor clamped 5 m down)
+HFN = 768; hlo, hhi = WATER - 5.0, hmax + 0.01
+fi = np.arange(HFN) * (N - 1) / (HFN - 1); cj, ri = np.meshgrid(fi, (N - 1) - fi)       # column <- x, row <- z rising with the pixel row
+c0 = np.clip(np.floor(cj).astype(int), 0, N - 2); r0 = np.clip(np.floor(ri).astype(int), 0, N - 2); fx_, fz_ = cj - c0, ri - r0
+hb = (h[r0, c0] * (1 - fx_) + h[r0, c0 + 1] * fx_) * (1 - fz_) + (h[r0 + 1, c0] * (1 - fx_) + h[r0 + 1, c0 + 1] * fx_) * fz_
+q16 = np.round((np.clip(hb, hlo, hhi) - hlo) / (hhi - hlo) * 65535).astype(np.uint16)
+Image.fromarray(np.dstack([(q16 >> 8).astype(np.uint8), (q16 & 255).astype(np.uint8), np.zeros_like(q16, np.uint8)]), "RGB").save(A / "hf.png", optimize=True)
 cam_uv = (14.0, 130.0); cam_y = PAD + 1.6
 cx, cz = world(*cam_uv); tx, tz = world(26.0, -20.0)
 HJ = {"note": "headland layout after Eric's reference photo; tools/terrain_headland.py", "R": Rv.tolist(), "B": Bv.tolist(), "origin": B0.tolist(),
       "camera": {"pos": [round(cx, 2), round(cam_y, 2), round(cz, 2)], "target": [round(tx, 2), round(PAD - 14.0, 2), round(tz, 2)]},
-      "rocks": rocks, "scans": scans, "plants": plants, "drift": drift, "pebbles": pebbles, "spray": spray, "cottages": cot, "fence": fence}
+      "hf": {"n": HFN, "box": [W["x0"], W["x1"], W["x0"], W["x1"]], "lo": hlo, "hi": hhi}, "rocks": rocks, "scans": scans, "plants": plants, "drift": drift, "pebbles": pebbles, "spray": spray, "cottages": cot, "fence": fence}
 (A / "headland.json").write_text(json.dumps(HJ))
 print(f"h {hmin:.1f}..{hmax:.1f}; scans {len(scans)}, plants {len(plants)}, rocks {len(rocks)}, spray {len(spray)}, fence posts {len(fence)}, trees {len(trees)}; camera y {cam_y:.1f}")
 for uv in ((0, 0), (32, 0), (20, 40), (0, 60), (-30, 80), (-30, 104), (14, 117), (56, 26), (-60, -4), (-200, 0)):

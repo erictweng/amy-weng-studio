@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-69";
-import { buildTree } from "./forest.js?v=c2-69";
-import { cragGeo } from "./crag.js?v=c2-69";
-import { slabGeo } from "./ledge.js?v=c2-69";
-import { buildCottage } from "./cottage.js?v=c2-69";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-69";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-69";
+import { BUILD, pickType } from "./trees.js?v=c2-70";
+import { buildTree } from "./forest.js?v=c2-70";
+import { cragGeo } from "./crag.js?v=c2-70";
+import { slabGeo } from "./ledge.js?v=c2-70";
+import { buildCottage } from "./cottage.js?v=c2-70";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-70";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-70";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-69";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-70";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -43,6 +43,8 @@ const HJ = COAST && Q.get("layout") !== "lh" ? await fetch("assets/headland.json
 const LEDGE_MODE = HJ ? (Q.get("ledges") || (HJ.scans ? "scan" : "slabs")) : "";
 // ?sky=photo (default): a real evening sky (Poly Haven evening_road_01_puresky, CC0) that also lights the scene; proc: painted cloud banks; wisps: thin streaks
 const SKY_MODE = HJ && !NIGHT ? (Q.get("sky") || "photo") : "";
+// ?terrain=cards = the stacked 0.75 m cards; default on the headland: one smooth ground mesh from the baked heightfield (assets/hf.png)
+const SMOOTH = !!(HJ && HJ.hf) && Q.get("terrain") !== "cards";
 const HJ_ART = HJ && Q.get("ledges") === "art" ? await fetch("assets/headland_boulders.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 const TOWER = Q.get("tower") === "1";                 // Eric removed the lighthouse tower; ?tower=1 brings it back
 const LHJ = COAST && !HJ && Q.get("lh") !== "0" ? await fetch("assets/lighthouse.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
@@ -79,7 +81,7 @@ const GARDEN_GLSL = `
   vec3 ledgeRock(vec3 wp, float tl, float side, float ly){
     vec2 p = wp.xz;
     float m = gN(p * .11) * .55 + gN(p * .47 + wp.y * .6) * .3 + gN(p * 1.9) * .15;
-    vec3 rc = mix(vec3(.29, .3, .33), vec3(.5, .51, .53), smoothstep(.25, .75, m)) * (.5 + .5 * tl);
+    vec3 rc = mix(vec3(.2, .185, .165), vec3(.36, .33, .29), smoothstep(.25, .75, m)) * (.5 + .5 * tl);
     rc = mix(rc, vec3(.5, .44, .35) * (.5 + .5 * tl), smoothstep(.55, .75, gN(p * .06 + 3.) * .7 + gN(p * .33) * .3) * .4);   // ochre
     rc = mix(rc, vec3(.4, .27, .19) * (.6 + .4 * tl), smoothstep(.74, .86, gN(p * .21 + 11.)) * .3);                        // rust
     float bed = gN(vec2(ly * 7. + gN(p * .35) * 1.2, dot(p, vec2(.7, .7)) * .22));
@@ -391,6 +393,7 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(40000, 32, 16), new THREE.Sh
         float u = fract(.25 + uSkyA.y * (atan(vD.z, vD.x) - uSkyA.x) / 6.28318);
         float el = max(asin(clamp(vD.y, -1., 1.)), -.07);
         vec3 sk = texture2D(tSky, vec2(u, 1. - (.5 - el / 3.14159) / .5234375)).rgb * 2. * uSkyA.z;
+        sk = mix(sk, hor * .95, (1. - smoothstep(.0, .07, el)) * .8);            // sea haze along the horizon (the photo's own horizon band is dark land)
         c = mix(c, sk, clamp(clouds, 0., 1.));
       } else
       if (clouds > .001 && SKY_WISPS < .5) {                       // soft evening cloud banks: high cirrus streaks + altocumulus, warm underlight low down
@@ -615,13 +618,69 @@ function meshFrom(pos, idx, nrm, mat, key) {
   if (!nrm) { const n = new Float32Array(pos.length); for (let i = 1; i < n.length; i += 3) n[i] = 1; g.setAttribute("normal", new THREE.BufferAttribute(n, 3)); }
   const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = buildDepth(); m.frustumCulled = false; return m;
 }
+const BLD_XZ0 = hdr.bld || [-3.87, 0.45];
 const tops = meshFrom(part["tops.pos"], part["tops.idx"], null, cardMaterial("top"), part["tops.key"]);
 const walls = meshFrom(part["walls.pos"], part["walls.idx"], part["walls.nrm"], cardMaterial("wall"), part["walls.key"]);
 scene.add(tops, walls);
 
 // ---- ground heights: baked by tools/contours.mjs (the 4.7 MB height.bin is no longer downloaded)
-W.trees.forEach((t, i) => { t.g = hdr.treeY[i]; });
+W.trees.forEach((t, i) => { t.g = SMOOTH && t.y != null ? t.y : hdr.treeY[i]; });
 const snap = (y) => hdr.lvl0 + Math.floor((y - hdr.lvl0) / STEP + 1e-4) * STEP;   // top of the card under a point
+const gy = (y) => (SMOOTH ? y : snap(y));                                        // ground under a prop: the real height on the smooth terrain
+// ---- smooth terrain (Eric: the stepped cards read as a sand table and left little walls on the beach). One ground mesh
+// from the baked heightfield, finer round the cove; it rises out of the board in a wave from her building as the world
+// builds, white at first like the model, then takes the ground textures. Her lot keeps the card level the building stands on.
+let skin = null;
+if (SMOOTH) {
+  const { n, box, lo, hi } = HJ.hf;
+  const bm = await fetch("assets/hf.png?v=" + ASSET_V).then((r) => r.blob()).then((b) => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }));
+  const cv = new OffscreenCanvas(n, n), cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(bm, 0, 0);
+  const d = cx.getImageData(0, 0, n, n).data, Hh = new Float32Array(n * n);
+  for (let i = 0; i < n * n; i++) Hh[i] = lo + ((d[4 * i] << 8) | d[4 * i + 1]) / 65535 * (hi - lo);
+  const hAt = (x, z) => {
+    const fx = THREE.MathUtils.clamp((x - box[0]) / (box[1] - box[0]) * (n - 1), 0, n - 1.001), fz = THREE.MathUtils.clamp((z - box[2]) / (box[3] - box[2]) * (n - 1), 0, n - 1.001);
+    const i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, o = j * n + i;
+    return (Hh[o] * (1 - a) + Hh[o + 1] * a) * (1 - b) + (Hh[o + n] * (1 - a) + Hh[o + n + 1] * a) * b;
+  };
+  const O = HJ.origin, Rv = HJ.R, Bv = HJ.B, L0 = snap(hdr.bldY);
+  const lotK = (x, z) => { const u = (x - O[0]) * Rv[0] + (z - O[1]) * Rv[1], v = (x - O[0]) * Bv[0] + (z - O[1]) * Bv[1];
+    const dd = Math.hypot(Math.max(Math.abs(u - 2) - 27, 0), Math.max(-26 - v, v - 27, 0)); return 1 - THREE.MathUtils.smoothstep(dd, 0, 5); };
+  const G = PHONE ? 220 : +(Q.get("tgrid") ?? 340), [bx0, bx1, bz0, bz1] = hdr.box, cxw = O[0] + 15 * Rv[0] + 55 * Bv[0], czw = O[1] + 15 * Rv[1] + 55 * Bv[1];
+  const warp = (s, c, a, b) => { const f = 0.3 * s + 0.7 * s * s * s; return f >= 0 ? c + f * (b - c) : c + f * (c - a); };   // cells ~0.7 m by the cove, ~5 m at the rim
+  const pos = new Float32Array((G + 1) * (G + 1) * 3), aD = new Float32Array((G + 1) * (G + 1)), idx = new Uint32Array(G * G * 6);
+  for (let j = 0, v = 0; j <= G; j++) for (let i = 0; i <= G; i++, v++) {
+    const x = warp(i / G * 2 - 1, cxw, bx0, bx1), z = warp(j / G * 2 - 1, czw, bz0, bz1), k = lotK(x, z);
+    pos[v * 3] = x; pos[v * 3 + 1] = hAt(x, z) * (1 - k) + L0 * k; pos[v * 3 + 2] = z; aD[v] = Math.hypot(x - BLD_XZ0[0], z - BLD_XZ0[1]);
+  }
+  for (let j = 0, t = 0; j < G; j++) for (let i = 0; i < G; i++) { const a = j * (G + 1) + i, b = a + 1, c = a + G + 1, e = c + 1; idx.set([a, c, b, b, c, e], t); t += 6; }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("aD", new THREE.BufferAttribute(aD, 1)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeVertexNormals(); g.computeBoundingSphere();
+  const SKIN_VS = `#include <begin_vertex>
+      float e = clamp((uBuild - .26 * min(aD / 420., 1.)) / .1, 0., 1.); vE = e;
+      transformed.y -= pow(1. - e, 3.) * 7.; if (e <= 0.) transformed.y = -500.;`;
+  const m = new THREE.MeshStandardMaterial({ color: PAL.top, roughness: 0.95, metalness: 0 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, GU, UB);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uBuild; attribute float aD; varying vec3 vWp, vWn; varying float vE;")
+      .replace("#include <begin_vertex>", SKIN_VS).replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.)).xyz; vWn = normal;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWp, vWn; varying float vE;\nfloat sdh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\n" + GARDEN_GLSL)
+      .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vE < 1. && sdh(floor(gl_FragCoord.xy)) > vE * 1.7) discard;")
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        if (uGM > .001) {
+          vec3 gc = coastGround(vWp.xz, vWp.xz, vWp.y, .5);
+          float steep = 1. - smoothstep(.72, .9, normalize(vWn).y);                         // banks and breaks of slope: bare rock and soil
+          float tl = dot(gTex(uStone, vec2(vWp.x + vWp.z, vWp.y * 2.) / 5.), vec3(.3, .5, .2)) / .1;
+          gc = mix(gc, ledgeRock(vWp, tl, 1., vWp.y), steep * step(uWaterY + .4, vWp.y) * .85);
+          diffuseColor.rgb = mix(diffuseColor.rgb, gc, uGM);
+        }`).replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .97, uGM);");
+  };
+  m.customProgramCacheKey = () => "skin";
+  skin = new THREE.Mesh(g, m); skin.receiveShadow = true; skin.castShadow = true; skin.frustumCulled = false;
+  skin.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  skin.customDepthMaterial.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, UB);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uBuild; attribute float aD; varying float vE;").replace("#include <begin_vertex>", SKIN_VS); };
+  scene.add(skin); tops.visible = walls.visible = false;
+}
 const BLD_XZ = hdr.bld || [-3.87, 0.45];
 
 // ---- grass mats (Eric: the flat ground read as a plain brown area). Model makers lay static-grass mats and
@@ -780,7 +839,7 @@ if (FOREST) {
     const parts = [[G.leaves, leafMat, true], [G.wood, woodMat, false]];
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), hs = [], born = [], mats = [];
     list.forEach((t) => {
-      const y = snap(t.g) - 0.15;
+      const y = gy(t.g) - 0.15;
       born.push(0.56 + 0.26 * Math.min(Math.hypot(t.x - BLD.x, t.z - BLD.z) / 180, 1) + 0.03 * rnd());
       const near = Math.min(1, Math.hypot(t.x - EYE.x, t.z - EYE.z) / 140);
       const h = Math.min(Math.max(t.h, 9) * TALL[sp], 34) * (0.7 + 0.3 * near) * (0.9 + 0.2 * rnd()) * t._shrink; hs.push(h);
@@ -807,7 +866,7 @@ for (const [key, list] of FOREST ? [] : groups) {
   const stem = new THREE.InstancedMesh(G.stem, stemMat, list.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), hs = [], born = [];
   list.forEach((t, k) => {
-    const y = snap(t.g);
+    const y = gy(t.g);
     born.push(0.56 + 0.26 * Math.min(Math.hypot(t.x - BLD.x, t.z - BLD.z) / 180, 1) + 0.03 * rnd());   // planted after the terrain, rippling out from the building
     const near = Math.min(1, Math.hypot(t.x - EYE.x, t.z - EYE.z) / 140);
     const h = Math.min(t.h, 19) * (0.6 + 0.4 * near) * (0.92 + 0.16 * rnd()) * t._shrink; hs.push(h);
@@ -1031,7 +1090,7 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
     name: "Resin",
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null },
       uTime: { value: 0 }, tint: { value: PAL.resin }, night: { value: NIGHT ? 1 : 0 }, uPM: LOOK_U.uPM, uGM: GU.uGM,
-      uOcean: { value: COAST ? 1 : 0 }, tDepth: { value: seaDepth }, uSeaBox: { value: SEA_BOX }, uIn: { value: SEA_IN }, uSun: { value: new THREE.Vector3(0, 1, 0) } }]),
+      uOcean: { value: COAST ? 1 : 0 }, tWN: { value: null }, tDepth: { value: seaDepth }, uSeaBox: { value: SEA_BOX }, uIn: { value: SEA_IN }, uSun: { value: new THREE.Vector3(0, 1, 0) } }]),
     vertexShader: `uniform mat4 textureMatrix; uniform float uTime; varying vec4 vUv; varying vec3 vW;
       uniform float uOcean; uniform sampler2D tDepth; uniform vec4 uSeaBox; uniform vec2 uIn;
       float depthAt(vec2 p){ vec2 t = (p - uSeaBox.xy) * uSeaBox.zw; if (any(lessThan(t, vec2(0.))) || any(greaterThan(t, vec2(1.)))) return 12.;
@@ -1070,7 +1129,8 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
         o.x = a1 * sin(f1) + a2 * sin(f2) + a3 * sin(f3) + a4 * sin(f4);
         o.yz = a1 * k1 * cos(f1) * d1 + a2 * k2 * cos(f2) * d2 + a3 * k3 * cos(f3) * d3 + a4 * k4 * cos(f4) * d4;
         return o; }
-      const float CHOP = ${(+(Q.get("chop") ?? 0.5)).toFixed(3)}, REFL = ${(+(Q.get("refl") ?? 0.2)).toFixed(3)}, REFL_SKY = ${(+(Q.get("reflsky") ?? 0.55)).toFixed(3)};   // headland sea knobs: ?chop= ?refl= ?reflsky=
+      uniform sampler2D tWN; const float WN = ${Q.get("wn") === "0" ? "0." : "1."}, FOAM = ${(+(Q.get("foam") ?? 1)).toFixed(3)};
+      const float CHOP = ${(+(Q.get("chop") ?? 0.5)).toFixed(3)}, REFL = ${(+(Q.get("refl") ?? 0.13)).toFixed(3)}, REFL_SKY = ${(+(Q.get("reflsky") ?? 0.55)).toFixed(3)};   // headland sea knobs: ?chop= ?refl= ?reflsky=
       float oh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float on(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
         return mix(mix(oh(i), oh(i + vec2(1, 0)), f.x), mix(oh(i + vec2(0, 1)), oh(i + vec2(1, 1)), f.x), f.y); }
@@ -1099,7 +1159,11 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
           // fine chop on top of the swell
           vec2 ch = g * .6 + vec2(on(p * .7 + uTime * .4) - .5, on(p * .7 - uTime * .37 + 9.) - .5) * (HDM_W > .5 ? .9 : .35);
           vec2 cn = vec2(0.); float far = length(cameraPosition.xz - p);
-          if (HDM_W > .5) {                                                 // wind chop: drifting ripples, finer near the camera
+          if (HDM_W > .5 && WN > .5) {                                      // wind chop from a real water normal map: three layers drifting across each other
+            vec2 a1 = texture2D(tWN, p * .037 + uTime * vec2(.011, .017)).xy - .5, a2 = texture2D(tWN, p * .093 - uTime * vec2(.021, -.012) + .37).xy - .5,
+                 a3 = texture2D(tWN, p * .27 + uTime * vec2(-.034, .027) + .11).xy - .5;
+            cn = (a1 * 1.5 + a2 * 1.1 + a3 * .8 / (1. + far * .02)) * CHOP * 1.6;
+          } else if (HDM_W > .5) {                                          // (?wn=0: the older noise ripples)
             float e = .35, c0 = chop(p, uTime);
             cn = vec2(chop(p + vec2(e, 0.), uTime) - c0, chop(p + vec2(0., e), uTime) - c0) / e * (CHOP / (1. + far * .012));
           }
@@ -1110,13 +1174,13 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
           float Fw = .02 + .98 * pow(1. - max(dot(Nw, V), 0.), 5.);
           // colour by depth: clear turquoise over the sand -> teal -> deep Monterey blue
           vec3 shallow = vec3(.32, .68, .64), mid = vec3(.07, .4, .47), deep = vec3(.03, .18, .29);   // Monterey: cold teal, not Caribbean
-          if (HDM_W > .5) { shallow = vec3(.14, .19, .21); mid = vec3(.095, .135, .17); deep = vec3(.07, .105, .14); }   // headland: dark grey-blue evening sea
+          if (HDM_W > .5) { shallow = vec3(.1, .15, .17); mid = vec3(.06, .1, .135); deep = vec3(.04, .07, .105); }   // headland: dark grey-blue evening sea
           vec3 wc = mix(shallow, mid, smoothstep(.2, 1.6 + 1.6 * on(p * .05), D));
           wc = mix(wc, deep, smoothstep(3., 11., D));
           wc *= .9 + .25 * max(sw.x, 0.);                                   // light through the crests
           wc = mix(wc, wc * vec3(.16, .2, .3), night);                       // night: dark sea
-          if (HDM_W > .5) wc *= .72 + .55 * smoothstep(-.3, .3, dot(cn, normalize(uSun.xz)));   // lit and shaded faces of the chop
-          vec3 oc = mix(wc, rf * vec3(.92, .97, 1.), clamp(Fw * 1.2, 0., HDM_W > .5 ? mix(REFL, .5, smoothstep(60., 320., far)) : .6));
+          if (HDM_W > .5) wc *= .74 + .5 * smoothstep(-.3, .3, dot(cn, normalize(uSun.xz)));   // lit and shaded faces of the chop
+          vec3 oc = mix(wc, rf * vec3(.92, .97, 1.), clamp(Fw * 1.2, 0., HDM_W > .5 ? mix(REFL, .42, smoothstep(60., 320., far)) : .6));
           // sun glint
           vec3 Rv = reflect(-V, Nw); oc += vec3(1., .95, .85) * pow(max(dot(Rv, normalize(uSun)), 0.), 220.) * 2.2 * (1. - night);
           // shore waves: crests follow the depth contours and roll in; they steepen, turn white and break in the shallows
@@ -1132,6 +1196,12 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
           float foam = band * breakZone * (.55 + .45 * foamTex) * mix(.35, 1., expo) * (.4 + .6 * patchy) * (HDM_W > .5 ? .3 * patchy : 1.);   // headland: no rings round the cove
           foam += smoothstep(.9, .1, D) * smoothstep(-.3, .1, D) * (.3 + .45 * foamTex) * (.5 + .5 * sin(uTime * .9 + D * 3.)) * mix(.35, 1., max(expo, patchy * .6));   // broken white water at the edge
           foam += smoothstep(.93, .99, on(p * .22 + uTime * .05)) * smoothstep(.55, .8, on(p * 1.4 - uTime * .1)) * smoothstep(3., 8., D) * .1;   // rare small whitecaps offshore
+          if (HDM_W > .5) {                                                 // headland: white water washing round the rocks where the swell arrives, lace trailing off it
+            float surge = .5 + .5 * sin(uTime * .8 + on(p * .04) * 6.283);
+            float wash = smoothstep(1.6 + 1.2 * surge, .0, D) * smoothstep(-.3, .1, D);
+            float lace = smoothstep(.42, .62, on(p * .9 + uTime * vec2(.12, .05)) * .55 + on(p * 2.7 - uTime * .15) * .45);
+            foam += wash * lace * (.35 + .65 * surge) * mix(.25, 1., expo) * FOAM;
+          }
           oc = mix(oc, vec3(.96, .97, .95), clamp(foam, 0., 1.) * (1. - .7 * night));
           float aw = mix(HDM_W > .5 ? .86 : .6, 1., smoothstep(.2, HDM_W > .5 ? 1.2 : 2.2, D));   // see the sand through the shallows only
           aw = max(aw, clamp(foam, 0., 1.)); aw = mix(aw, 1., Fw * .5);
@@ -1153,6 +1223,7 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
 });
 resin.material.transparent = true; resin.material.fog = true;
 resin.material.uniforms.uGM = GU.uGM; resin.material.uniforms.uPM = LOOK_U.uPM;   // merge() cloned them; share the live ones
+if (HJ) { const t = texL.load("assets/tex/water_n.jpg?v=" + ASSET_V); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; resin.material.uniforms.tWN.value = t; }   // three.js examples' waternormals.jpg (MIT)
 resin.material.uniforms.tDepth.value = seaDepth; GU.tSeaD.value = seaDepth; resin.material.uniforms.uSun.value.copy(SUN);
 resin.rotation.x = -Math.PI / 2;
 // centre the resin on the lowest ground near the eye (the lake)
@@ -1343,7 +1414,7 @@ function scanMat(i) {
           rc = mix(rc, mix(vec3(.5, .46, .28), vec3(.11, .11, .1), step(.3, gN(vGp.xz * 1.7 + 4.))), lich * .4);
           rc = rockWet(rc, vGp);
           diffuseColor.rgb = mix(vec3(.66, .64, .6), rc, uGM);
-        }`.replace(/SCAN_SAT/g, (+(Q.get("rocksat") ?? 0.3)).toFixed(3)).replace(/SCAN_TONE/g, `vec3(${(+(Q.get("rocktone") ?? 0.27)).toFixed(3)}) * vec3(.98, 1., 1.05)`));
+        }`.replace(/SCAN_SAT/g, (+(Q.get("rocksat") ?? 0.6)).toFixed(3)).replace(/SCAN_TONE/g, `vec3(${(+(Q.get("rocktone") ?? 0.2)).toFixed(3)}) * vec3(1.03, 1., .95)`));   // (the photo's ledges are a warm brown-grey in the evening sun, not cool grey)
   };
   m.customProgramCacheKey = () => "scan" + i;
   return m;
@@ -1562,7 +1633,7 @@ if (HJ) {
     list.forEach(([x, y, z, h, t], i) => {
       const r = RECT[t], asp = ((r[2] - r[0]) * 1024) / ((r[3] - r[1]) * 825), w = h * asp;
       q7.identity();                                                // (cards keep the baked light-facing normal; the two crossed quads give the turn)
-      pim.setMatrixAt(i, m4.compose(new THREE.Vector3(x, snap(y) - 0.04 * h, z), q7, new THREE.Vector3(w, h, w)));
+      pim.setMatrixAt(i, m4.compose(new THREE.Vector3(x, gy(y) - 0.04 * h, z), q7, new THREE.Vector3(w, h, w)));
       rect.set(r, i * 4);
       const v = 0.75 + 0.35 * Math.abs(Math.sin(i * 5.13)), dry = Math.abs(Math.sin(i * 1.71));
       if (t < 5) pim.setColorAt(i, c7.setRGB(v * (1.15 + 0.3 * dry), v * (1.08 + 0.1 * dry), v * (0.72 - 0.12 * dry)));   // bleached straw .. olive
@@ -1575,7 +1646,7 @@ if (HJ) {
     for (const [x, y, z, L, yaw, m] of HJ.drift) {
       const o = gl[m].scene.clone(true), bb = new THREE.Box3().setFromObject(o), sz = bb.getSize(new THREE.Vector3()), k = L / Math.max(sz.x, sz.z);
       const holder = new THREE.Group(); o.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); holder.add(o);
-      holder.scale.setScalar(k); holder.position.set(x, snap(y) + 0.02, z); holder.rotation.set(0.04, THREE.MathUtils.degToRad(yaw), 0.03);
+      holder.scale.setScalar(k); holder.position.set(x, gy(y) + 0.02, z); holder.rotation.set(0.04, THREE.MathUtils.degToRad(yaw), 0.03);
       holder.traverse((c) => { if (c.isMesh) { c.castShadow = c.receiveShadow = true; c.material.color.setRGB(0.8, 0.8, 0.84); c.material.roughness = 0.95; c.material.metalness = 0; } });
       hd.add(holder);
     }
@@ -1587,7 +1658,7 @@ if (HJ) {
   if (Q.get("cottages") !== "box") {                                   // detailed cottages (cottage.js); ?cottages=box = the first plain boxes
     for (const [x, y, z, w, d, e, pitch, yaw, kind] of HJ.cottages) {
       const g = buildCottage({ w, d, e, pitch, kind, night: NIGHT });
-      g.position.set(x, snap(y) - 0.05, z); g.rotation.y = THREE.MathUtils.degToRad(yaw); hd.add(g);
+      g.position.set(x, gy(y) - 0.05, z); g.rotation.y = THREE.MathUtils.degToRad(yaw); hd.add(g);
     }
   } else
   for (const [x, y, z, w, d, e, pitch, yaw, kind] of HJ.cottages) {
@@ -1620,10 +1691,10 @@ if (HJ) {
   const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.1, 0.06), fM, Math.max(0, F.length - 1) * 2);
   const m5 = new THREE.Matrix4(); let ri = 0;
   F.forEach(([x, y, z], i) => {
-    posts.setMatrixAt(i, m5.makeTranslation(x, snap(y) + 0.55, z));
+    posts.setMatrixAt(i, m5.makeTranslation(x, gy(y) + 0.55, z));
     if (i + 1 < F.length) { const [x2, y2, z2] = F[i + 1], L = Math.hypot(x2 - x, z2 - z); if (L > 8) return;
       for (const hh of [0.55, 1.05]) { const q2 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.atan2(z2 - z, x2 - x));
-        rails.setMatrixAt(ri++, m5.compose(new THREE.Vector3((x + x2) / 2, (snap(y) + snap(y2)) / 2 + hh, (z + z2) / 2), q2, new THREE.Vector3(L, 1, 1))); } }
+        rails.setMatrixAt(ri++, m5.compose(new THREE.Vector3((x + x2) / 2, (gy(y) + gy(y2)) / 2 + hh, (z + z2) / 2), q2, new THREE.Vector3(L, 1, 1))); } }
   });
   rails.count = ri; posts.castShadow = rails.castShadow = true; hd.add(posts, rails);
   if (HJ.pebbles && HJ.pebbles.length) {                               // cobbles on the storm beach in front of the camera
@@ -1632,13 +1703,13 @@ if (HJ) {
     const pi = new THREE.InstancedMesh(pg, pm, HJ.pebbles.length), m6 = new THREE.Matrix4(), q6 = new THREE.Quaternion(), c6 = new THREE.Color();
     HJ.pebbles.forEach(([x, y, z, sz], i) => {
       q6.setFromEuler(new THREE.Euler(Math.sin(i) * 0.4, i * 2.4, Math.cos(i * 1.3) * 0.4));
-      pi.setMatrixAt(i, m6.compose(new THREE.Vector3(x, snap(y) - sz * 0.25, z), q6, new THREE.Vector3(sz * 1.3, sz * 0.7, sz)));
+      pi.setMatrixAt(i, m6.compose(new THREE.Vector3(x, gy(y) - sz * 0.25, z), q6, new THREE.Vector3(sz * 1.3, sz * 0.7, sz)));
       const hh = Math.abs(Math.sin(i * 7.77)), h2 = Math.abs(Math.sin(i * 3.31 + 1)), v = 0.07 + 0.15 * hh;   // greys, some tan, some near-black
       if (h2 > 0.82) pi.setColorAt(i, c6.setRGB(v * 1.08, v, v * 0.9)); else if (h2 < 0.1) pi.setColorAt(i, c6.setRGB(0.045, 0.045, 0.05)); else pi.setColorAt(i, c6.setRGB(v * 0.92, v, v * 1.1));
     });
     pi.receiveShadow = true; hd.add(pi);
   }
-  if (Q.get("spray") !== "0" && HJ.spray.length) { hdSpray = buildSpray(HJ.spray, W.water_y - 0.1, GU, { phone: PHONE }); hdSpray.material.uniforms.uNight.value = NIGHT ? 1 : 0; scene.add(hdSpray); }
+  if (Q.get("spray") !== "0" && HJ.spray.length) { hdSpray = buildSpray(HJ.spray, W.water_y - 0.1, GU, { phone: PHONE, mist: true }); hdSpray.material.uniforms.uNight.value = NIGHT ? 1 : 0; scene.add(hdSpray); }
 }
 function slabMat() {                                                  // ledge.js slabs: the headland's ledge rock (ledgeRock GLSL), flat-shaded
   if (slabM) return slabM;
@@ -1740,6 +1811,55 @@ function placeProps(b) {
   });
 }
 
+// ---- ?backdrop=1 (Eric: "and backdrop"): the hub view on a photo plate. His reference photo (lighthouse painted out,
+// tools/backdrop_plate.py) is pinned behind her building at the spot the lighthouse stood, and the photo's own foreground
+// (fence, grass, ledge) is laid back over the building's foot. The 3D world still builds during the intro and hands over to
+// the plate as the camera lands; a click on the building fades back to the 3D world for the fly-round.
+const BACKDROP = !!HJ && !NIGHT && Q.get("backdrop") === "1";
+const BD = { a: 0, hidden: false, u: SCROLL ? 0 : 1, world: [] };
+let bdPlate = null, bdFg = null;
+if (BACKDROP) {
+  const t = texL.load("assets/backdrop_headland.jpg?v=" + ASSET_V); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4;
+  const PH = { asp: 3098 / 1300, anc: [1283 / 3098, 600 / 1300], z: +(Q.get("bdscale") ?? 1.2) };          // photo aspect; where the lighthouse stood (u, v from the top); plate height in screen heights
+  const CREST = [[900, 572], [1115, 578], [1225, 590], [1345, 603], [1445, 611], [1545, 603], [1580, 626], [1650, 652], [1720, 730]].map(([x, y]) => new THREE.Vector2(x / 3098, y / 1300));
+  const PU = { tP: { value: t }, uA: { value: 0 }, uAnc: { value: new THREE.Vector2() }, uS: { value: new THREE.Vector2() }, uPh: { value: new THREE.Vector2(...PH.anc) }, uCrest: { value: CREST } };
+  const vs = `varying vec2 vN; void main(){ vN = position.xy; gl_Position = vec4(position.xy, 1., 1.); }`;
+  const head = `uniform sampler2D tP; uniform float uA; uniform vec2 uAnc, uS, uPh, uCrest[${CREST.length}]; varying vec2 vN;
+    vec2 puv(){ vec2 d = (vN - uAnc) * uS; return vec2(uPh.x + d.x, uPh.y - d.y); }                       // photo uv, v from the top
+    vec3 photo(vec2 q){ return texture2D(tP, clamp(vec2(q.x, 1. - q.y), 0., 1.)).rgb * 1.12; }`;
+  const tail = `
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`;
+  bdPlate = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: PU, vertexShader: vs, depthTest: false, depthWrite: false, fog: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,   // blended, but drawn with the opaque things (before her building)
+    fragmentShader: head + `void main(){ gl_FragColor = vec4(photo(puv()), uA);` + tail }));
+  bdFg = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: PU, vertexShader: vs, depthTest: false, depthWrite: false, fog: false, transparent: true,
+    fragmentShader: head + `void main(){ vec2 q = puv(); float yc = uCrest[0].y;
+        for (int i = 0; i < ${CREST.length - 1}; i++) { vec2 a = uCrest[i], b = uCrest[i + 1]; if (q.x >= a.x && q.x <= b.x) yc = mix(a.y, b.y, (q.x - a.x) / (b.x - a.x)); }
+        if (q.x > uCrest[${CREST.length - 1}].x) yc = uCrest[${CREST.length - 1}].y;
+        gl_FragColor = vec4(photo(q), uA * smoothstep(yc - .0015, yc + .0015, q.y));` + tail }));
+  for (const m of [bdPlate, bdFg]) { m.frustumCulled = false; m.layers.set(1); scene.add(m); AO_EXTRA.push(m); }   // layer 1: the main camera only (not the mirror, not the shadow maps)
+  camera.layers.enable(1);
+  bdPlate.renderOrder = 1; bdFg.renderOrder = 20; building.traverse((o) => { if (o.isMesh) o.renderOrder = 2; });
+  BD.PH = PH; BD.PU = PU;
+  BD.world = [skin, tops, walls, hd, trees, resin, hdSpray, horizonSea, islands, rocks, props, sky, plinth].filter(Boolean);
+}
+const bdV = new THREE.Vector3();
+function backdropTick() {
+  if (!BACKDROP) return;
+  const landed = sm(0.93, 0.995, sm(0.3, 0.92, BD.u));
+  BD.a = landed * (1 - easeF(Math.min(1, FOC.f)));
+  const { PH, PU } = BD; PU.uA.value = BD.a;
+  bdV.set(bC.x, bBox.min.y, bC.z).project(camera); PU.uAnc.value.set(bdV.x, bdV.y);
+  PU.uS.value.set(0.5 * camera.aspect / (PH.asp * PH.z), 0.5 / PH.z);
+  bdPlate.visible = bdFg.visible = BD.a > 0.002;
+  const hide = BD.a > 0.999;
+  if (hide !== BD.hidden) { BD.hidden = hide;                       // fully on the plate: stop drawing the 3D world
+    for (const o of BD.world) { if (hide) { o.userData.bdV = o.visible; o.visible = false; } else o.visible = o.userData.bdV; }
+    if (!hide) lastB = -1; }
+  if (FX) FX.lens.uniforms.soft.value = Math.max(FX.lens.uniforms.soft.value * 0, BD.a);   // no print contrast on the photo plate
+}
 let hintSeen = 0;
 // ---- staging of the build: board slides out, studio light turns to day, resin pours, flats fold up
 const CLOUDS = +(Q.get("clouds") ?? 1), GRADE = +(Q.get("grade") ?? 1);   // ?grade=0..1.5: the photo colour grade (0 = off)
@@ -1755,14 +1875,14 @@ function stage(b) {
   // Eric: the intro stays the white "photographed model"; as the world is generated it all turns to soft paint
   if (FX && FX.setPaint) FX.setPaint(PAINT ? sm(0.3, 0.75, b) : 0);
   LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0;
-  GU.uGM.value = GARDEN ? sm(0.3, 0.75, b) : 0;   // painted surfaces arrive with the world; the intro stays the white model
+  GU.uGM.value = GARDEN ? (SMOOTH ? sm(0.14, 0.5, b) : sm(0.3, 0.75, b)) : 0;   // painted surfaces arrive with the world; the intro stays the white model
   const pe = sm(0, 0.06, b);
   plinth.visible = !DOWNCAM && pe > 0.001;
   plinth.scale.set(0.08 + 0.92 * pe, 1, 0.08 + 0.92 * pe);
   plinth.position.x = THREE.MathUtils.lerp(bC.x, (BOX[0] + BOX[1]) / 2, pe); plinth.position.z = THREE.MathUtils.lerp(bC.z, (BOX[2] + BOX[3]) / 2, pe);
   table.position.y = THREE.MathUtils.lerp(bBox.min.y - (BASE ? 0.6 : 0.02), DOWNCAM ? hdr.lvl0 - 0.4 : tableY, sm(0, 0.04, b));
-  const we = sm(0.3, 0.55, b);
-  resin.visible = we > 0.001; resin.position.y = THREE.MathUtils.lerp(hdr.lvl0, RESIN_Y, we);
+  const we = SMOOTH ? sm(0.1, 0.34, b) : sm(0.3, 0.55, b);
+  resin.visible = we > 0.001; resin.position.y = THREE.MathUtils.lerp(SMOOTH ? RESIN_Y - 4.5 : hdr.lvl0, RESIN_Y, we);
   const fe = sm(0.86, 1, b); flats.scale.y = Math.max(fe, 1e-3); flats.visible = !DOWNCAM && fe > 0.01;
   const k = sm(0.05, 0.7, b);
   sky.material.uniforms.hor.value.copy(STUDIO.hor).lerp(PAL.hor, k); sky.material.uniforms.zen.value.copy(STUDIO.zen).lerp(PAL.zen, k);
@@ -1770,13 +1890,13 @@ function stage(b) {
   table.material.color.copy(sky.material.uniforms.hor.value); scene.fog.color.copy(STUDIO.hor).lerp(PAL.fog, k);
   sunL.intensity = THREE.MathUtils.lerp(NIGHT ? 0.6 : 2.2, NIGHT ? 0.35 : HJ ? 3.0 : 3.4, k);
   if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NIGHT ? 0 : k * (SKY_MODE === "photo" ? 1 : CLOUDS); }
-  if (FX && FX.lens.uniforms.grade) FX.lens.uniforms.grade.value = HJ && !NIGHT ? k * GRADE : 0;
+  if (FX && FX.lens.uniforms.grade) FX.lens.uniforms.grade.value = HJ && !NIGHT ? k * GRADE * (1 - BD.a) : 0;
   if (SKY_ENV) {                                                   // the studio's soft box hands over to the real sky as the world arrives
     const on = k > 0.5; scene.environment = on ? SKY_ENV : ROOM_ENV; scene.environmentIntensity = on ? ENV_I * (2 * k - 1) : ROOM_ENV_I * (1 - 2 * k);
     hemi.intensity = THREE.MathUtils.lerp(HEMI0, HEMI_SKY, k);
   }
   // the AO pass can't see the build animation: leave the unfinished world out of it
-  aoSkip.length = 2; aoSkip.push(...AO_EXTRA); if (b < 0.999) aoSkip.push(tops, walls, trees);
+  aoSkip.length = 2; aoSkip.push(...AO_EXTRA); if (b < 0.999) aoSkip.push(tops, walls, trees); if (skin && b < 0.999) aoSkip.push(skin);
 }
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -1789,7 +1909,7 @@ function tick() {
     loadT = Math.min(1, loadT + dt / 2.0);                                      // 2 s load-in settle
     const pT = scrollP(); pS += (pT - pS) * (1 - Math.exp(-dt * 5));
     DRIFT_T += dt;
-    const u = 0.04 * (1 - (1 - loadT) ** 3) + 0.96 * pS;
+    const u = 0.04 * (1 - (1 - loadT) ** 3) + 0.96 * pS; BD.u = u;
     const tgt = introPose(u, camera.position, BASE_Q);
     hubE = sm(0.9, 1, u); SHIFT_E = 0; applyProj();
     stage(THREE.MathUtils.clamp((u - 0.32) / 0.52, 0, 1));
@@ -1821,6 +1941,7 @@ function tick() {
   lamp.intensity = lampNow;
   bMat.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0 : hoverB ? 0.03 : 0);
   BU.uGlow.value = NIGHT ? 0.9 * lampNow / LAMP_ON : 0;   // inner faces glow with the lamp
+  backdropTick();
   if (CAM_HOLD) { camera.position.copy(CAM_HOLD[0]); camera.lookAt(CAM_HOLD[1]); if (FX) FX.focusOn(CAM_HOLD[1], 0.6); }   // test hook
   if (FX) FX.render(U.uTime.value); else renderer.render(scene, camera);
   fr++; ft += dt; if (ft > 1) { fps = Math.round(fr / ft); fr = ft = 0; if (Q.has("hud")) hud.textContent = `${fps} fps · ${renderer.info.render.triangles} tris · ${renderer.info.render.calls} calls`; }
@@ -1859,7 +1980,7 @@ window.__model = { scene, camera, renderer, fps: () => fps, info: () => ({ ...re
   },
   frameTree(n = 0, kind = "leafy", dist = 2.4) {
     const list = TREES.filter((t) => t.kind === kind).sort((a, b) => Math.hypot(a.x - EYE.x, a.z - EYE.z) - Math.hypot(b.x - EYE.x, b.z - EYE.z));
-    const t = list[n % list.length], y = snap(t.g), d = Math.max(t.h, 8) * dist;
+    const t = list[n % list.length], y = gy(t.g), d = Math.max(t.h, 8) * dist;
     camera.position.set(t.x + d * 0.7, y + Math.max(t.h, 8) * 0.55, t.z + d * 0.7); camera.lookAt(t.x, y + t.h * 0.4, t.z);
     BASE_Q.copy(camera.quaternion); C.shift_x = 0; fit(); if (FX) FX.focusOn(new THREE.Vector3(t.x, y + t.h * 0.4, t.z), 0.3);
     return t;
