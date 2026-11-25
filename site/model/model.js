@@ -11,7 +11,7 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-9";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-11";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
@@ -623,9 +623,10 @@ function toggleOpen(v) { OPEN.target = (v ?? OPEN.target < 0.5) ? 1 : 0; hintSee
 // ---- Eric: hover OR click opens the building. A brief hover still opens it fully, holds 3 s, then closes.
 // Clicking it also flies the camera round to face the building's front (+z side) and zooms in, turn and zoom
 // in one move. Click again / click elsewhere / Esc / scroll: fly back to the hub.
+const FOC_W = +(Q.get("fw") || 40), FOC_H = FOC_W / 1.94;
 const HOLD_S = 3, PITCH_F = +(Q.get("fpitch") || 26);   // looking a little down: over the cliff block, horizon out of frame
 const FOC = { on: false, f: 0, dur: 1.6, hold: 0 };
-const FOC_T = new THREE.Vector3(1, 13, 1);                          // middle of the opened building (x -19..19, 0..33 m)
+const FOC_T = new THREE.Vector3(2.5, 8.5, 0.7);                          // middle of the opened building (x -19..19, 0..33 m)
 function setFocus(v) {
   if (v && HUB_E < 0.98) return;
   FOC.on = v; hintSeen = 1;
@@ -636,7 +637,9 @@ addEventListener("wheel", () => { if (FOC.on) setFocus(false); }, { passive: tru
 const _fp = new THREE.Vector3(), _fq = new THREE.Quaternion(), _m4 = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
 function focusPose(out) {                                           // straight-on, the open building filling the frame
   const vf = THREE.MathUtils.degToRad(camera.fov), hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
-  const r = Math.max(46 / 2 / Math.tan(hf / 2), 44 / 2 / Math.tan(vf / 2)) + 9, pitch = THREE.MathUtils.degToRad(PITCH_F);
+  // Eric's crop: close in on the opened building's lower front, left panels to the end section (~40 m across,
+  // ~20 m tall, the top of the tower out of frame)
+  const r = Math.max(FOC_W / 2 / Math.tan(hf / 2), FOC_H / 2 / Math.tan(vf / 2)), pitch = THREE.MathUtils.degToRad(PITCH_F);
   return out.set(0, Math.sin(pitch), Math.cos(pitch)).multiplyScalar(r).add(FOC_T);
 }
 const easeF = (x) => x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
