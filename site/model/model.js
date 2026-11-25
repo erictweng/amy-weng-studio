@@ -11,7 +11,7 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-22";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-23";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -149,10 +149,10 @@ const sm = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 
 // u: 0..0.3 her building alone (name, about), 0.32..0.84 the world builds around it, ..1 settle into the hub.
 // One downward 3/4 camera the whole way (Eric: generated around the building, angled down, that's it): close on
 // the building at first, easing back a little as the world arrives, with a slow drift. The hub is the end pose.
-// HUB_T: where the hub camera aims. Eric: aim lower so more ocean shows: slid towards the sea (front-left), the
-// building rides up and right in the frame. ?hubsea=<m> to tune (0 = the old aim).
-const HUB_SEA = Q.has("hubsea") ? +Q.get("hubsea") : 42;
-const BC = new THREE.Vector3(-3.9, 14, 0.45), HUB_T = new THREE.Vector3(14 - 0.8 * HUB_SEA, -2 - 0.12 * HUB_SEA, 4 + 0.6 * HUB_SEA);
+// HUB_T: where the hub camera aims. Eric: same angle as before, but her building centred in the frame, so the hub
+// aims at the building's middle (BC). ?hubsea=<m> slides the aim towards the sea (more ocean, building rides up).
+const HUB_SEA = Q.has("hubsea") ? +Q.get("hubsea") : 0;
+const BC = new THREE.Vector3(-3.9, 14, 0.45), HUB_T = BC.clone().add(new THREE.Vector3(-0.8, -0.12, 0.6).multiplyScalar(HUB_SEA));
 const A_H = Math.atan2(EYE.z - BC.z, EYE.x - BC.x);  // look from the old hub side (across the lake)
 let DRIFT_T = 0;
 function introPose(u, outPos, outQ) {
