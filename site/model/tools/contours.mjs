@@ -308,7 +308,7 @@ else {
     let lo = 1e9, hi = -1e9;
     for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const v = hh[Math.min(GN - 1, Math.max(0, j + b)) * GN + Math.min(GN - 1, Math.max(0, i + a))]; if (v < lo) lo = v; if (v > hi) hi = v; }
     const x = BOX[0] + (i + 0.5) * sx, z = BOX[2] + (j + 0.5) * sz;
-    gm[j * GN + i] = (1 - sst(hi - lo, 0.8, 1.6)) * sst(hh[j * GN + i], W.water_y + 0.6, W.water_y + 1.6) * sst(Math.hypot(x - BLD[0], z - BLD[1]), 13, 20) * bareAt(x, z);
+    gm[j * GN + i] = (1 - sst(hi - lo, 0.8, 1.6)) * sst(hh[j * GN + i], W.water_y + 2.0, W.water_y + 3.0) * sst(Math.hypot(x - BLD[0], z - BLD[1]), 13, 20) * bareAt(x, z);
   }
   for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
     let sm_ = 0, c = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < GN && jj < GN) { sm_ += gm[jj * GN + ii]; c++; } }

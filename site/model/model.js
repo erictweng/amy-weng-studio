@@ -7,14 +7,14 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-40";
-import { buildTree } from "./forest.js?v=c2-40";
-import { cragGeo } from "./crag.js?v=c2-40";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-40";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-40";
+import { BUILD, pickType } from "./trees.js?v=c2-42";
+import { buildTree } from "./forest.js?v=c2-42";
+import { cragGeo } from "./crag.js?v=c2-42";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-42";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-42";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-40";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-42";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -113,6 +113,7 @@ const GARDEN_GLSL = `
     sand = mix(sand, vec3(.95, .96, .94), lace * .8);
     gc = mix(gc, sand, sandK);
     vec3 granite = gTex(uGranite, q / 4.) * vec3(1.02, .98, .93);
+    #define sd0(p) (y - uWaterY)
     if (LHM > .5) {
       // the island: granite, with turf and ice plant in the hollows of its top; the cliffs and the causeway bare rock
       vec2 iq = abs(p - ISL_C) / ISL_H; float ie = pow(pow(iq.x, 4.) + pow(iq.y, 4.), .25);
@@ -123,8 +124,10 @@ const GARDEN_GLSL = `
       vec3 itop = mix(granite * (.9 + .15 * gN(p * .5)), grass * vec3(.95, 1., .85), turf);
       itop = mix(itop, gTex(uIce, q / 3.) * 1.05, smoothstep(.62, .7, gN(p * .12 + 9.)) * smoothstep(.7, .95, ie));
       vec3 rk = mix(granite * vec3(.86, .85, .84), itop, topK);
-      rk *= mix(.62, 1., smoothstep(uWaterY - .2, uWaterY + 1.2, y) + (1. - smoothstep(1.1, 1.3, ie)) * 0. + step(1.3, ie));   // wet dark rock at the island's waterline
-      gc = mix(gc, rk, clamp(islK, 0., 1.) * smoothstep(uWaterY - 3., uWaterY - .5, y + 2.));
+      // sand drifted up against the foot of the mound and over the low causeway stones (Eric: blend beach and rock)
+      float drift = 1. - smoothstep(uWaterY + 1.5, uWaterY + 2.8, y + 1.2 * (gN(p * .18) - .5));
+      rk = mix(rk, sand, drift * step(-.2, sd0(p)));
+      gc = mix(gc, rk, clamp(islK, 0., 1.));
       rockK = 0.;
     }
     return mix(gc, granite, rockK);

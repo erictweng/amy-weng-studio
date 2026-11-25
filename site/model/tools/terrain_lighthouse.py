@@ -87,6 +87,18 @@ cw, cs = 4.0, 6.5                                            # flat half-width, 
 cz = np.where(dist < cw, ctop, ctop - (dist - cw) / cs * 14)
 h = np.maximum(h, np.where(dist < cw + cs * 1.2, cz, -1e9))
 
+# 4) Eric: the beach runs out round the causeway (a sand spit, wide at the beach, narrowing toward the island) and
+# drifts up against the foot of the island, so sand blends into the rock mound; open water stays on the seaward side
+SPIT_C = WATER + 1.1                                         # crest just above the water
+along = tt                                                   # 0 at the island .. 1 at the beach
+halfw = 34 + 36 * along ** 1.2 + 6 * (noise(X, Z, 1 / 23, 19) - .5) * 2
+spit = SPIT_C - 2.8 * (dist / halfw) ** 4 + 0.25 * (noise(X, Z, 1 / 9, 23) - .5)
+h = np.maximum(h, np.where(dist < halfw * 1.6, spit, -1e9))
+inl = ((X - IC[0]) * INL[0] + (Z - IC[1]) * INL[1]) / np.hypot(X - IC[0], Z - IC[1]).clip(1)   # 1 = island side facing the beach
+apron = SPIT_C + 0.9 - 2.8 * np.clip((e - 1.0) / 0.55, 0, 2) ** 2.2 + 0.6 * np.clip((1.06 - e) / 0.06, 0, 1)
+k_ap = np.clip((inl + 0.35) / 0.6, 0, 1)                     # sand banks on the beach-facing half, fading round the sides
+h = np.where((e > 0.97) & (e < 2.0), np.maximum(h, np.where(k_ap > 0, apron - (1 - k_ap) * 4, -1e9)), h)
+
 hmin, hmax = float(h.min()), float(h.max())
 q = np.round((h - hmin) / (hmax - hmin) * 65535).astype(np.uint16)
 (A / "height.bin").write_bytes(q.tobytes())
@@ -133,6 +145,8 @@ for k in range(int(L / 3.2)):
     for lane in (-1.6, 1.6):
         x, z = P + nrm * (lane + rng.uniform(-.3, .3))
         boulders.append([round(x, 2), round(top - 0.55, 2), round(z, 2), round(rng.uniform(2.8, 3.4), 2), 0.9, round(rng.uniform(2.6, 3.2), 2), int(rng.uniform(0, 360)), int(rng.integers(42, 46))])
+boulders = [b for b in boulders if b[1] + b[4] > Hg(b[0], b[2]) + 0.3]           # drop stones buried in the new sand
+spray = [p for p in spray if Hg(p[0], p[1]) < WATER - 0.6]                       # waves only break where there's water
 print("boulders", len(boulders), "spray sites", len(spray))
 LH = {"note": "lighthouse layout, written by tools/terrain_lighthouse.py (shapes the page shares)", "boulders": boulders, "spray": spray,
       "island": {"c": IC.tolist(), "h": IH.tolist(), "pad": PAD},
