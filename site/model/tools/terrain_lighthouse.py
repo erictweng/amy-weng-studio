@@ -73,8 +73,17 @@ cliff = np.clip((e - 1.0) / 0.16, 0, 1)                   # 0 at the rim .. 1 at
 cliff = cliff ** 0.6 + 0.12 * np.sin(cliff * 9) * (cliff < 1)   # a few ledges on the way down
 isl = np.where(e < 1.0, top, top + (h - top) * np.clip(cliff, 0, 1))
 h = np.where(e < 1.16, np.maximum(isl, h) if False else isl, np.maximum(h, h))
-LOT = (X > -48) & (X < 40) & (Z > -30) & (Z < 24) & (e < 0.8)
-h[LOT] = PAD
+# Eric (more natural): the top is a bumpy headland, flat only where things stand (building + its open sweep,
+# the tor, the lighthouse, the decor rocks, the bench), eased in over a few metres
+def boxk(x0, x1, z0, z1, fe):
+    ax = np.clip(np.minimum(X - x0, x1 - X) / fe + 1, 0, 1); az = np.clip(np.minimum(Z - z0, z1 - Z) / fe + 1, 0, 1)
+    k = np.minimum(ax, az); return k * k * (3 - 2 * k)
+flat = np.maximum.reduce([boxk(-24, 23, -14, 18, 5), boxk(-41, -19, -8, 22, 4), boxk(22, 39, -19, 8, 4),
+                          np.clip(1 - (np.hypot(X + 35, Z + 19) - 7) / 4, 0, 1), boxk(-12, -5, 13, 19, 3)])
+bump = 1.3 * (noise(X, Z, 1 / 13, 31) - .45) + 0.5 * (noise(X, Z, 1 / 5, 37) - .5)
+TOPZ = (e < 1.0)
+h = np.where(TOPZ, np.where(flat > 0.999, PAD, h + (1 - flat) * bump * np.clip((1.0 - e) / 0.08, 0, 1)), h)
+h[TOPZ & (flat > 0.999)] = PAD
 
 # 3) the causeway: island back-right edge -> beach
 C0 = np.array([BX, BZ]) + INL * 30.0                        # on the island rim
@@ -137,26 +146,41 @@ for k in range(150):
     if k % 3 != 1: boulders.append([round(x, 2), round(WATER - sz * 0.5, 2), round(z, 2), round(sz, 2), round(sz * .7, 2), round(sz * .9, 2), int(rng.uniform(0, 360)), int(rng.integers(34, 38))])
     if k % 3 == 0: spray.append([round(IC[0] + dx * (wl + 1.5), 2), round(IC[1] + dz * (wl + 1.5), 2), round(dx, 3), round(dz, 3), round(float(rng.random()), 3)])
 nrm = np.array([-u[1], u[0]])
-for k in range(int(L / 3.2)):
-    f = (k + 0.5) / int(L / 3.2); P = C0 + u * L * f; top = (PAD - 1.0) + (BERM + 0.8 - (PAD - 1.0)) * f ** 0.8
-    for side in (-1, 1):                                      # piled armour stones down both sides
-        for row in range(2):
-            off = cw + 0.6 + row * 3.4 + rng.uniform(-.5, .5); x, z = P + nrm * side * off + u * rng.uniform(-1, 1)
-            sz = rng.uniform(3.2, 4.8) + row
-            y = top - 0.8 - row * 3.6
-            boulders.append([round(x, 2), round(y - sz * 0.3, 2), round(z, 2), round(sz, 2), round(sz * .75, 2), round(sz * .9, 2), int(rng.uniform(0, 360)), int(rng.integers(38, 42))])
-        if top > WATER and k % 2 == side % 2 and f > 0.06: spray.append([round(P[0] + nrm[0] * side * (cw + 8), 2), round(P[1] + nrm[1] * side * (cw + 8), 2), round(nrm[0] * side, 3), round(nrm[1] * side, 3), round(float(rng.random()), 3)])
-    # the walkway: big flat-topped stones laid along the top
-    for lane in (-1.6, 1.6):
-        x, z = P + nrm * (lane + rng.uniform(-.3, .3))
-        boulders.append([round(x, 2), round(top - 0.55, 2), round(z, 2), round(rng.uniform(2.8, 3.4), 2), 0.9, round(rng.uniform(2.6, 3.2), 2), int(rng.uniform(0, 360)), int(rng.integers(42, 46))])
+HALF = 7.0
+for k in range(int(L / 2.1)):
+    f = (k + 0.5) / int(L / 2.1); P = C0 + u * L * f; top = (PAD - 1.0) + (BERM + 0.8 - (PAD - 1.0)) * f ** 0.8 + 0.8
+    for _ in range(4):                                         # the heap: big stones in the middle, smaller at the toes
+        off = rng.uniform(-HALF, HALF) * (0.55 + 0.45 * rng.random()); x, z = P + nrm * off + u * rng.uniform(-1.1, 1.1)
+        cen = 1 - (off / HALF) ** 2
+        sz = rng.uniform(2.4, 3.6) + 2.6 * cen * rng.random()
+        y = max(top - 2.4 * (off / HALF) ** 2, Hg(x, z)) - sz * rng.uniform(0.35, 0.6)
+        boulders.append([round(x, 2), round(y, 2), round(z, 2), round(sz, 2), round(sz * rng.uniform(.6, .9), 2), round(sz * rng.uniform(.75, 1.05), 2), int(rng.uniform(0, 360)), int(rng.integers(38, 42))])
+    if k % 2 == 0:                                             # walkway: flat-topped stones along the crest
+        x, z = P + nrm * rng.uniform(-0.8, 0.8)
+        sz = rng.uniform(3.0, 3.8)
+        boulders.append([round(x, 2), round(top - 0.45, 2), round(z, 2), round(sz, 2), 1.0, round(sz * rng.uniform(.8, 1.), 2), int(rng.uniform(0, 360)), int(rng.integers(42, 46))])
+    for side in (-1, 1):
+        pp = P + nrm * side * (HALF + 5)
+        if Hg(*pp) < WATER - 0.6 and k % 3 == 0: spray.append([round(pp[0], 2), round(pp[1], 2), round(nrm[0] * side, 3), round(nrm[1] * side, 3), round(float(rng.random()), 3)])
+# a few outcrops poking through the island's turf, away from the flat pads
+for _ in range(400):
+    x, z = rng.uniform(IC[0] - IH[0], IC[0] + IH[0]), rng.uniform(IC[1] - IH[1], IC[1] + IH[1])
+    i_, j_ = int(round((x - W["x0"]) / (W["x1"] - W["x0"]) * (N - 1))), int(round((z - W["z_at_row0"]) / (W["z_at_rowN"] - W["z_at_row0"]) * (N - 1)))
+    ee = e[j_, i_]; fl = flat[j_, i_]
+    if ee > 0.93 or fl > 0.05 or rng.random() > 0.35 + 0.6 * ee: continue
+    if np.hypot(x - C0[0], z - C0[1]) < 10: continue
+    sz = rng.uniform(1.6, 4.2) * (0.6 + 0.6 * ee)
+    boulders.append([round(x, 2), round(Hg(x, z) - sz * 0.55, 2), round(z, 2), round(sz, 2), round(sz * .6, 2), round(sz * .85, 2), int(rng.uniform(0, 360)), int(rng.integers(30, 34))])
+    if len([b for b in boulders if b[7] < 34 and abs(b[1]) < 3]) > 60: break
+# waves break mostly on the side the swell comes from (it travels toward the beach, -SEA): keep exposed spray sites
+spray = [p for p in spray if p[2] * SEA[0] + p[3] * SEA[1] > -0.25 or rng.random() < 0.2]
 boulders = [b for b in boulders if b[1] + b[4] > Hg(b[0], b[2]) + 0.6]           # drop stones buried in the new sand
 spray = [p for p in spray if Hg(p[0], p[1]) < WATER - 0.6]                       # waves only break where there's water
 print("boulders", len(boulders), "spray sites", len(spray))
 LH = {"note": "lighthouse layout, written by tools/terrain_lighthouse.py (shapes the page shares)", "boulders": boulders, "spray": spray,
       "island": {"c": IC.tolist(), "h": IH.tolist(), "pad": PAD},
       "causeway": {"a": C0.round(2).tolist(), "b": C1.round(2).tolist(), "topA": PAD - 1.0, "topB": round(BERM + 0.8, 2), "w": cw},
-      "lighthouse": [-35.0, -19.0], "shore_in": SHORE_IN, "sea": SEA.tolist()}
+      "lighthouse": [-35.0, -19.0], "path": [C0.round(2).tolist(), [6.0, -19.5], [-4.0, -17.5], [-18.0, -18.5], [-28.0, -20.5]], "shore_in": SHORE_IN, "sea": SEA.tolist()}
 (A / "lighthouse.json").write_text(json.dumps(LH, indent=1))
 def H(x, z):
     i = int(round((x - W["x0"]) / (W["x1"] - W["x0"]) * (N - 1))); j = int(round((z - W["z_at_row0"]) / (W["z_at_rowN"] - W["z_at_row0"]) * (N - 1)))

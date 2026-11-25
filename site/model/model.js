@@ -7,14 +7,14 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-45";
-import { buildTree } from "./forest.js?v=c2-45";
-import { cragGeo } from "./crag.js?v=c2-45";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-45";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-45";
+import { BUILD, pickType } from "./trees.js?v=c2-53";
+import { buildTree } from "./forest.js?v=c2-53";
+import { cragGeo } from "./crag.js?v=c2-53";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-53";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-53";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-45";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-53";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -44,6 +44,7 @@ const GARDEN_GLSL = `
   // 0.75 m steps, so the swash can't use the card height
   const float BIGSAND = ${BIGSAND ? "1." : "0."}, SAND_CUT = ${SAND_CUT.toFixed(1)}, LHM = ${LHJ ? "1." : "0."};
   const vec2 ISL_C = vec2(${LHJ ? LHJ.island.c.map((v) => v.toFixed(2)).join(", ") : "0., 0."}), ISL_H = vec2(${LHJ ? LHJ.island.h.map((v) => v.toFixed(2)).join(", ") : "1., 1."});
+  const vec2 LH_PATH[5] = vec2[5](${LHJ && LHJ.path ? LHJ.path.map((q) => `vec2(${q[0].toFixed(2)}, ${q[1].toFixed(2)})`).join(", ") : Array(5).fill("vec2(1e4)").join(", ")});
   const vec2 CW_A = vec2(${LHJ ? LHJ.causeway.a.join(", ") : "0., 0."}), CW_B = vec2(${LHJ ? LHJ.causeway.b.join(", ") : "1., 1."});
   float seaD(vec2 p){ vec2 t = (p + 400.) / 800.; return texture2D(tSeaD, clamp(t, 0., 1.)).r * 14. - 2.; } uniform sampler2D uMoss, uStone, uGravel, uGranite, uSand, uIce;
   vec3 gTex(sampler2D t, vec2 p){ return texture2D(t, p).rgb; }
@@ -120,9 +121,17 @@ const GARDEN_GLSL = `
       vec2 ab = CW_B - CW_A; float cd = length(p - CW_A - ab * clamp(dot(p - CW_A, ab) / dot(ab, ab), 0., 1.));
       float islK = (1. - smoothstep(1.12, 1.3, ie)) + (1. - smoothstep(5., 7., cd)) * (1. - smoothstep(uWaterY + .8, uWaterY + 1.8, y) * step(1.3, ie) * 0.);
       float topK = smoothstep(-1.4, -.6, y) * (1. - smoothstep(.9, 1.02, ie + .05 * gN(p * .2)));
-      float turf = smoothstep(.45, .62, gN(p * .08) * .6 + gN(p * .31) * .4 + .25 * (1. - smoothstep(.55, .95, ie)));
-      vec3 itop = mix(granite * (.9 + .15 * gN(p * .5)), grass * vec3(.95, 1., .85), turf);
-      itop = mix(itop, gTex(uIce, q / 3.) * 1.05, smoothstep(.62, .7, gN(p * .12 + 9.)) * smoothstep(.7, .95, ie));
+      float turf = smoothstep(.42, .6, gN(p * .08) * .55 + gN(p * .31) * .3 + gN(p * 1.3) * .15 + .45 * (1. - smoothstep(.6, .97, ie)) - .15);
+      vec3 dry = grass * vec3(1.12, 1.02, .72);                                      // salt-burnt, thin grass toward the rim
+      vec3 lush = mix(dry, grass * vec3(.95, 1., .85), smoothstep(.7, .45, ie + .15 * gN(p * .2)));
+      vec3 itop = mix(granite * (.85 + .2 * gN(p * .5)), lush, turf);
+      float ice = smoothstep(.6, .68, gN(p * .1 + 9.) * .7 + gN(p * .5) * .3) * smoothstep(.55, .9, ie) * turf;
+      itop = mix(itop, gTex(uIce, q / 3.) * vec3(1.05, .95, 1.), ice);
+      float dPa = 1e3;
+      for (int i = 0; i < 4; i++) { vec2 a = LH_PATH[i], b = LH_PATH[i + 1], ab2 = b - a;
+        dPa = min(dPa, length(p - a - ab2 * clamp(dot(p - a, ab2) / dot(ab2, ab2), 0., 1.))); }
+      dPa += .5 * (gN(p * .4) - .5);
+      itop = mix(itop, sand * vec3(.82, .76, .66) * (.9 + .2 * gN(p * 2.)), (1. - smoothstep(.6, 1.15, dPa)) * .9);   // worn footpath
       vec3 rk = mix(granite * vec3(.86, .85, .84), itop, topK);
       // sand drifted up against the foot of the mound and over the low causeway stones (Eric: blend beach and rock)
       float drift = 1. - smoothstep(uWaterY + 1.5, uWaterY + 2.8, y + 1.2 * (gN(p * .18) - .5));
@@ -955,7 +964,7 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
           float Fw = .02 + .98 * pow(1. - max(dot(Nw, V), 0.), 5.);
           // colour by depth: clear turquoise over the sand -> teal -> deep Monterey blue
           vec3 shallow = vec3(.32, .68, .64), mid = vec3(.07, .4, .47), deep = vec3(.03, .18, .29);   // Monterey: cold teal, not Caribbean
-          vec3 wc = mix(shallow, mid, smoothstep(.3, 3., D));
+          vec3 wc = mix(shallow, mid, smoothstep(.2, 1.6 + 1.6 * on(p * .05), D));
           wc = mix(wc, deep, smoothstep(3., 11., D));
           wc *= .9 + .25 * max(sw.x, 0.);                                   // light through the crests
           wc = mix(wc, wc * vec3(.16, .2, .3), night);                       // night: dark sea
@@ -968,8 +977,12 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
           float band = smoothstep(.9, .975, crest) * (1. - smoothstep(.985, 1., crest)) + smoothstep(.07, 0., crest) * .7;
           float breakZone = smoothstep(4.5, 1.6, D) * smoothstep(-.3, .25, D);
           float foamTex = smoothstep(.35, .75, on(p * vec2(1.6, 1.1) + uTime * .3) * .6 + on(p * 4.3 - uTime * .2) * .4);
-          float foam = band * breakZone * (.55 + .45 * foamTex);
-          foam += smoothstep(.9, .1, D) * smoothstep(-.3, .1, D) * (.35 + .4 * foamTex) * (.6 + .4 * sin(uTime * .9 + D * 3.));   // broken white water at the edge
+          // exposure: shores facing the incoming swell (depth rising against the travel direction) take the surf
+          vec2 gD = vec2(depthAt(p + vec2(1.5, 0.)) - depthAt(p - vec2(1.5, 0.)), depthAt(p + vec2(0., 1.5)) - depthAt(p - vec2(0., 1.5)));
+          float expo = smoothstep(-.4, .6, dot(normalize(gD + 1e-4), -uIn));
+          float patchy = smoothstep(.3, .65, on(p * .045 + uTime * .03) * .7 + on(p * .16 - uTime * .05) * .3);   // surf breaks in sets/patches
+          float foam = band * breakZone * (.55 + .45 * foamTex) * mix(.35, 1., expo) * (.4 + .6 * patchy);
+          foam += smoothstep(.9, .1, D) * smoothstep(-.3, .1, D) * (.3 + .45 * foamTex) * (.5 + .5 * sin(uTime * .9 + D * 3.)) * mix(.35, 1., max(expo, patchy * .6));   // broken white water at the edge
           foam += smoothstep(.93, .99, on(p * .22 + uTime * .05)) * smoothstep(.55, .8, on(p * 1.4 - uTime * .1)) * smoothstep(3., 8., D) * .1;   // rare small whitecaps offshore
           oc = mix(oc, vec3(.96, .97, .95), clamp(foam, 0., 1.) * (1. - .7 * night));
           float aw = mix(.6, 1., smoothstep(.2, 2.2, D));                       // see the sand through the shallows only
@@ -1089,6 +1102,58 @@ function texts(p, hubE) {
   show(T_BIO, sm(0.15, 0.2, p) * (1 - sm(0.28, 0.33, p)));
   show(T_HINT, hubE * (1 - sm(0, 1, hintSeen)));
 }
+// ---- real granite rocks made with Artlist (Eric: "the rocks look like clay potatoes"): 4 models, Z-Image reference
+// photo -> Hyper3D Rodin image-to-3D (3d/artlist/rocks_prompt.md), cut to ~3k triangles + 1k webp maps
+// (assets/rocks/*.glb). Used for the tor, the decor rocks, the island's cliffs/surf/outcrops and the causeway.
+// Each is normalised to a 1 x 1 x 1 box, foot at y = 0. ?artrocks=0 = the procedural ones.
+const ROCKG = COAST && Q.get("artrocks") !== "0" ? await Promise.all(["tall", "slab", "split", "low", "tall_lo", "slab_lo", "split_lo", "low_lo"].map((n) =>
+  loader.loadAsync(`assets/rocks/${n}.glb?v=${ASSET_V}`).then((g) => {
+    let mesh = null; g.scene.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
+    g.scene.updateMatrixWorld(true);
+    const geo = mesh.geometry.clone();
+    for (const [nm, at] of Object.entries(geo.attributes)) if (!(at.array instanceof Float32Array)) {   // meshopt-quantised (int16, normalised): to floats before baking the node transform
+      const f = new Float32Array(at.count * at.itemSize), get = ["getX", "getY", "getZ", "getW"];
+      for (let i2 = 0; i2 < at.count; i2++) for (let c = 0; c < at.itemSize; c++) f[i2 * at.itemSize + c] = at[get[c]](i2);
+      geo.setAttribute(nm, new THREE.BufferAttribute(f, at.itemSize));
+    }
+    geo.applyMatrix4(mesh.matrixWorld);
+    if (mesh.matrixWorld.determinant() < 0 && geo.index) { const ix = geo.index.array; for (let k = 0; k < ix.length; k += 3) { const t = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = t; } }   // mirrored node: keep the faces facing out
+    geo.computeBoundingBox();
+    const b = geo.boundingBox, sz = b.getSize(new THREE.Vector3());
+    geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); geo.scale(1 / sz.x, 1 / sz.y, 1 / sz.z);
+    geo.computeBoundingSphere();
+    return { name: n, geo, src: mesh.material };
+  }))).catch((e) => { console.warn("rocks", e); return null; }) : null;
+const rockGlbMats = new Map();
+function rockGlbMat(r, instanced) {                                  // the model's own photo maps + coast weathering
+  const key = r.name + (instanced ? "i" : ""); if (rockGlbMats.has(key)) return rockGlbMats.get(key);
+  const m = new THREE.MeshStandardMaterial({ map: r.src.map, normalMap: r.src.normalMap, roughnessMap: r.src.roughnessMap || r.src.metalnessMap,
+    roughness: 0.95, metalness: 0, normalScale: new THREE.Vector2(1.2, 1.2) });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, GU);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vGp;")
+      .replace("#include <worldpos_vertex>", `#include <worldpos_vertex>
+        #ifdef USE_INSTANCING
+          vGp = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;
+        #else
+          vGp = (modelMatrix * vec4(transformed, 1.)).xyz;
+        #endif`);
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vGp;\n" + GARDEN_GLSL)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        {
+          vec3 n_ = normalize(cross(dFdx(vGp), dFdy(vGp)));
+          vec3 rc = diffuseColor.rgb;
+          rc = mix(vec3(dot(rc, vec3(.33))), rc, .55);                                  // Monterey granite: grey
+          float lich = smoothstep(.64, .8, gN(vGp.xz * .9 + vGp.y * .3) * .6 + gN(vGp.xz * 3.1) * .4) * smoothstep(.5, .9, n_.y) * smoothstep(uWaterY + 2.5, uWaterY + 5., vGp.y);
+          rc = mix(rc, mix(vec3(.78, .48, .18), vec3(.16, .15, .14), step(.5, gN(vGp.xz * 1.7 + 4.))), lich * .7);
+          float wetB = 1. - smoothstep(uWaterY + .1, uWaterY + 1.1 + .5 * gN(vGp.xz * .5), vGp.y);
+          rc *= mix(1.12, .5, wetB);
+          diffuseColor.rgb = mix(vec3(.66, .64, .6), rc, uGM);
+        }`);
+  };
+  m.customProgramCacheKey = () => "artrock" + (instanced ? "i" : "");
+  rockGlbMats.set(key, m); return m;
+}
 // ---- rocks on the mound right of her building (Eric): faceted stones, model-maker style (carved foam, matte),
 // set on the card top in two loose groups clear of the ground the facade sweeps when it opens
 // (__model.sweptBox(): x up to 19.4 m; nothing here is closer than x 24). [x, z, width, height, depth, turn deg]
@@ -1109,7 +1174,11 @@ rockMat.onBeforeCompile = (sh) => { paintify(sh, 1, 0.09); if (!GARDEN) return;
       if (uGM > .001) {
         vec3 n_ = normalize(cross(dFdx(vGp), dFdy(vGp)));
         vec3 rc = gTri(uGranite, vGp, n_, 1. / 2.2) * vec3(.86, .87, .85);
-        ${COAST ? "rc *= vec3(1.04, 1.0, .95);" : "rc = mix(rc, gTex(uMoss, vGp.xz / 2.) * .9, smoothstep(.55, .9, n_.y) * .7);   // moss on the tops, like garden stones"}
+        ${COAST ? `rc = mix(vec3(dot(rc, vec3(.33))), rc, .45) * vec3(.98, .98, 1.) * 1.02;          // grey granite, not tan
+          float lich = smoothstep(.62, .78, gN(vGp.xz * .9 + vGp.y * .3) * .6 + gN(vGp.xz * 3.1) * .4) * smoothstep(.45, .85, n_.y) * smoothstep(uWaterY + 2.5, uWaterY + 5., vGp.y);
+          rc = mix(rc, mix(vec3(.78, .48, .18), vec3(.16, .15, .14), step(.5, gN(vGp.xz * 1.7 + 4.))), lich * .75);   // orange + black lichen
+          float wetB = 1. - smoothstep(uWaterY + .3, uWaterY + 2.2 + .6 * gN(vGp.xz * .5), vGp.y);
+          rc *= mix(1., .45, wetB);` : "rc = mix(rc, gTex(uMoss, vGp.xz / 2.) * .9, smoothstep(.55, .9, n_.y) * .7);   // moss on the tops, like garden stones"}
         diffuseColor.rgb = mix(diffuseColor.rgb, rc, uGM);
       }
       #include <lights_physical_fragment>`);
@@ -1138,7 +1207,8 @@ function rockGeo(seed) {
 }
 const rockBorn = [];
 ROCKS.forEach(([x, z, w, h, d, turn], i) => {
-  const m = new THREE.Mesh(rockGeo(i + 1), rockMat);
+  const r = ROCKG && ROCKG[[2, 3, 0, 3][i % 4]];
+  const m = r ? new THREE.Mesh(r.geo, rockGlbMat(r, false)) : new THREE.Mesh(rockGeo(i + 1), rockMat);
   const y = snap(hdr.bldY) - 0.12 * h;                             // sits on the mound's top card, a little bedded in
   m.position.set(x, y, z); m.rotation.y = THREE.MathUtils.degToRad(turn);
   m.userData.s = new THREE.Vector3(w, h, d); m.scale.copy(m.userData.s);
@@ -1158,7 +1228,8 @@ const CRAGS = Q.get("crag") === "0" ? [] : [   // + [.., y offset m, boxiness, r
 const cragMat = new THREE.MeshStandardMaterial({ color: NIGHT ? 0x7f7b75 : 0xa8a195, roughness: 0.9, metalness: 0, vertexColors: true });
 cragMat.onBeforeCompile = rockMat.onBeforeCompile; cragMat.customProgramCacheKey = () => "crag" + LOOK;
 CRAGS.forEach(([x, z, w, h, d, turn, seed, yo, boxy, rough], i) => {
-  const m = new THREE.Mesh(cragGeo(seed, { detail: w > 4 ? 16 : 8, boxy, rough }), cragMat);
+  const r = ROCKG && ROCKG[[0, 2, 0, 2, 3][i % 5]];
+  const m = r ? new THREE.Mesh(r.geo, rockGlbMat(r, false)) : new THREE.Mesh(cragGeo(seed, { detail: w > 4 ? 16 : 8, boxy, rough }), cragMat);
   m.position.set(x, snap(hdr.bldY) - 0.35 + yo, z); m.rotation.y = THREE.MathUtils.degToRad(turn);
   m.userData.s = new THREE.Vector3(w, h, d); m.scale.copy(m.userData.s);
   m.castShadow = m.receiveShadow = true; rocks.add(m);
@@ -1175,15 +1246,24 @@ if (LHJ) {
   const bySeed = new Map();
   for (const b of LHJ.boulders) { if (!bySeed.has(b[7])) bySeed.set(b[7], []); bySeed.get(b[7]).push(b); }
   const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  // with the Artlist rocks: regroup by model (cliff/outcrop -> tall/split, surf -> low/split, causeway -> mix, walkway -> slab)
+  if (ROCKG) {
+    const byModel = new Map(), pick = (seed, i) => seed >= 42 ? 1 : seed >= 38 ? [1, 0, 3, 1, 2][i % 5] : seed >= 34 ? [3, 1, 2][i % 3] : [0, 1, 0, 2][i % 4];
+    let i = 0; for (const [seed, list] of bySeed) for (const b of list) { const k = pick(seed, i++); if (!byModel.has(k)) byModel.set(k, []); byModel.get(k).push(b); }
+    bySeed.clear(); for (const [k, list] of byModel) bySeed.set(1000 + k, list);
+  }
   for (const [seed, list] of bySeed) {
     const flat = seed >= 42;                                         // the causeway's walkway stones: flat tops
-    const geo = cragGeo(seed, { detail: PHONE ? 4 : 6, boxy: flat ? 0.3 : 0.5, rough: flat ? 0.35 : 0.8 });
-    const im = new THREE.InstancedMesh(geo, bMat, list.length);
+    const art = seed >= 1000 ? ROCKG[seed - 1000 + 4] : null;
+    const geo = art ? art.geo : cragGeo(seed, { detail: PHONE ? 4 : 6, boxy: flat ? 0.3 : 0.5, rough: flat ? 0.35 : 0.8 });
+    const im = new THREE.InstancedMesh(geo, art ? rockGlbMat(art, true) : bMat, list.length);
     list.forEach(([x, y, z, w, h, d, turn], i) => {
       qq.setFromAxisAngle(up, THREE.MathUtils.degToRad(turn)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler((Math.sin(i * 7.1) * 0.12) * (flat ? 0.3 : 1), 0, Math.cos(i * 3.3) * 0.12 * (flat ? 0.3 : 1))));
       im.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, z), qq, new THREE.Vector3(w, h, d)));
+      const v = 0.78 + 0.32 * Math.abs(Math.sin(i * 12.9898 + seed * 4.1)), wm = Math.sin(i * 3.7 + seed);
+      im.setColorAt(i, new THREE.Color(v * (1 + 0.04 * wm), v, v * (1 - 0.05 * wm)));
     });
-    im.castShadow = im.receiveShadow = true; lh.add(im);
+    im.castShadow = (!art || seed - 1000 === 0) && Q.get("rs") !== "0"; im.receiveShadow = Q.get("rr") === "1"; lh.add(im);   // soft-shadow lookups on ~400 rocks cost ~2 fps at Retina   // only the tall blocks cast shadows (perf)
   }
   lhTower = buildLighthouse({ night: NIGHT });
   lhTower.position.set(LHJ.lighthouse[0], snap(hdr.bldY) - 0.3, LHJ.lighthouse[1]); lhTower.rotation.y = 0.6;

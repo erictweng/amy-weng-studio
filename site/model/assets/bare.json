@@ -23,7 +23,33 @@
    1.5
   ]
  ],
- "paths": [],
+ "paths": [
+  [
+   [
+    [
+     9.64,
+     -26.32
+    ],
+    [
+     6.0,
+     -19.5
+    ],
+    [
+     -4.0,
+     -17.5
+    ],
+    [
+     -18.0,
+     -18.5
+    ],
+    [
+     -28.0,
+     -20.5
+    ]
+   ],
+   1.4
+  ]
+ ],
  "note2": "rects 2-3: the forecourt terrace and the granite crag (Eric: forecourt + crag, 2026-11-24); paths: [[points x,z], half-width m] = the path to the beach. Same shapes as coastGround() in model.js.",
  "note3": "lighthouse layout: terrace + path + big-sand removed; last rect = the lighthouse base. Old: world_beachsand.json/height_beachsand.bin"
 }
