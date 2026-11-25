@@ -247,7 +247,7 @@ for _ in range(600):
     uu, vv = rs.uniform(-30, 8), rs.uniform(90, 122)
     dd, kk, al = Dg(uu, vv)
     if kk != 1 or not (2 < dd < 24) or rs.random() > 0.2 or crowded(uu, vv, 5): continue
-    scan(uu, vv, 4, rs.uniform(.5, 1.2), (0.2, 1.0), embed=0.3, jit=90, sq=(1, 1.4, 1), keep=True)
+    scan(uu, vv, 4, rs.uniform(.5, 1.2), (0.2, 1.0), embed=0.55, jit=90, sq=(1, 2.2, 1), keep=True)   # (sunk: the scan has a sandy apron round its foot)
 for k in range(4000):                                    # surf: on the point, the stack, the ledge foot, the shelf
     uu, vv = rng.uniform(20, 140), rng.uniform(-40, 110)
     dd, kk, _ = Dg(uu, vv)
@@ -274,6 +274,33 @@ for t in np.linspace(0, 1, 120):
     p = q + nrm * off
     if abs(p[0] - 2) < 30 and -28 < p[1] < 30: continue
     x, z = world(*p); fence.append([round(x, 2), round(Hg(*p), 2), round(z, 2)])
+
+# ground cover (page draws them as crossed photo cards, assets/tex/plants.webp): [x, y, z, height, type] type 0-4 dry grass tufts, 5-7 shrubs
+rg = np.random.default_rng(23); plants = []
+COTR = [(c[0], c[1], max(c[2], c[3]) * 0.75 + 2) for c in COT]
+def clear_of_buildings(uu, vv): return not inlot(uu, vv) and all(math.hypot(uu - a_, vv - b_) > r_ for a_, b_, r_ in COTR)
+for _ in range(140000):
+    uu, vv = rg.uniform(-190, 150), rg.uniform(-120, 160)
+    dd, kk, al = Dg(uu, vv); g_ = Hg(uu, vv)
+    if dd < 3 or g_ < WATER + 2.2 or not clear_of_buildings(uu, vv): continue
+    dc = math.hypot(uu - 14, vv - 130)
+    if kk == 0:
+        edge = dd - (13 + 40 * al ** 1.1)                # > 0 on the grass top, < 0 on the ledges
+        if edge < -2: p_ = 0.012                          # a few in the ledge crevices
+        else: p_ = (1.0 if edge < 18 else 0.5) * min(1, 150 / max(dc, 1)) ** 1.5
+    elif kk == 2: p_ = 0.25 if dd > 16 else 0.02          # behind the right-hand shelf
+    else: p_ = 0.5 if dd > 22 else 0                      # the turf behind the cobble beach
+    if rg.random() > p_: continue
+    if rg.random() < 0.035 and dd > 20:
+        plants.append([uu, vv, g_, rg.uniform(1.1, 2.6), 5 + int(rg.integers(0, 3))])
+    else:
+        plants.append([uu, vv, g_, rg.uniform(0.6, 1.5) * (1.3 if rg.random() < 0.1 else 1), int(rg.choice([0, 1, 2, 2, 3, 3, 4, 4]))])
+    if len(plants) >= 9000: break
+plants = [[round(float(world(p[0], p[1])[0]), 2), round(p[2], 2), round(float(world(p[0], p[1])[1]), 2), round(p[3], 2), p[4]] for p in plants]
+# driftwood at the storm line of the cobble beach: [x, y, z, length m, yaw deg, model] model 0 log, 1 branches
+drift = []
+for uu, vv, L_, yaw, m in ((2, 109, 5.5, 20, 0), (10, 112.5, 3.2, -35, 1), (-6, 106, 4.0, 70, 0), (22, 111, 2.6, 10, 1), (-14, 103, 3.0, 140, 1), (30, 108, 4.2, -15, 0)):
+    x, z = world(uu, vv); drift.append([round(float(x), 2), round(Hg(uu, vv), 2), round(float(z), 2), L_, yaw, m])
 
 # trees: a dark stand on the left hill and woods far behind; the headland itself open
 trees = []
@@ -308,8 +335,8 @@ cam_uv = (14.0, 130.0); cam_y = PAD + 1.6
 cx, cz = world(*cam_uv); tx, tz = world(26.0, -20.0)
 HJ = {"note": "headland layout after Eric's reference photo; tools/terrain_headland.py", "R": Rv.tolist(), "B": Bv.tolist(), "origin": B0.tolist(),
       "camera": {"pos": [round(cx, 2), round(cam_y, 2), round(cz, 2)], "target": [round(tx, 2), round(PAD - 14.0, 2), round(tz, 2)]},
-      "rocks": rocks, "scans": scans, "pebbles": pebbles, "spray": spray, "cottages": cot, "fence": fence}
+      "rocks": rocks, "scans": scans, "plants": plants, "drift": drift, "pebbles": pebbles, "spray": spray, "cottages": cot, "fence": fence}
 (A / "headland.json").write_text(json.dumps(HJ))
-print(f"h {hmin:.1f}..{hmax:.1f}; scans {len(scans)}, rocks {len(rocks)}, spray {len(spray)}, fence posts {len(fence)}, trees {len(trees)}; camera y {cam_y:.1f}")
+print(f"h {hmin:.1f}..{hmax:.1f}; scans {len(scans)}, plants {len(plants)}, rocks {len(rocks)}, spray {len(spray)}, fence posts {len(fence)}, trees {len(trees)}; camera y {cam_y:.1f}")
 for uv in ((0, 0), (32, 0), (20, 40), (0, 60), (-30, 80), (-30, 104), (14, 117), (56, 26), (-60, -4), (-200, 0)):
     print("  h", uv, round(Hg(*uv), 1), Dg(*uv)[:2])

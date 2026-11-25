@@ -69,14 +69,27 @@ export function flockShader(sh) {
 // tilt-shift + vignette + grain, after tone mapping
 const LensShader = {
   uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2() }, focusY: { value: 0.42 }, band: { value: 0.16 },
-              maxR: { value: 5 }, time: { value: 0 }, grain: { value: 0.035 }, vig: { value: 0.28 }, soft: { value: 0 }, grade: { value: 0 } },
+              maxR: { value: 5 }, time: { value: 0 }, grain: { value: 0.035 }, vig: { value: 0.28 }, soft: { value: 0 }, grade: { value: 0 }, aa: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float focusY, band, maxR, time, grain, vig, soft, grade; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float focusY, band, maxR, time, grain, vig, soft, grade, aa; varying vec2 vUv;
+    float lm(vec3 c){ return dot(c, vec3(.299, .587, .114)); }
+    vec3 fxaa(vec2 uv){                                                // compact FXAA (Lottes): blur along the local edge
+      vec2 px = 1. / res; vec3 m = texture2D(tDiffuse, uv).rgb;
+      float nw = lm(texture2D(tDiffuse, uv + vec2(-1., -1.) * px).rgb), ne = lm(texture2D(tDiffuse, uv + vec2(1., -1.) * px).rgb),
+            sw = lm(texture2D(tDiffuse, uv + vec2(-1., 1.) * px).rgb), se = lm(texture2D(tDiffuse, uv + vec2(1., 1.) * px).rgb), lM = lm(m);
+      float lo = min(lM, min(min(nw, ne), min(sw, se))), hi = max(lM, max(max(nw, ne), max(sw, se)));
+      if (hi - lo < max(.03, hi * .12)) return m;
+      vec2 dir = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
+      float red = max((nw + ne + sw + se) * .03125, .0078125), rcp = 1. / (min(abs(dir.x), abs(dir.y)) + red);
+      dir = clamp(dir * rcp, -8., 8.) * px;
+      vec3 a = .5 * (texture2D(tDiffuse, uv + dir * (1. / 3. - .5)).rgb + texture2D(tDiffuse, uv + dir * (2. / 3. - .5)).rgb);
+      vec3 b = a * .5 + .25 * (texture2D(tDiffuse, uv - dir * .5).rgb + texture2D(tDiffuse, uv + dir * .5).rgb);
+      float lb = lm(b); return (lb < lo || lb > hi) ? a : b; }
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       float d = max(abs(vUv.y - focusY) - band, 0.);
       float r = maxR * (1. - .7 * soft) * smoothstep(0., .45, d) * (1. + .25 * smoothstep(.4, 1., abs(vUv.x - .5) * 2.));   // less miniature blur once painted
-      vec3 acc = texture2D(tDiffuse, vUv).rgb; float w = 1.;
+      vec3 acc = aa > .5 ? fxaa(vUv) : texture2D(tDiffuse, vUv).rgb; float w = 1.;
       if (r > .3) {
         float rot = h(gl_FragCoord.xy) * 6.28;                         // per-pixel rotation hides the tap pattern
         for (int i = 1; i < 24; i++) {
@@ -168,15 +181,16 @@ const PaintShader = {
     }`,
 };
 
-export function setupRealism({ renderer, scene, camera, night, phone, skipInAO = [] }) {
+export function setupRealism({ renderer, scene, camera, night, phone, skipInAO = [], aoScale = 1, aoSamples = 16, msaa = 4 }) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = night ? 0.04 : 0.16;
 
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: phone ? 0 : 4 }));
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: phone ? 0 : msaa }));
   composer.addPass(new RenderPass(scene, camera));
   const ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
-  ao.updateGtaoMaterial({ radius: 1.4, distanceExponent: 1.6, thickness: 1.5, distanceFallOff: 0.6, scale: 1.0, samples: phone ? 8 : 16 });
+  if (aoScale !== 1) { const ss = ao.setSize.bind(ao); ao.setSize = (w, h) => ss(Math.max(2, Math.round(w * aoScale)), Math.max(2, Math.round(h * aoScale))); }   // AO worked out on a smaller buffer (perf)
+  ao.updateGtaoMaterial({ radius: 1.4, distanceExponent: 1.6, thickness: 1.5, distanceFallOff: 0.6, scale: 1.0, samples: phone ? 8 : aoSamples });
   // the AO pass re-renders the scene for normals/depth: keep the mirror lake (its own scene render) and the sky out of it
   const aoRender = ao.render.bind(ao);
   ao.render = (...a) => { const v = skipInAO.map((o) => o.visible); skipInAO.forEach((o) => (o.visible = false)); aoRender(...a); skipInAO.forEach((o, i) => (o.visible = v[i])); };
@@ -187,7 +201,7 @@ export function setupRealism({ renderer, scene, camera, night, phone, skipInAO =
   const paint = new ShaderPass(PaintShader);
   paint.uniforms.uNight.value = night ? 1 : 0;
   composer.addPass(paint);
-  const lens = new ShaderPass(LensShader);
+  const lens = new ShaderPass(LensShader); lens.uniforms.aa.value = !phone && msaa === 0 ? 1 : 0;
   composer.addPass(lens);
   const size = () => {
     const pr = renderer.getPixelRatio();

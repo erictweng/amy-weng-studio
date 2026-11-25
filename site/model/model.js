@@ -7,15 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-68";
-import { buildTree } from "./forest.js?v=c2-68";
-import { cragGeo } from "./crag.js?v=c2-68";
-import { slabGeo } from "./ledge.js?v=c2-68";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-68";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-68";
+import { BUILD, pickType } from "./trees.js?v=c2-69";
+import { buildTree } from "./forest.js?v=c2-69";
+import { cragGeo } from "./crag.js?v=c2-69";
+import { slabGeo } from "./ledge.js?v=c2-69";
+import { buildCottage } from "./cottage.js?v=c2-69";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-69";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-69";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-68";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-69";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -87,7 +88,8 @@ const GARDEN_GLSL = `
   // cobble beach: river-pebble photo (uGravel slot), mostly grey, a big-scale tone drift so it doesn't tile, dark when wet
   vec3 cobbles(vec2 p, float y){
     vec2 pr = vec2(p.x * .8 - p.y * .6, p.x * .6 + p.y * .8);                 // a second, turned layer breaks the repeat
-    vec3 t = mix(gTex(uGravel, p / 1.7), gTex(uGravel, pr / 2.9 + .4), .5 + .5 * (gN(p * .31) - .5)); float big = dot(gTex(uGravel, p / 23. + .37), vec3(.33)) / .2;
+    vec3 t = mix(gTex(uGravel, p / 5.2), gTex(uGravel, pr / 7.3 + .4), smoothstep(.35, .65, gN(p * .21)));   // enlarged: river pebbles read as beach cobbles
+    float big = dot(gTex(uGravel, p / 23. + .37), vec3(.33)) / .2;
     vec3 c = mix(vec3(.2), mix(vec3(dot(t, vec3(.33))), t, .4), .75) * vec3(.74, .76, .82) * (.75 + .25 * big) * (.85 + .3 * gN(p * .13));
     return c * mix(.45, 1., smoothstep(uWaterY + .1, uWaterY + 1.6 + .5 * gN(p * .2), y)); }
   // Monterey coast ground at a point: grass meadow (gm = how much fresh green), ice plant mats on the rise above the
@@ -159,12 +161,17 @@ const GARDEN_GLSL = `
       vec3 slate = vec3(.3); if (zn.r + zn.a + under > .004 || zn.b > .004) slate = ledgeRock(vec3(p.x, y, p.y), tl, 0., y);   // (skipped where it can't show: perf)
       float gl = dot(grass, vec3(.33)) / .12; vec3 strawT = gTex(uSand, q / 4.5), dryT = gTex(uIce, q / 5.5) * (.8 + .4 * gTex(uIce, q / 37. + .21).g / .12);
       float scrub = smoothstep(.45, .7, gN(p * .07) * .6 + gN(p * .3) * .4);
-      vec3 straw = strawT * vec3(.62, .56, .42) * (.85 + .3 * gN(p * .8));                                       // bleached dry grass
-      vec3 top = mix(straw, dryT * vec3(1.15, 1.1, .9), smoothstep(.35, .65, gN(p * .045 + 2.) * .6 + gN(p * .19) * .4));   // straw and greener dry turf in drifts
+      vec3 straw = strawT * vec3(.74, .66, .46) * (.85 + .3 * gN(p * .8));                                       // bleached dry grass
+      vec3 top = mix(straw, dryT * vec3(1.35, 1.2, .85), smoothstep(.4, .7, gN(p * .045 + 2.) * .6 + gN(p * .19) * .4));   // straw and greener dry turf in drifts
       top = mix(top, grass * vec3(.8, .78, .55), scrub * .55);
       top = mix(top, vec3(.34, .18, .1) * (.6 + .5 * gl) * (.7 + .5 * gN(p * .9)), smoothstep(.52, .7, gN(p * .1 + 7.) * .7 + gN(p * .45) * .3) * .65);   // russet scrub
       top = mix(top, slate, smoothstep(.8, .9, gN(p * .16 + 20.) * .7 + gN(p * .6) * .3) * .55);                     // bare rock showing through
       vec3 peb = vec3(.2); if (zn.g + zn.a + under > .004) peb = cobbles(q, y);
+      { float hs = -seaD(p);                                                                              // m above the water (continuous)
+        float wr = (1. - smoothstep(.0, .5, abs(hs - 1.25 - .5 * (gN(p * .06) - .5)))) * smoothstep(.3, .6, gN(p * .45) * .6 + gN(p * 1.7) * .4);
+        peb = mix(peb, vec3(.035, .032, .02) * (.6 + .8 * gN(p * 3.)), wr * .85 * zn.g);                   // dried kelp along the storm line
+        peb *= mix(.6, 1., smoothstep(.2, .9, hs));                                                       // wet stones by the water
+      }
       vec3 g2 = top;
       g2 = mix(g2, slate, zn.r);
       g2 = mix(g2, mix(slate, peb, .6 * smoothstep(.45, .7, gN(p * .15))), zn.a);
@@ -1016,9 +1023,10 @@ const SEA_BOX = new THREE.Vector4(-400, -400, 1 / 800, 1 / 800);
 const SEA_IN = new THREE.Vector2(0.45, -0.89).normalize();          // the way the waves travel: towards the beach
 const seaDepth = COAST ? new THREE.TextureLoader().load(`assets/sea_depth.png?v=${ASSET_V}`) : null;
 if (seaDepth) { seaDepth.flipY = false; seaDepth.colorSpace = THREE.NoColorSpace; seaDepth.wrapS = seaDepth.wrapT = THREE.ClampToEdgeWrapping; }
+const RRES = +(Q.get("rres") ?? (HJ ? 0.3 : 0.5));
 const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BOX[2], COAST ? 300 : 1, COAST ? 300 : 1), {
-  clipBias: 0.003, multisample: PHONE ? 0 : 4,
-  textureWidth: Math.round(innerWidth * renderer.getPixelRatio() * 0.5), textureHeight: Math.round(innerHeight * renderer.getPixelRatio() * 0.5),
+  clipBias: 0.003, multisample: PHONE || (HJ && !Q.has("rms")) ? 0 : 4,   // headland: the sea only hints at the reflection (choppy, mostly sky), so a small unsampled mirror does (perf)
+  textureWidth: Math.round(innerWidth * renderer.getPixelRatio() * RRES), textureHeight: Math.round(innerHeight * renderer.getPixelRatio() * RRES),
   shader: {
     name: "Resin",
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null },
@@ -1175,8 +1183,9 @@ Object.assign(sunL.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near
 sunL.shadow.camera.updateProjectionMatrix();
 sunL.target.position.copy(bC); sunL.position.copy(bC).addScaledVector(NIGHT ? new THREE.Vector3(-0.4, 0.8, 0.45).normalize() : SUN, 1500);
 
+const AO_EXTRA = [];                                                // alpha-cut cards (grass tufts): the AO pass would see them as solid quads
 const aoSkip = COAST ? [sky, sky] : [resin, sky];   // the ocean is opaque: AO must see its surface, not the stepped seabed under it (dark contour lines)
-const FX = REAL ? setupRealism({ renderer, scene, camera, night: NIGHT, phone: PHONE, skipInAO: aoSkip }) : null;
+const FX = REAL ? setupRealism({ renderer, scene, camera, night: NIGHT, phone: PHONE, skipInAO: aoSkip, aoScale: +(Q.get("aores") ?? (HJ ? 0.5 : 1)), aoSamples: +(Q.get("aosamp") ?? (HJ ? 8 : 16)), msaa: +(Q.get("msaa") ?? (HJ ? 0 : 4)) }) : null;
 const FOCUS = Q.get("view") === "over" ? new THREE.Vector3(20, -10, -5) : bC.clone().lerp(new THREE.Vector3(30, 5, 10), 0.5).lerp(EYE, 0.1);              // focus just in front of the building, like a macro shot of it
 const BAND = Q.get("view") === "over" ? 0.22 : 0.2;
 if (FX) { FX.focusOn(FOCUS, BAND); addEventListener("resize", () => FX.focusOn(FOCUS, BAND)); }
@@ -1526,10 +1535,61 @@ if (HJ) {
       im.castShadow = (k & 1) === 0; im.receiveShadow = true; hd.add(im);
     }
   }
+  // ground cover: dry grass tufts and shrubs (Poly Haven grass_medium_02 / searsia_lucida scans, rendered to cards in Blender) as
+  // crossed photo cards, one instanced draw; driftwood (dead_tree_trunk, dry_branches_medium_01) on the storm line. ?plants=0
+  if (HJ.plants && Q.get("plants") !== "0") {
+    const GV = 0.6242, GH = 0.376, RECT = [[.03, GV, .105, GV + GH * .4], [.16, GV, .295, GV + GH * .42], [.31, GV, .495, GV + GH * .64], [.505, GV, .715, GV + GH * .72], [.715, GV, .985, .995],
+      [.01, .0158, .32, .44], [.32, .0158, .665, .56], [.62, .0158, .985, .6]];
+    const pt = texL.load("assets/tex/plants.webp?v=" + ASSET_V); pt.colorSpace = THREE.SRGBColorSpace; pt.anisotropy = 4;
+    const g = new THREE.BufferGeometry(), pos = [], uv = [], nor = [], idx = [];
+    for (let k = 0; k < 2; k++) { const c = Math.cos(k * Math.PI / 2 + 0.4), s2 = Math.sin(k * Math.PI / 2 + 0.4), b = k * 4;
+      pos.push(-.5 * c, 0, -.5 * s2, .5 * c, 0, .5 * s2, .5 * c, 1, .5 * s2, -.5 * c, 1, -.5 * s2); uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+      for (let i = 0; i < 4; i++) nor.push(SUN.x * 0.8, 0.6, SUN.z * 0.8); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }   // lit like a soft clump facing the light, not a flat card
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
+    const list = PHONE ? HJ.plants.filter((_, i) => i % 2 === 0) : HJ.plants, rect = new Float32Array(list.length * 4);
+    const pm = new THREE.MeshStandardMaterial({ map: pt, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+    pm.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, GU);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aRect; uniform float uTimeG;")
+        .replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv = mix(aRect.xy, aRect.zw, uv);")
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+          { vec3 ip = instanceMatrix[3].xyz; float gust = sin(uTimeG * 1.3 + ip.x * .21 + ip.z * .17) * .6 + sin(uTimeG * 2.9 + ip.x * .7) * .4;
+            transformed.x += gust * .06 * uv.y * uv.y; transformed.z += gust * .04 * uv.y * uv.y; }   // sea breeze`);
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uGM;")
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(vec3(.7, .69, .66), diffuseColor.rgb, uGM);");
+    };
+    const pim = new THREE.InstancedMesh(g, pm, list.length), c7 = new THREE.Color(), q7 = new THREE.Quaternion();
+    list.forEach(([x, y, z, h, t], i) => {
+      const r = RECT[t], asp = ((r[2] - r[0]) * 1024) / ((r[3] - r[1]) * 825), w = h * asp;
+      q7.identity();                                                // (cards keep the baked light-facing normal; the two crossed quads give the turn)
+      pim.setMatrixAt(i, m4.compose(new THREE.Vector3(x, snap(y) - 0.04 * h, z), q7, new THREE.Vector3(w, h, w)));
+      rect.set(r, i * 4);
+      const v = 0.75 + 0.35 * Math.abs(Math.sin(i * 5.13)), dry = Math.abs(Math.sin(i * 1.71));
+      if (t < 5) pim.setColorAt(i, c7.setRGB(v * (1.15 + 0.3 * dry), v * (1.08 + 0.1 * dry), v * (0.72 - 0.12 * dry)));   // bleached straw .. olive
+      else pim.setColorAt(i, c7.setRGB(v * 0.8, v * 0.85, v * 0.62));                                                     // dark coastal scrub
+    });
+    g.setAttribute("aRect", new THREE.InstancedBufferAttribute(rect, 4));
+    pim.castShadow = false; pim.receiveShadow = true; pim.frustumCulled = false; hd.add(pim); AO_EXTRA.push(pim);
+  }
+  if (HJ.drift && Q.get("plants") !== "0") Promise.all(["drift_log", "drift_branches"].map((n) => loader.loadAsync(`assets/rocks/${n}.glb?v=${ASSET_V}`))).then((gl) => {
+    for (const [x, y, z, L, yaw, m] of HJ.drift) {
+      const o = gl[m].scene.clone(true), bb = new THREE.Box3().setFromObject(o), sz = bb.getSize(new THREE.Vector3()), k = L / Math.max(sz.x, sz.z);
+      const holder = new THREE.Group(); o.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); holder.add(o);
+      holder.scale.setScalar(k); holder.position.set(x, snap(y) + 0.02, z); holder.rotation.set(0.04, THREE.MathUtils.degToRad(yaw), 0.03);
+      holder.traverse((c) => { if (c.isMesh) { c.castShadow = c.receiveShadow = true; c.material.color.setRGB(0.8, 0.8, 0.84); c.material.roughness = 0.95; c.material.metalness = 0; } });
+      hd.add(holder);
+    }
+  }).catch((e) => console.warn("driftwood", e));
   // cottages: white clapboard walls, dark red roofs, chimneys, windows; [x, y, z, w, d, eaves, pitch deg, yaw deg, kind]
   const wallM = new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.8 }), brickM = new THREE.MeshStandardMaterial({ color: 0x9a4a35, roughness: 0.9 });
   const roofM = new THREE.MeshStandardMaterial({ color: 0x6e2420, roughness: 0.75 }), winM = new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.3, metalness: 0.2 });
   const trimM = new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.7 });
+  if (Q.get("cottages") !== "box") {                                   // detailed cottages (cottage.js); ?cottages=box = the first plain boxes
+    for (const [x, y, z, w, d, e, pitch, yaw, kind] of HJ.cottages) {
+      const g = buildCottage({ w, d, e, pitch, kind, night: NIGHT });
+      g.position.set(x, snap(y) - 0.05, z); g.rotation.y = THREE.MathUtils.degToRad(yaw); hd.add(g);
+    }
+  } else
   for (const [x, y, z, w, d, e, pitch, yaw, kind] of HJ.cottages) {
     const g = new THREE.Group();
     const body = new THREE.Mesh(new THREE.BoxGeometry(w, e, d), kind === 2 ? brickM : wallM); body.position.y = e / 2; g.add(body);
@@ -1716,7 +1776,7 @@ function stage(b) {
     hemi.intensity = THREE.MathUtils.lerp(HEMI0, HEMI_SKY, k);
   }
   // the AO pass can't see the build animation: leave the unfinished world out of it
-  aoSkip.length = 2; if (b < 0.999) aoSkip.push(tops, walls, trees);
+  aoSkip.length = 2; aoSkip.push(...AO_EXTRA); if (b < 0.999) aoSkip.push(tops, walls, trees);
 }
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.1);
