@@ -118,7 +118,7 @@ def samp(arr, px, pz):
     i = np.clip(np.round((px - W["x0"]) / (W["x1"] - W["x0"]) * (N - 1)).astype(int), 0, N - 1)
     j = np.clip(np.round((pz - W["z_at_row0"]) / (W["z_at_rowN"] - W["z_at_row0"]) * (N - 1)).astype(int), 0, N - 1)
     return arr[j, i]
-zd, zk, zt = samp(d, ZX, ZZ), samp(kind, ZX, ZZ), samp(t0, ZX, ZZ)
+zd, zk, zt = samp(d, ZX, ZZ), samp(kind, ZX, ZZ), samp(d / Wl, ZX, ZZ)   # (unclipped: inland stays grass)
 zh = samp(h, ZX, ZZ)
 # (zt < 1.02 used to be true for the whole headland, so everything but her lot was bare rock: now the rock ends at a ragged line where the ledges end)
 R_ = ((zk == 0) & (zd > -3) & (zt + 0.3 * (noise(ZU, ZV, 1 / 9, 21) - .5) + 0.12 * (noise(ZU, ZV, 1 / 2.5, 23) - .5) < 0.97)) | (zh < PAD - 1.5) & (zk == 0)
@@ -174,6 +174,80 @@ for cu, cv, w_, h_, d_, yaw, m in ((56, 26, 28, 12, 18, 30, 2), (46, 21, 18, 10,
                                    (61, 27, 16, 9, 12, 20, 2), (52, 25, 13, 9, 10, 160, 2),
                                    (84, 6, 9, 4, 6, 20, 1), (110, 66, 8, 3, 5, 60, 0), (36, 62, 6, 2.6, 4, 0, 0), (42, 2, 10, 6, 8, 15, 2)):
     put(cu, cv, w_, h_, d_, tangent + yaw * 0.25, m, 0.2, min(Hg(cu, cv), -1.5) - h_ * 0.55)
+# scanned rock (Poly Haven CC0 photogrammetry, assets/rocks/scan_*.glb): [x, y, z, w, h, d, yaw deg, model, pitch, roll]
+# model 0 cliff (long coastal ledge, 87 x 11 x 24 m as scanned), 1 blocks (jointed cliff, 20 x 7 x 6.6), 2 face1 (strata, 5 x 3.6 x 3.8),
+# 3 face2 (strata, 2.7 x 2.5 x 2.1), 4 outcrop (4 x 1.3 x 3.8). Each scan's rock face looks along its local +Z (and up):
+# yaw turns +Z to the given outward direction. The page scales a unit box to (w, h, d).
+NAT = [(86.8, 11.0, 24.25), (20.2, 7.2, 6.6), (4.95, 3.56, 3.83), (2.7, 2.47, 2.13), (4.04, 1.33, 3.75)]
+rs = np.random.default_rng(11); scans = []; suv = []
+def scan(uu, vv, model, sc, out_uv, y=None, embed=0.3, pitch=0.0, roll=0.0, jit=8, sq=(1, 1, 1), keep=False, tone=1.0):
+    x, z = world(uu, vv); o = world(uu + out_uv[0], vv + out_uv[1]) - world(uu, vv)
+    yaw = -math.degrees(math.atan2(o[0], o[1])) + rs.uniform(-jit, jit)
+    w_, h_, d_ = (NAT[model][i] * sc * sq[i] for i in range(3))
+    yy = (Hg(uu, vv) if y is None else y) - h_ * embed
+    scans.append([round(x, 2), round(yy, 2), round(z, 2), round(w_, 2), round(h_, 2), round(d_, 2), round(yaw, 1), model, round(pitch, 3), round(roll, 3), tone])
+    if keep: suv.append((uu, vv))
+def crowded(uu, vv, r): return any(math.hypot(uu - a_, vv - b_) < r for a_, b_ in suv)
+def coast_at(sarc):                                      # point, tangent, seaward normal at arc length sarc from the point (coast index i_pt)
+    s0 = cum[i_pt] + sarc; i = int(np.clip(np.searchsorted(cum, s0) - 1, 0, len(P) - 2)); t = (s0 - cum[i]) / seglen[i]
+    a, b = P[i], P[i + 1]; tg = (b - a) / seglen[i]; return a + (b - a) * t, tg, np.array([tg[1], -tg[0]])
+Ltot = cum[i_bch] - cum[i_pt]
+# the ledge shelf from the point to the beach: three tiers of the long coastal ledge, overlapping end to end
+for tier, (frac, sc, emb) in enumerate(((0.12, 0.42, 0.42), (0.45, 0.5, 0.4), (0.8, 0.46, 0.45))):
+    sarc = -8 + 9 * tier
+    while sarc < Ltot + 6:
+        q, tg, nrm = coast_at(sarc); al = float(np.clip(sarc / Ltot, 0, 1)); Wl_ = 13 + 40 * al ** 1.1
+        k_ = sc * rs.uniform(.85, 1.15) * (0.75 + 0.5 * al)             # narrow at the point, broad by the beach
+        p_ = q - nrm * (Wl_ * frac + rs.uniform(-1.5, 1.5))
+        if not inlot(*p_) or Hg(*p_) < PAD - 1.5:
+            scan(p_[0], p_[1], 0, k_, nrm, embed=emb, pitch=rs.uniform(-.05, .08), roll=rs.uniform(-.04, .04), jit=7, sq=(1, 1.25, 0.9))
+        sarc += NAT[0][0] * k_ * 0.62
+n_shelf = len(scans)
+# jointed blocks and strata faces between and over the ledges
+for _ in range(2500):
+    uu, vv = rs.uniform(-70, 60), rs.uniform(-30, 110)
+    dd, kk, al = Dg(uu, vv)
+    if kk != 0 or not (-1 < dd < 13 + 40 * al ** 1.1 + 2) or (inlot(uu, vv) and Hg(uu, vv) > PAD - 1.5) or crowded(uu, vv, 8.5): continue
+    _, tg, nrm = coast_at(float(np.clip(al, 0, 1)) * Ltot)
+    m = int(rs.choice([1, 1, 2, 3])); sc = {1: rs.uniform(.55, .9), 2: rs.uniform(1.8, 3.0), 3: rs.uniform(3.0, 5.0)}[m]
+    scan(uu, vv, m, sc, nrm, embed=0.35, pitch=rs.uniform(-.1, .12), roll=rs.uniform(-.08, .08), jit=18, keep=True)
+    if len(scans) > n_shelf + 55: break
+# the cliff under her building: tall jointed blocks standing in the water, strata faces above them
+for i in range(1, 6):
+    a, b = P[i], P[i + 1]; L_ = float(np.hypot(*(b - a))); nrm = np.array([(b - a)[1], -(b - a)[0]]) / L_
+    if i == 1: a = a + (b - a) * 0.55; L_ *= 0.45                    # (the far stretch is out of sight)
+    for t in np.arange(4, L_, 13.0):
+        q = a + (b - a) * t / L_ - nrm * rs.uniform(1.0, 3.0)
+        scan(q[0], q[1], 1, rs.uniform(1.15, 1.45), nrm, y=WATER - 1.2, embed=0.0, pitch=rs.uniform(-.04, .04), jit=9, sq=(0.8, 1.0, 1.3))
+        if rs.random() < 0.6:
+            q2 = q + nrm * rs.uniform(3, 6); scan(q2[0], q2[1], 4, rs.uniform(1.6, 2.6), nrm, y=WATER - 0.4, embed=0.25, jit=40, sq=(1, 1.6, 1))
+# her lot's seaward edges: the terrain there is a straight riser (read as a concrete wall), so face it with jointed rock
+for (ea, eb, out) in (((-24, 28.5), (29, 28.5), (0, 1)), ((30.5, 27), (30.5, -24), (1, 0))):
+    ea, eb = np.array(ea, float), np.array(eb, float); L_ = float(np.hypot(*(eb - ea)))
+    for t in np.arange(3, L_, 8.0):
+        q = ea + (eb - ea) * t / L_; g = Hg(q[0] + out[0] * 3, q[1] + out[1] * 3)
+        if g > PAD - 1.0: continue
+        hh = PAD - g + 2.2
+        scan(q[0], q[1], 1 if rs.random() < 0.7 else 2, 1.0, out, y=g - 1.6, embed=0.0, pitch=rs.uniform(-.03, .05), jit=10, sq=(0.62, hh / 7.2, 1.0) if True else None)
+        if scans[-1][7] == 2: scans[-1][3:6] = [round(11 * rs.uniform(.9, 1.2), 2), round(hh, 2), round(7.0, 2)]
+# the sea stack + rocks in the water
+for cu, cv, m, sc, sq in ((56, 26, 1, 1.25, (.75, 1.25, 1.6)), (60, 30, 4, 4.6, (1, 2.4, 1)), (50, 22, 2, 2.6, (1, 1, 1)), (64, 22, 4, 3.2, (1, 2.2, 1)), (52, 32, 4, 2.6, (1, 2.0, 1)),
+                          (84, 6, 4, 2.2, (1, 2.2, 1)), (110, 66, 4, 2.0, (1, 1.8, 1)), (36, 62, 4, 1.5, (1, 1.6, 1)), (42, 2, 4, 2.4, (1, 2.4, 1))):
+    scan(cu, cv, m, sc, (0.25, 1.0), y=min(Hg(cu, cv), WATER + 0.5) - (1.5 if m == 4 else 2.5), embed=0.0, jit=25, sq=sq)
+# the low shelf by the camera (right foreground) and loose blocks at the ledge's foot in the cobbles
+suv = []; n0 = len(scans)
+for _ in range(1500):
+    uu, vv = rs.uniform(30, 140), rs.uniform(96, 150)
+    dd, kk, al = Dg(uu, vv)
+    if kk != 2 or not (-2 < dd < 34) or math.hypot(uu - 14, vv - 130) < 17 or crowded(uu, vv, 7): continue
+    m = int(rs.choice([4, 4, 2, 1])); sc = {4: rs.uniform(1.6, 3.2), 2: rs.uniform(1.4, 2.4), 1: rs.uniform(.4, .7)}[m]
+    scan(uu, vv, m, sc, (-0.3, -1.0), embed=0.3, pitch=rs.uniform(-.06, .06), jit=40, sq=(1, 1.5 if m == 4 else 1, 1), keep=True, tone=0.55)
+    if len(scans) > n0 + 34: break
+for _ in range(600):
+    uu, vv = rs.uniform(-30, 8), rs.uniform(90, 122)
+    dd, kk, al = Dg(uu, vv)
+    if kk != 1 or not (2 < dd < 24) or rs.random() > 0.2 or crowded(uu, vv, 5): continue
+    scan(uu, vv, 4, rs.uniform(.5, 1.2), (0.2, 1.0), embed=0.3, jit=90, sq=(1, 1.4, 1), keep=True)
 for k in range(4000):                                    # surf: on the point, the stack, the ledge foot, the shelf
     uu, vv = rng.uniform(20, 140), rng.uniform(-40, 110)
     dd, kk, _ = Dg(uu, vv)
@@ -234,8 +308,8 @@ cam_uv = (14.0, 130.0); cam_y = PAD + 1.6
 cx, cz = world(*cam_uv); tx, tz = world(26.0, -20.0)
 HJ = {"note": "headland layout after Eric's reference photo; tools/terrain_headland.py", "R": Rv.tolist(), "B": Bv.tolist(), "origin": B0.tolist(),
       "camera": {"pos": [round(cx, 2), round(cam_y, 2), round(cz, 2)], "target": [round(tx, 2), round(PAD - 14.0, 2), round(tz, 2)]},
-      "rocks": rocks, "pebbles": pebbles, "spray": spray, "cottages": cot, "fence": fence}
+      "rocks": rocks, "scans": scans, "pebbles": pebbles, "spray": spray, "cottages": cot, "fence": fence}
 (A / "headland.json").write_text(json.dumps(HJ))
-print(f"h {hmin:.1f}..{hmax:.1f}; rocks {len(rocks)}, spray {len(spray)}, fence posts {len(fence)}, trees {len(trees)}; camera y {cam_y:.1f}")
+print(f"h {hmin:.1f}..{hmax:.1f}; scans {len(scans)}, rocks {len(rocks)}, spray {len(spray)}, fence posts {len(fence)}, trees {len(trees)}; camera y {cam_y:.1f}")
 for uv in ((0, 0), (32, 0), (20, 40), (0, 60), (-30, 80), (-30, 104), (14, 117), (56, 26), (-60, -4), (-200, 0)):
     print("  h", uv, round(Hg(*uv), 1), Dg(*uv)[:2])

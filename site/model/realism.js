@@ -69,9 +69,9 @@ export function flockShader(sh) {
 // tilt-shift + vignette + grain, after tone mapping
 const LensShader = {
   uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2() }, focusY: { value: 0.42 }, band: { value: 0.16 },
-              maxR: { value: 5 }, time: { value: 0 }, grain: { value: 0.035 }, vig: { value: 0.28 }, soft: { value: 0 } },
+              maxR: { value: 5 }, time: { value: 0 }, grain: { value: 0.035 }, vig: { value: 0.28 }, soft: { value: 0 }, grade: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float focusY, band, maxR, time, grain, vig, soft; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float focusY, band, maxR, time, grain, vig, soft, grade; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       float d = max(abs(vUv.y - focusY) - band, 0.);
@@ -88,6 +88,14 @@ const LensShader = {
       }
       vec3 col = acc / w;
       col = mix(col, col * col * (3. - 2. * col), .35 * (1. - soft));   // print contrast (none once painted)
+      if (grade > .001) {                                               // headland: graded like Eric's evening photo (cool deep shadows, warm lights, steel-blue sea, a little less saturated)
+        float l = dot(col, vec3(.299, .587, .114));
+        vec3 g = mix(vec3(l), col, .9);
+        g *= mix(vec3(.9, .98, 1.1), vec3(1.05, 1.0, .93), smoothstep(.12, .75, l));        // split tone
+        g = mix(g, g * g * (3. - 2. * g), .3);                                              // contrast
+        g = g * 1.03 + vec3(.004, .006, .012);                                              // lifted blue blacks
+        col = mix(col, g, clamp(grade, 0., 1.5));
+      }
       vec2 v = vUv - .5; col *= 1. - vig * smoothstep(.25, .85, dot(v, v) * 2.2);
       col += (h(vUv * res + fract(time) * 91.7) - .5) * grain;
       gl_FragColor = vec4(col, 1.);

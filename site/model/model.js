@@ -7,15 +7,15 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-67";
-import { buildTree } from "./forest.js?v=c2-67";
-import { cragGeo } from "./crag.js?v=c2-67";
-import { slabGeo } from "./ledge.js?v=c2-67";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-67";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-67";
+import { BUILD, pickType } from "./trees.js?v=c2-68";
+import { buildTree } from "./forest.js?v=c2-68";
+import { cragGeo } from "./crag.js?v=c2-68";
+import { slabGeo } from "./ledge.js?v=c2-68";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-68";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-68";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-67";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-68";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -38,6 +38,10 @@ const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTe
 // (needs its terrain back: assets/height_lighthouse.bin etc).
 const HJ = COAST && Q.get("layout") !== "lh" ? await fetch("assets/headland.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 // ?ledges=art = the Artlist ledge boulders of the first headland version (assets/headland_boulders.json); default = procedural slabs (ledge.js)
+// ?ledges=scan (default): photo-scanned rock (Poly Haven CC0, assets/rocks/scan_*.glb, HJ.scans); slabs: the procedural slabs (ledge.js); art: Artlist boulders
+const LEDGE_MODE = HJ ? (Q.get("ledges") || (HJ.scans ? "scan" : "slabs")) : "";
+// ?sky=photo (default): a real evening sky (Poly Haven evening_road_01_puresky, CC0) that also lights the scene; proc: painted cloud banks; wisps: thin streaks
+const SKY_MODE = HJ && !NIGHT ? (Q.get("sky") || "photo") : "";
 const HJ_ART = HJ && Q.get("ledges") === "art" ? await fetch("assets/headland_boulders.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 const TOWER = Q.get("tower") === "1";                 // Eric removed the lighthouse tower; ?tower=1 brings it back
 const LHJ = COAST && !HJ && Q.get("lh") !== "0" ? await fetch("assets/lighthouse.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
@@ -46,9 +50,9 @@ const zonesTex = HJ ? new THREE.TextureLoader().load("assets/zones.png?v=" + ASS
 if (zonesTex) { zonesTex.flipY = false; zonesTex.colorSpace = THREE.NoColorSpace; zonesTex.wrapS = zonesTex.wrapT = THREE.ClampToEdgeWrapping; }
 const GU = { tZones: { value: zonesTex }, uGM: { value: 0 }, uWaterY: { value: -1e4 }, uTimeG: { value: 0 }, tSeaD: { value: null }, uBldC: { value: new THREE.Vector2(-3, 1.5) },
   // coast (Artlist Z-Image Turbo, 3d/artlist/coast_prompt.md): grass / granite / path / granite in the same slots + sand, ice plant
-  uMoss: { value: GARDEN ? lookTex(COAST ? "c_grass.jpg" : "g_moss.jpg") : null }, uStone: { value: GARDEN ? lookTex(COAST ? "c_granite.jpg" : "g_stone.jpg") : null },
-  uGravel: { value: GARDEN ? lookTex(COAST ? "c_path.jpg" : "g_gravel.jpg") : null }, uGranite: { value: GARDEN ? lookTex(COAST ? "c_granite.jpg" : "g_granite.jpg") : null },
-  uSand: { value: COAST ? lookTex("c_sand.jpg") : null }, uIce: { value: COAST ? lookTex("c_iceplant.jpg") : null } };
+  uMoss: { value: GARDEN ? lookTex(COAST ? "c_grass.jpg" : "g_moss.jpg") : null }, uStone: { value: GARDEN ? lookTex(HJ ? "p_strata.jpg" : COAST ? "c_granite.jpg" : "g_stone.jpg") : null },   // headland: Poly Haven photo textures (layered rock, cobbles, straw, dry grass) in the stone / gravel / sand / ice slots
+  uGravel: { value: GARDEN ? lookTex(HJ ? "p_cobble.jpg" : COAST ? "c_path.jpg" : "g_gravel.jpg") : null }, uGranite: { value: GARDEN ? lookTex(COAST ? "c_granite.jpg" : "g_granite.jpg") : null },
+  uSand: { value: COAST ? lookTex(HJ ? "p_straw.jpg" : "c_sand.jpg") : null }, uIce: { value: COAST ? lookTex(HJ ? "p_drygrass.jpg" : "c_iceplant.jpg") : null } };
 const GARDEN_GLSL = `
   uniform float uGM, uWaterY, uTimeG; uniform vec2 uBldC; uniform sampler2D tSeaD;
   // continuous depth below the water line (m; negative on land), from the baked heightmap: the card tops are flat
@@ -68,6 +72,9 @@ const GARDEN_GLSL = `
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
   // headland ledge rock, shared by the ground and the slab models (ledge.js): weathered grey, ochre and rust staining,
   // bedding lines on the side faces, dark and weedy at the waterline. tl: photo texture luminance (~1), ly: height in the bed
+  vec3 rockWet(vec3 rc, vec3 wp){ vec2 p = wp.xz; float h = wp.y - uWaterY;
+    rc *= mix(.4, 1., smoothstep(.3, 2.2 + .8 * gN(p * .3), h)) * mix(.75, 1., smoothstep(1.5, 5. + 2. * gN(p * .12), h));   // wet, then the dark splash zone
+    return mix(rc, vec3(.07, .075, .05), (1. - smoothstep(.2, 1.1 + .5 * gN(p * .8), h)) * .75); }                           // weed at the tide line
   vec3 ledgeRock(vec3 wp, float tl, float side, float ly){
     vec2 p = wp.xz;
     float m = gN(p * .11) * .55 + gN(p * .47 + wp.y * .6) * .3 + gN(p * 1.9) * .15;
@@ -76,23 +83,13 @@ const GARDEN_GLSL = `
     rc = mix(rc, vec3(.4, .27, .19) * (.6 + .4 * tl), smoothstep(.74, .86, gN(p * .21 + 11.)) * .3);                        // rust
     float bed = gN(vec2(ly * 7. + gN(p * .35) * 1.2, dot(p, vec2(.7, .7)) * .22));
     rc *= mix(1., mix(.8, 1.05, smoothstep(.3, .62, bed)), side);
-    float h = wp.y - uWaterY;
-    rc *= mix(.4, 1., smoothstep(.3, 2.2 + .8 * gN(p * .3), h)) * mix(.62, 1., smoothstep(1.5, 6. + 2. * gN(p * .12), h));   // wet, then the dark splash zone                                                             // wet
-    rc = mix(rc, vec3(.07, .075, .05), (1. - smoothstep(.2, 1.1 + .5 * gN(p * .8), h)) * .75);                               // weed at the tide line
-    return rc; }
-  // cobble beach: rounded stones (cells) in greys, tan and near-black; fades to their average far off (no shimmer)
+    return rockWet(rc, wp); }
+  // cobble beach: river-pebble photo (uGravel slot), mostly grey, a big-scale tone drift so it doesn't tile, dark when wet
   vec3 cobbles(vec2 p, float y){
-    float fw = length(fwidth(p));
-    vec2 s = p * 4.2 + vec2(gN(p * .7), gN(p * .7 + 5.)) * .6, i = floor(s), f = fract(s); float d1 = 9., d2 = 9., id = 0.;
-    for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { vec2 o = vec2(float(a), float(b));
-      vec2 hh = vec2(fract(sin(dot(i + o, vec2(127.1, 311.7))) * 43758.5), fract(sin(dot(i + o, vec2(269.5, 183.3))) * 43758.5));
-      float d = length(o + hh - f); if (d < d1) { d2 = d1; d1 = d; id = hh.x; } else if (d < d2) d2 = d; }
-    vec3 stone = mix(vec3(.15, .155, .165), vec3(.33, .33, .33), id);
-    stone = mix(stone, vec3(.3, .26, .2), step(.82, fract(id * 7.3)));
-    vec3 c = stone * mix(.62, 1., smoothstep(.0, .25, d2 - d1)) * (1.08 - .3 * d1);
-    vec3 avg = vec3(.2, .2, .2) * (.8 + .4 * gN(p * .35));
-    c = mix(c, avg, smoothstep(.08, .32, fw));
-    return c * mix(.5, 1., smoothstep(uWaterY + .1, uWaterY + 1.6 + .5 * gN(p * .2), y)); }
+    vec2 pr = vec2(p.x * .8 - p.y * .6, p.x * .6 + p.y * .8);                 // a second, turned layer breaks the repeat
+    vec3 t = mix(gTex(uGravel, p / 1.7), gTex(uGravel, pr / 2.9 + .4), .5 + .5 * (gN(p * .31) - .5)); float big = dot(gTex(uGravel, p / 23. + .37), vec3(.33)) / .2;
+    vec3 c = mix(vec3(.2), mix(vec3(dot(t, vec3(.33))), t, .4), .75) * vec3(.74, .76, .82) * (.75 + .25 * big) * (.85 + .3 * gN(p * .13));
+    return c * mix(.45, 1., smoothstep(uWaterY + .1, uWaterY + 1.6 + .5 * gN(p * .2), y)); }
   // Monterey coast ground at a point: grass meadow (gm = how much fresh green), ice plant mats on the rise above the
   // beach, decomposed-granite court round her building, sand beach, wet sand at the waterline
   // p: ground position (masks), q: texture coordinates (= p on the flat; along-wall + height on a riser)
@@ -157,13 +154,14 @@ const GARDEN_GLSL = `
       // the headland: zones baked by tools/terrain_headland.py (R ledge rock, G pebble cove, B dry grass top, A low shelf)
       vec4 zn = texture2D(tZones, clamp((p + 400.) / 800., 0., 1.));
       // ledge rock (the same rock as the slab models), dry-grass headland top with scrub and russet patches, cobble beach
-      float tl = dot(gTex(uGranite, q / 3.), vec3(.33)) / .32;
+      float tl = dot(gTex(uStone, q / 5.), vec3(.3, .5, .2)) / .1 * .7 + .3 * dot(gTex(uGranite, q / 3.), vec3(.33)) / .32;   // layered-rock photo
       float under = 1. - smoothstep(uWaterY - .6, uWaterY + .3, y);                                       // seabed
       vec3 slate = vec3(.3); if (zn.r + zn.a + under > .004 || zn.b > .004) slate = ledgeRock(vec3(p.x, y, p.y), tl, 0., y);   // (skipped where it can't show: perf)
-      float gl = dot(grass, vec3(.33)) / .12;
+      float gl = dot(grass, vec3(.33)) / .12; vec3 strawT = gTex(uSand, q / 4.5), dryT = gTex(uIce, q / 5.5) * (.8 + .4 * gTex(uIce, q / 37. + .21).g / .12);
       float scrub = smoothstep(.45, .7, gN(p * .07) * .6 + gN(p * .3) * .4);
-      vec3 straw = vec3(.5, .4, .17) * (.5 + .5 * gl) * (.8 + .4 * gN(p * .8));
-      vec3 top = mix(straw, grass * vec3(1., .86, .6), scrub * .7);
+      vec3 straw = strawT * vec3(.62, .56, .42) * (.85 + .3 * gN(p * .8));                                       // bleached dry grass
+      vec3 top = mix(straw, dryT * vec3(1.15, 1.1, .9), smoothstep(.35, .65, gN(p * .045 + 2.) * .6 + gN(p * .19) * .4));   // straw and greener dry turf in drifts
+      top = mix(top, grass * vec3(.8, .78, .55), scrub * .55);
       top = mix(top, vec3(.34, .18, .1) * (.6 + .5 * gl) * (.7 + .5 * gN(p * .9)), smoothstep(.52, .7, gN(p * .1 + 7.) * .7 + gN(p * .45) * .3) * .65);   // russet scrub
       top = mix(top, slate, smoothstep(.8, .9, gN(p * .16 + 20.) * .7 + gN(p * .6) * .3) * .55);                     // bare rock showing through
       vec3 peb = vec3(.2); if (zn.g + zn.a + under > .004) peb = cobbles(q, y);
@@ -284,7 +282,8 @@ const PAL = NIGHT ? {
   top: col(BOARDS[BOARD][0]), wall: col(BOARDS[BOARD][1]), skin: col(BOARDS[BOARD][2]), resin: col(0x9cc7c9),
   leaf: [0xa8b993, 0x98ad86, 0xb8c3a2], lichen: [0xa3ad7e, 0xb8b385, 0x91a275], pine: [0x86997e, 0x7c9177], trunk: col(0xcfbd9f),
 };
-if (HJ && !NIGHT) Object.assign(PAL, { hor: col(0xe6d8d2), zen: col(Q.get("sky") === "wisps" ? 0x77a5dc : 0x8db2dc), fog: col(0xd2d0d8) });   // evening: peach-lavender horizon, clear blue above
+if (HJ && !NIGHT && SKY_MODE === "photo") Object.assign(PAL, { hor: col(0xdfe6ee), zen: col(0x7fa6d6), fog: col(Q.get("hazecol") ? parseInt(Q.get("hazecol"), 16) : 0xc3d0de) });   // the sky photo's own horizon tone
+else if (HJ && !NIGHT) Object.assign(PAL, { hor: col(0xe6d8d2), zen: col(Q.get("sky") === "wisps" ? 0x77a5dc : 0x8db2dc), fog: col(0xd2d0d8) });   // evening: peach-lavender horizon, clear blue above
 if (COAST) Object.assign(PAL, NIGHT ? {
   resin: col(0x24504a), leaf: [0x4b6040, 0x52664a], lichen: [0x4f6444, 0x5b6a48], pine: [0x2c4634, 0x34503a], trunk: col(0x4a3c30),
 } : {
@@ -304,7 +303,7 @@ if (COAST) Object.assign(PAL, NIGHT ? {
 });
 scene.fog = new THREE.Fog(PAL.fog, 350, NIGHT ? 2200 : 3200);
 if (!Q.has("view")) { scene.fog.near = 170; scene.fog.far = NIGHT ? 700 : 900; }
-if (HJ) { scene.fog.near = 260; scene.fog.far = NIGHT ? 1400 : 2600; }                   // a long hazy view out to sea   // the world fades into haze beyond the frame
+if (HJ) { scene.fog.near = NIGHT ? 260 : 140; scene.fog.far = NIGHT ? 1400 : +(Q.get("haze") ?? 1900); }   // ?haze=<m>: sea haze, smaller = thicker                   // a long hazy view out to sea   // the world fades into haze beyond the frame
 
 // ---- camera (same view as the film's final frame; lens shift; cover-fit)
 const C = S.camera;
@@ -371,15 +370,22 @@ addEventListener("resize", fit); fit();
 // ---- sky: soft studio gradient (+ a few stars at night)
 const sky = new THREE.Mesh(new THREE.SphereGeometry(40000, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { hor: { value: PAL.hor.clone() }, zen: { value: PAL.zen.clone() }, night: { value: NIGHT ? 1 : 0 }, clouds: { value: 0 } },   // clones: stage() lerps these from the studio grey (it used to overwrite PAL itself, so the sky stayed grey)
+  uniforms: { hor: { value: PAL.hor.clone() }, zen: { value: PAL.zen.clone() }, night: { value: NIGHT ? 1 : 0 }, clouds: { value: 0 }, tSky: { value: null }, uSkyA: { value: new THREE.Vector3(0, 1, 1) } },   // clones: stage() lerps these from the studio grey (it used to overwrite PAL itself, so the sky stayed grey)
   vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position.z = gl_Position.w; }`,
-  fragmentShader: `uniform vec3 hor, zen; uniform float night, clouds; varying vec3 vD; const float SKY_WISPS = ${Q.get("sky") === "wisps" ? "1." : "0."};
+  fragmentShader: `uniform vec3 hor, zen; uniform float night, clouds; varying vec3 vD; const float SKY_WISPS = ${SKY_MODE === "wisps" ? "1." : "0."}, SKY_PHOTO = ${SKY_MODE === "photo" ? "1." : "0."};
+    uniform sampler2D tSky; uniform vec3 uSkyA;                    // photo sky: (sun azimuth, turn sense, gain)
     float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719))) * 43758.5453); }
     float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
       return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + 1.), f.x), f.y); }
     float fb(vec2 p){ float a = 0., s = .5; for (int i = 0; i < 5; i++) { a += s * n2(p); p = p * 2.03 + 7.1; s *= .5; } return a; }
     void main(){ float y = max(vD.y, 0.); vec3 c = mix(hor, zen, smoothstep(clouds > .001 ? -.02 : 0., clouds > .001 ? .2 : .55, y));
+      if (clouds > .001 && SKY_PHOTO > .5) {                         // the sky photo: its sun sits at u = .25, turned to the scene's sun
+        float u = fract(.25 + uSkyA.y * (atan(vD.z, vD.x) - uSkyA.x) / 6.28318);
+        float el = max(asin(clamp(vD.y, -1., 1.)), -.07);
+        vec3 sk = texture2D(tSky, vec2(u, 1. - (.5 - el / 3.14159) / .5234375)).rgb * 2. * uSkyA.z;
+        c = mix(c, sk, clamp(clouds, 0., 1.));
+      } else
       if (clouds > .001 && SKY_WISPS < .5) {                       // soft evening cloud banks: high cirrus streaks + altocumulus, warm underlight low down
         vec2 cp = vD.xz / max(vD.y + .1, .03);
         vec2 sp = vec2(cp.x * .9 + cp.y * .45, -cp.x * .45 + cp.y * .9);
@@ -418,6 +424,25 @@ const fwdFlat = new THREE.Vector3(FWD_.x, 0, FWD_.z).normalize();
 const SUN = HJ ? (() => { const B = new THREE.Vector3(HJ.B[0], 0, HJ.B[1]), Rr = new THREE.Vector3(HJ.R[0], 0, HJ.R[1]);
   return B.multiplyScalar(0.55).addScaledVector(Rr, -0.75).normalize().multiplyScalar(Math.cos(0.24)).setY(Math.sin(0.24)).normalize(); })()   // low evening sun from behind-left of the camera
   : fwdFlat.clone().negate().applyAxisAngle(new THREE.Vector3(0, 1, 0), -0.75).multiplyScalar(Math.cos(0.66)).setY(Math.sin(0.66)).normalize();
+// photo sky: turn it so its sun stands where the scene's sun is, and so the cloud streaks drift into the hub view
+const SKY_AZ = Math.atan2(SUN.z, SUN.x) + THREE.MathUtils.degToRad(+(Q.get("skyrot") ?? -45));
+const SKY_SIGN = HJ ? (() => { const f = Math.atan2(-HJ.B[1], -HJ.B[0]); return Math.sin(f - Math.atan2(SUN.z, SUN.x)) >= 0 ? 1 : -1; })() : 1;
+if (SKY_MODE === "photo") {
+  const t = texL.load("assets/tex/sky_evening.jpg?v=" + ASSET_V); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+  t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter;          // (mipmaps would draw a seam where the azimuth wraps)
+  sky.material.uniforms.tSky.value = t; sky.material.uniforms.uSkyA.value.set(SKY_AZ, SKY_SIGN, +(Q.get("skygain") ?? 1));
+}
+// ... and the same sky as the scene's ambient light (a 128 x 64 map, sqrt-encoded up to 16; resampled into three's equirect layout)
+const SKY_ENV_DATA = SKY_MODE === "photo" && Q.get("skylight") !== "0" ? await fetch("assets/tex/sky_env.png?v=" + ASSET_V).then((r) => r.blob()).then((b) => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" })).then((bm) => {
+  const cv = new OffscreenCanvas(128, 64), cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const d = cx.getImageData(0, 0, 128, 64).data, out = new Float32Array(128 * 64 * 4);
+  for (let j = 0; j < 64; j++) for (let i = 0; i < 128; i++) {
+    const az = ((i + 0.5) / 128 - 0.5) * 2 * Math.PI, u = (((0.25 + SKY_SIGN * (az - SKY_AZ) / (2 * Math.PI)) % 1) + 1) % 1;
+    const si = Math.min(127, Math.floor(u * 128)), sj = 63 - j, o = (j * 128 + i) * 4, q = (sj * 128 + si) * 4;
+    for (let c = 0; c < 3; c++) out[o + c] = (d[q + c] / 255) ** 2 * 16; out[o + 3] = 1;
+  }
+  const t = new THREE.DataTexture(out, 128, 64, THREE.RGBAFormat, THREE.FloatType); t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.LinearSRGBColorSpace;
+  t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+}).catch((e) => { console.warn("sky env", e); return null; }) : null;
 const sunL = new THREE.DirectionalLight(NIGHT ? 0x9fb4e0 : HJ ? 0xffd6a8 : 0xfff4e6, NIGHT ? 0.35 : 3.4);
 sunL.castShadow = true; sunL.shadow.mapSize.setScalar(PHONE ? 2048 : 4096);
 sunL.shadow.bias = -0.0003; sunL.shadow.normalBias = 0.4; sunL.shadow.radius = 4;
@@ -1268,6 +1293,52 @@ if (ROCKG && HJ) {                                                   // Artlist 
     return { name: n, geo, src: mesh.material };
   }))).catch(() => null);
 }
+function unitRock(g) {                                               // first mesh of a glb -> geometry in a 1 x 1 x 1 box, foot at y 0
+  g.scene.updateMatrixWorld(true); let mesh = null; g.scene.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
+  const geo = mesh.geometry.clone();
+  for (const [nm, at] of Object.entries(geo.attributes)) if (!(at.array instanceof Float32Array)) {
+    const f = new Float32Array(at.count * at.itemSize), get = ["getX", "getY", "getZ", "getW"];
+    for (let i2 = 0; i2 < at.count; i2++) for (let c = 0; c < at.itemSize; c++) f[i2 * at.itemSize + c] = at[get[c]](i2);
+    geo.setAttribute(nm, new THREE.BufferAttribute(f, at.itemSize));
+  }
+  geo.applyMatrix4(mesh.matrixWorld); geo.computeBoundingBox();
+  const b = geo.boundingBox, sz = b.getSize(new THREE.Vector3());
+  geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); geo.scale(1 / sz.x, 1 / sz.y, 1 / sz.z); geo.computeBoundingSphere();
+  return { geo, src: mesh.material };
+}
+// photo-scanned coastal rock (Poly Haven, CC0: coastal_cliff_04, namaqualand_cliff_02, rock_face_01/02, coast_rocks_05; Blender-decimated
+// to 6k / 1.1k triangles, 1k webp colour + normal maps). The scans are tan sandstone: the shader regrades them to the photo's grey ledge.
+const SCAN_N = ["cliff", "blocks", "face1", "face2", "outcrop"], SCAN_MEAN = [[.085, .064, .03], [.139, .095, .065], [.175, .133, .077], [.194, .144, .07], [.139, .098, .051]];
+const SCANS = LEDGE_MODE === "scan" && HJ.scans ? await Promise.all(SCAN_N.flatMap((n) => [n, n + "_lo"]).map((n) => loader.loadAsync(`assets/rocks/scan_${n}.glb?v=${ASSET_V}`).then(unitRock)))
+  .catch((e) => { console.warn("scans", e); return null; }) : null;
+const scanMats = [];
+function scanMat(i) {
+  if (scanMats[i]) return scanMats[i];
+  const src = SCANS[i * 2].src, mean = SCAN_MEAN[i];
+  for (const t of [src.map, src.normalMap]) if (t) t.anisotropy = 4;
+  const m = scanMats[i] = new THREE.MeshStandardMaterial({ map: src.map, normalMap: src.normalMap, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, GU);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vGp;")
+      .replace("#include <worldpos_vertex>", `#include <worldpos_vertex>
+        vGp = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;`);
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vGp;\n" + GARDEN_GLSL)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        {
+          vec3 n_ = normalize(cross(dFdx(vGp), dFdy(vGp)));
+          vec3 t = diffuseColor.rgb / vec3(${mean.map((v) => v.toFixed(3)).join(", ")});        // ~1 on average
+          float l = dot(t, vec3(.3, .5, .2));
+          vec3 rc = mix(vec3(l), t, SCAN_SAT) * SCAN_TONE;                                        // sandstone -> weathered grey ledge
+          rc = mix(rc, rc * vec3(1.16, 1., .78), smoothstep(.5, .75, gN(vGp.xz * .07 + 3.) * .7 + gN(vGp.xz * .4) * .3) * .5);   // ochre staining in patches
+          float lich = smoothstep(.62, .8, gN(vGp.xz * .9 + vGp.y * .3) * .6 + gN(vGp.xz * 3.1) * .4) * smoothstep(.5, .9, abs(n_.y)) * smoothstep(uWaterY + 3., uWaterY + 6., vGp.y);
+          rc = mix(rc, mix(vec3(.5, .46, .28), vec3(.11, .11, .1), step(.3, gN(vGp.xz * 1.7 + 4.))), lich * .4);
+          rc = rockWet(rc, vGp);
+          diffuseColor.rgb = mix(vec3(.66, .64, .6), rc, uGM);
+        }`.replace(/SCAN_SAT/g, (+(Q.get("rocksat") ?? 0.3)).toFixed(3)).replace(/SCAN_TONE/g, `vec3(${(+(Q.get("rocktone") ?? 0.27)).toFixed(3)}) * vec3(.98, 1., 1.05)`));
+  };
+  m.customProgramCacheKey = () => "scan" + i;
+  return m;
+}
 const rockGlbMats = new Map();
 function rockGlbMat(r, instanced) {                                  // the model's own photo maps + coast weathering
   const key = r.name + (instanced ? "i" : ""); if (rockGlbMats.has(key)) return rockGlbMats.get(key);
@@ -1426,7 +1497,7 @@ let slabM = null;
 let hdSpray = null;
 if (HJ) {
   const LEDGES = HJ_ART && ROCKG && ROCKG.ledges;
-  const RL = HJ_ART ? HJ_ART.rocks : HJ.rocks, SLABS = !HJ_ART;
+  const RL = SCANS ? [] : HJ_ART ? HJ_ART.rocks : HJ.rocks, SLABS = !HJ_ART;
   const byM = new Map(); RL.forEach((r, i) => { const k = SLABS ? r[7] * 10 + (i % 3) : r[7]; if (!byM.has(k)) byM.set(k, []); byM.get(k).push(r); });
   const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   for (const [k, list] of byM) {
@@ -1440,6 +1511,20 @@ if (HJ) {
       const v = (SLABS ? 0.8 : 0.8) + (SLABS ? 0.24 : 0.3) * Math.abs(Math.sin(i * 12.9898 + k * 4.1)); im.setColorAt(i, SLABS ? new THREE.Color(v * 0.97 * tone, v * tone, v * (tone < 1 ? 0.92 : 1.04) * tone) : new THREE.Color(v * 1.03, v, v * 0.95));
     });
     im.castShadow = true; im.receiveShadow = true; hd.add(im);
+  }
+  if (SCANS) {
+    const groups = new Map();                                          // big pieces use the 6k mesh, small ones the 1.1k mesh
+    HJ.scans.forEach((r) => { const k = r[7] * 2 + (Math.max(r[3], r[5]) > (PHONE ? 30 : 13) ? 0 : 1); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+    const e3 = new THREE.Euler(), q3 = new THREE.Quaternion();
+    for (const [k, list] of groups) {
+      const im = new THREE.InstancedMesh(SCANS[k].geo, scanMat(k >> 1), list.length);
+      list.forEach(([x, y, z, w, h, d, yaw, , pitch, roll, tone = 1], i) => {
+        qq.setFromAxisAngle(up, THREE.MathUtils.degToRad(-yaw)).multiply(q3.setFromEuler(e3.set(pitch, 0, roll)));
+        im.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, z), qq, new THREE.Vector3(w, h, d)));
+        const v = (0.82 + 0.3 * Math.abs(Math.sin(i * 12.9898 + k * 4.1))) * tone; im.setColorAt(i, new THREE.Color(v, v, v));
+      });
+      im.castShadow = (k & 1) === 0; im.receiveShadow = true; hd.add(im);
+    }
   }
   // cottages: white clapboard walls, dark red roofs, chimneys, windows; [x, y, z, w, d, eaves, pitch deg, yaw deg, kind]
   const wallM = new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.8 }), brickM = new THREE.MeshStandardMaterial({ color: 0x9a4a35, roughness: 0.9 });
@@ -1597,7 +1682,10 @@ function placeProps(b) {
 
 let hintSeen = 0;
 // ---- staging of the build: board slides out, studio light turns to day, resin pours, flats fold up
-const CLOUDS = +(Q.get("clouds") ?? 1);
+const CLOUDS = +(Q.get("clouds") ?? 1), GRADE = +(Q.get("grade") ?? 1);   // ?grade=0..1.5: the photo colour grade (0 = off)
+const ROOM_ENV = scene.environment, ROOM_ENV_I = scene.environmentIntensity;
+const SKY_ENV = SKY_ENV_DATA && ROOM_ENV ? new THREE.PMREMGenerator(renderer).fromEquirectangular(SKY_ENV_DATA).texture : null;
+const ENV_I = +(Q.get("envi") ?? 0.45), HEMI0 = hemi.intensity, HEMI_SKY = +(Q.get("hemi") ?? 0.35);
 const STUDIO = NIGHT ? { hor: col(0x2a2d33), zen: col(0x1b1d22) } : { hor: col(0xeeedea), zen: col(0xdcdbd7) };
 const tableY = hdr.lvl0 - PL.h;
 let lastB = -1;
@@ -1621,7 +1709,12 @@ function stage(b) {
   sky.material.uniforms.night.value = NIGHT ? k : 0;
   table.material.color.copy(sky.material.uniforms.hor.value); scene.fog.color.copy(STUDIO.hor).lerp(PAL.fog, k);
   sunL.intensity = THREE.MathUtils.lerp(NIGHT ? 0.6 : 2.2, NIGHT ? 0.35 : HJ ? 3.0 : 3.4, k);
-  if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NIGHT ? 0 : k * CLOUDS; }
+  if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NIGHT ? 0 : k * (SKY_MODE === "photo" ? 1 : CLOUDS); }
+  if (FX && FX.lens.uniforms.grade) FX.lens.uniforms.grade.value = HJ && !NIGHT ? k * GRADE : 0;
+  if (SKY_ENV) {                                                   // the studio's soft box hands over to the real sky as the world arrives
+    const on = k > 0.5; scene.environment = on ? SKY_ENV : ROOM_ENV; scene.environmentIntensity = on ? ENV_I * (2 * k - 1) : ROOM_ENV_I * (1 - 2 * k);
+    hemi.intensity = THREE.MathUtils.lerp(HEMI0, HEMI_SKY, k);
+  }
   // the AO pass can't see the build animation: leave the unfinished world out of it
   aoSkip.length = 2; if (b < 0.999) aoSkip.push(tops, walls, trees);
 }
