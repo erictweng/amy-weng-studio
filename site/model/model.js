@@ -7,14 +7,14 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-54";
-import { buildTree } from "./forest.js?v=c2-54";
-import { cragGeo } from "./crag.js?v=c2-54";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-54";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-54";
+import { BUILD, pickType } from "./trees.js?v=c2-55";
+import { buildTree } from "./forest.js?v=c2-55";
+import { cragGeo } from "./crag.js?v=c2-55";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-55";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-55";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-54";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-55";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -268,7 +268,7 @@ const sm = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 
 // HUB_T: where the hub camera aims. Eric: same angle as before, but her building centred in the frame, so the hub
 // aims at the building's middle (BC). ?hubsea=<m> slides the aim towards the sea (more ocean, building rides up).
 const HUB_SEA = Q.has("hubsea") ? +Q.get("hubsea") : 0;
-const HUB_PITCH = Q.has("hubpitch") ? +Q.get("hubpitch") : 34;   // Eric: "lower the angle a tad" (was 40 deg down)
+const HUB_PITCH = Q.has("hubpitch") ? +Q.get("hubpitch") : 30;   // Eric: 30 deg down (was 40, then 34)
 const BC = new THREE.Vector3(-3.9, 14, 0.45), HUB_T = BC.clone().add(new THREE.Vector3(-0.8, -0.12, 0.6).multiplyScalar(HUB_SEA));
 const A_H = Math.atan2(EYE.z - BC.z, EYE.x - BC.x);  // look from the old hub side (across the lake)
 let DRIFT_T = 0;
