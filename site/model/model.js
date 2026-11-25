@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-78";
-import { buildTree } from "./forest.js?v=c2-78";
-import { cragGeo } from "./crag.js?v=c2-78";
-import { slabGeo } from "./ledge.js?v=c2-78";
-import { buildCottage } from "./cottage.js?v=c2-78";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-78";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-78";
+import { BUILD, pickType } from "./trees.js?v=c2-79";
+import { buildTree } from "./forest.js?v=c2-79";
+import { cragGeo } from "./crag.js?v=c2-79";
+import { slabGeo } from "./ledge.js?v=c2-79";
+import { buildCottage } from "./cottage.js?v=c2-79";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-79";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-79";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-78";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-79";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -1900,7 +1900,17 @@ if (FLAT) {
   if (GROUND === "grass") {
     const gt = lookTex(`grass_paint_${Q.get("grass") === "b" ? "b" : "a"}.jpg`);
     const GSC = (1 / +(Q.get("grassscale") ?? 11)).toFixed(4), GTONE = (+(Q.get("grasstone") ?? 1.05)).toFixed(3);
+    // Eric: "use dirt to circle the building. The grass should surround the building, giving it sufficient space for the building to open up".
+    // A round dirt yard: the opening facade sweeps x -19..19.1, z -8..11.7 (measured), so the circle is centred on that and clears its
+    // corners by ~5 m. Ragged edge; grass thins into it. ?clearing=<radius m> (27; 0 = grass right up to the walls)
+    const CLR = +(Q.get("clearing") ?? 27), CLX = 0.05, CLZ = 1.85;
     const GRASS_GLSL = (lod) => `
+      uniform sampler2D tD;
+      float gdh0(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float gdn0(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(gdh0(i), gdh0(i + vec2(1, 0)), f.x), mix(gdh0(i + vec2(0, 1)), gdh0(i + 1.), f.x), f.y); }
+      float yardD(vec2 p){                                             // metres outside (+) or inside (-) the yard's ragged edge
+        vec2 q = p - vec2(${CLX.toFixed(2)}, ${CLZ.toFixed(2)});
+        return length(q) - ${CLR.toFixed(2)} - (gdn0(p * .13) - .5) * 5. - (gdn0(p * .45 + 7.) - .5) * 1.6; }
       uniform sampler2D tG; uniform float uGM; uniform vec3 uBase;
       float gdh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float gdn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(gdh(i), gdh(i + vec2(1, 0)), f.x), mix(gdh(i + vec2(0, 1)), gdh(i + 1.), f.x), f.y); }
@@ -1911,16 +1921,24 @@ if (FLAT) {
         c = mix(c, vec3(.74, .84, .6), .22);                                           // lifted towards a pale sage: gouache, not lawn
         float d1 = gdn(p * .011 + 9.) * .65 + gdn(p * .034 + 2.) * .35, d2 = gdn(p * .05 + 3.);
         c *= mix(vec3(.9, .99, 1.06), vec3(1.1, 1.06, .88), smoothstep(.3, .7, d1));   // big soft washes: cool shade greens, warm sunny greens
-        return c * (.9 + .2 * d2) * ${GTONE}; }`;
-    const GUu = { tG: { value: gt }, uGM: GU.uGM, uBase: m.userData.base, uTimeG: GU.uTimeG };
+        return c * (.9 + .2 * d2) * ${GTONE}; }
+      vec3 yardCol(vec2 p){                                            // packed earth, paler and less orange than the open dirt plain to sit with the painted grass
+        vec2 uv = p * ${DSC}, uv2 = mat2(.8, -.6, .6, .8) * uv * .37 + .21;
+        vec3 c = mix(texture2D(tD, uv).rgb, texture2D(tD, uv2).rgb, .45) * (.85 + .3 * gdn(p * .06 + 5.));
+        c = mix(vec3(dot(c, vec3(.3, .5, .2))), c, .75);
+        return mix(c, vec3(.78, .68, .54), .4) * 1.1; }`;
+    const GUu = { tG: { value: gt }, tD: { value: dt }, uGM: GU.uGM, uBase: m.userData.base, uTimeG: GU.uTimeG };
     gm = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }); gm.userData.base = m.userData.base;
     gm.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, GUu);
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGxz;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGxz = position.xz;");
       sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vGxz;" + GRASS_GLSL(null))
-        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(uBase, grassCol(vGxz), uGM);");
+        .replace("#include <color_fragment>", `#include <color_fragment>
+          float yd = yardD(vGxz); vec3 gcol = grassCol(vGxz);
+          gcol = mix(gcol, gcol * vec3(.86, .84, .7), smoothstep(5., 0., yd));               // grass at the rim: trodden, a little dry
+          diffuseColor.rgb = mix(uBase, mix(yardCol(vGxz), gcol, ${CLR > 0 ? "smoothstep(-.6, .9, yd)" : "1."}), uGM);`);
     };
-    gm.customProgramCacheKey = () => "grassground";
+    gm.customProgramCacheKey = () => "grassground" + CLR;
     const NB = +(Q.get("blades") ?? (PHONE ? 40000 : 150000));
     if (NB > 0) {
       // one tuft = 3 tapered blades (base, mid, tip), 1 m tall as modelled; instanced with (x, z, turn, height)
@@ -1942,7 +1960,7 @@ if (FLAT) {
         return false; };
       for (let i = 0; i < NB;) {
         const rr = RF * Math.sqrt(r()), a = r() * 6.2832, x = bC.x + rr * Math.cos(a), z = bC.z + rr * Math.sin(a);
-        if (inLot(x, z) || r() > 1 - 0.85 * THREE.MathUtils.smoothstep(rr, 35, RF)) continue;                    // thick near her building, thinning outwards
+        if ((CLR > 0 ? Math.hypot(x - CLX, z - CLZ) < CLR - 4.5 : inLot(x, z)) || r() > 1 - 0.85 * THREE.MathUtils.smoothstep(rr, 35, RF)) continue;                    // thick near her building, thinning outwards
         I.set([x, z, r(), 0.55 + 0.75 * r() * r() + (r() < 0.04 ? 0.5 : 0)], i * 4); i++;
       }
       g.setAttribute("aI", new THREE.InstancedBufferAttribute(I, 4)); g.instanceCount = NB;
@@ -1953,6 +1971,7 @@ if (FLAT) {
           .replace("#include <begin_vertex>", `
             float dB = length(aI.xy - uBld);
             float grow = smoothstep(0., 1., clamp(uGM * 1.5 - dB / ${RF.toFixed(1)} * .5, 0., 1.)) * (1. - smoothstep(${(RF * 0.8).toFixed(1)}, ${RF.toFixed(1)}, dB));   // sprouts outwards from her building as the world arrives
+            float yd = yardD(aI.xy); grow *= ${CLR > 0 ? "step(fract(aI.z * 13.7) * 3.2 - .2, yd) * mix(.55, 1., smoothstep(0., 5., yd))" : "1."};   // none in the yard; sparse, short tufts along its rim
             float ca = cos(aI.z * 6.2832), sa = sin(aI.z * 6.2832), hgt = aI.w * grow * BLADE_H;
             vec3 transformed = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * vec3(hgt * 1.5, hgt, hgt * 1.5);
             // wind: a slow swell plus gusts rolling across the field; blades bend more towards the tip
@@ -1966,7 +1985,7 @@ if (FLAT) {
           .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(uBase, vBc, uGM);")
           .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mat3(viewMatrix) * vec3(0., 1., 0.));");   // lit like the ground it grows from (no dark backs)
       };
-      bm.customProgramCacheKey = () => "blades";
+      bm.customProgramCacheKey = () => "blades" + CLR;
       const blades = new THREE.Mesh(g, bm); blades.frustumCulled = false; blades.receiveShadow = true; blades.castShadow = false;
       blades.position.y = bBox.min.y - 0.03; scene.add(blades); AO_EXTRA.push(blades);
     }
