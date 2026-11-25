@@ -11,7 +11,7 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-3";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-4";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
@@ -378,21 +378,27 @@ for (const [key, list] of groups) {
   }
 }
 
-// ---- the building (white foam) and the far range (pale card silhouettes) from the live export
-// just the two pieces cut out of the live hub's 8.4 MB world.glb (tools/glb_subset.py): building.glb (20 KB)
-// always; mountains.glb (0.76 MB) only where they're shown (?view=..., ?mtn); the default downward view has none
+// ---- the building (white foam) and the far range (pale card silhouettes)
+// building_rig.glb (3d/scripts/export_building_rig.py): her 38 foam-board panels with the cousin's three chained
+// hinges, so it can open and close on click. mountains.glb (0.76 MB, cut from the live hub's world.glb by
+// tools/glb_subset.py) only where they're shown (?view=..., ?mtn); the default downward view has none.
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-const glbs = await Promise.all(["building", ...(!DOWNCAM || Q.has("mtn") ? ["mountains"] : [])].map((n) => loader.loadAsync(`assets/${n}.glb?v=${ASSET_V}`)));
+const glbs = await Promise.all(["building_rig", ...(!DOWNCAM || Q.has("mtn") ? ["mountains"] : [])].map((n) => loader.loadAsync(`assets/${n}.glb?v=${ASSET_V}`)));
 for (const g of glbs) { g.scene.scale.setScalar(100); g.scene.updateMatrixWorld(true); }
 const take = (name) => { for (const g of glbs) { const o = g.scene.getObjectByName(name); if (o) return o.isMesh ? o : o.children.find((c) => c.isMesh); } return null; };
-const building = take("building");
-building.material = new THREE.MeshStandardMaterial({ color: 0xf3f0e9, roughness: 0.82, metalness: 0, emissive: 0x000000 });
+const building = glbs[0].scene;                                    // root group (x100): static panels + hinge_A > B > C
+const bldMeshes = []; building.traverse((o) => { if (o.isMesh) bldMeshes.push(o); });
+const HINGES = ["hinge_A", "hinge_B", "hinge_C"].map((n) => building.getObjectByName(n));
+// hinge angles (deg, about the vertical, each relative to its parent). REST = the film's end pose, which the page
+// has always shown; OPENED = the facade swung out flat to the right (the photo's pose). Eric: click opens, click closes.
+const REST = [-90, 90, 35], OPENED = [0, 0, 0];
+const bMat = new THREE.MeshStandardMaterial({ color: 0xf3f0e9, roughness: 0.82, metalness: 0, emissive: 0x000000 });
 // foam board: 5 mm boards in the cousin's model (~0.63 m here). Per triangle: is it a cut edge (one side
 // about one board thick)? and where across the thickness is each vertex (0..1) -> paper skins on the edge.
-{
-  let g = building.geometry; g = g.index ? g.toNonIndexed() : g; building.geometry = g;
+for (const mesh of bldMeshes) {
+  let g = mesh.geometry; g = g.index ? g.toNonIndexed() : g; mesh.geometry = g; mesh.material = bMat;
   const P = g.attributes.position, n = P.count, edge = new Float32Array(n), across = new Float32Array(n), panel = new Float32Array(n);
-  const sc = new THREE.Vector3(); building.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), sc);
+  const sc = new THREE.Vector3(); mesh.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), sc);
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], nn = new THREE.Vector3();
   const T = 0.9;                                                   // metres: anything this thin is a cut edge
   for (let t = 0; t < n; t += 3) {
@@ -403,16 +409,17 @@ building.material = new THREE.MeshStandardMaterial({ color: 0xf3f0e9, roughness:
     const isEdge = L[short] < T ? 1 : 0, dir = e[short].clone().normalize();
     const verts = [a, b, c], base = Math.min(...verts.map((v) => v.dot(dir)));
     nn.crossVectors(e[0], e[2]).normalize();
-    const id = Math.abs(Math.sin(Math.round(nn.x * 4) * 12.9 + Math.round(nn.y * 4) * 78.2 + Math.round(nn.z * 4) * 37.7 + Math.round(nn.dot(a) / 2) * 3.1) * 43758.5) % 1;
+    const id = Math.abs(Math.sin(Math.round(nn.x * 4) * 12.9 + Math.round(nn.y * 4) * 78.2 + Math.round(nn.z * 4) * 37.7 + Math.round(nn.dot(a) / 2) * 3.1 + bldMeshes.indexOf(mesh) * 1.7) * 43758.5) % 1;
     for (let k = 0; k < 3; k++) { edge[t + k] = isEdge; across[t + k] = isEdge ? (verts[k].dot(dir) - base) / L[short] : 0; panel[t + k] = id; }
   }
   g.setAttribute("aEdge", new THREE.BufferAttribute(edge, 1));
   g.setAttribute("aAcross", new THREE.BufferAttribute(across, 1));
   g.setAttribute("aPanel", new THREE.BufferAttribute(panel, 1));
   g.computeVertexNormals();
+  mesh.castShadow = mesh.receiveShadow = true;
 }
 const BU = { uGlow: { value: 0 }, uLampPos: { value: new THREE.Vector3() }, uBaseY: { value: 0 } };
-building.material.onBeforeCompile = (sh) => {
+bMat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, BU);
   sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aEdge, aAcross, aPanel; varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn;")
     .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvEdge = aEdge; vAcross = aAcross; vPanel = aPanel; vBp = (modelMatrix * vec4(transformed, 1.)).xyz; vBn = normalize(mat3(modelMatrix) * objectNormal);");
@@ -433,10 +440,22 @@ building.material.onBeforeCompile = (sh) => {
       { vec3 L = uLampPos - vBp; float d = length(L); float facing = max(dot(normalize(vBn), L / d), 0.);
         totalEmissiveRadiance += vec3(1., .66, .36) * uGlow * facing * smoothstep(26., 4., d); }`);
 };
-building.material.customProgramCacheKey = () => "foamboard";
-building.castShadow = building.receiveShadow = true;
-const bWorld = building.matrixWorld.clone();
-scene.add(building); building.matrixAutoUpdate = false; building.matrix.copy(bWorld); building.matrixWorldNeedsUpdate = true;
+bMat.customProgramCacheKey = () => "foamboard";
+// ---- opening / closing: one progress value 0 (rest) .. 1 (open). The hinges unfold one after the other, A then B
+// then C, each eased in and out (a hand moving the model), so closing folds them back in the reverse order.
+// Clicking again mid-way turns it round from where it is.
+const OPEN = { t: 0, target: 0, dur: 2.4 };
+const HSPAN = [[0, 0.62], [0.2, 0.84], [0.38, 1]];
+const easeIO = (x) => x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+function poseHinges(t) {
+  HINGES.forEach((h, i) => {
+    const [a, b] = HSPAN[i], k = easeIO(THREE.MathUtils.clamp((t - a) / (b - a), 0, 1));
+    h.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(THREE.MathUtils.lerp(REST[i], OPENED[i], k)));
+  });
+  building.updateMatrixWorld(true);
+}
+poseHinges(0);
+scene.add(building);
 const mountains = take("mountains");
 if (mountains && Q.has("mtn")) {
   const mm = new THREE.MeshStandardMaterial({ color: NIGHT ? 0x6f788c : 0xd9d1c2, roughness: 1, flatShading: true });
@@ -508,7 +527,7 @@ const bBox = new THREE.Box3().setFromObject(building), bC = bBox.getCenter(new T
 const BASE = Q.get("base") === "1";
 if (!BASE) {
   const drop = bBox.min.y - snap(hdr.bldY);
-  building.matrix.premultiply(new THREE.Matrix4().makeTranslation(0, -drop, 0)); building.updateMatrixWorld(true);
+  building.position.y -= drop; building.updateMatrixWorld(true);
   bBox.setFromObject(building); bBox.getCenter(bC);
 }
 BC.copy(bC);
@@ -584,11 +603,20 @@ let hoverB = false, lastXY = [0, 0], needPick = false;
 addEventListener("pointermove", (e) => { ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); if (e.pointerType === "mouse") lookT.copy(ptr); lastXY = [e.clientX, e.clientY]; needPick = true; });
 function pick() {
   ray.setFromCamera(ptr, camera);
-  const hit = ray.intersectObject(building, false).length > 0;
+  const hit = ray.intersectObjects(bldMeshes, false).length > 0;
   if (hit) hintSeen = 1;
   if (hit !== hoverB) { hoverB = hit; canvas.style.cursor = hit ? "pointer" : ""; tip.classList.toggle("on", hit); tip.textContent = "projects"; }
   if (hit) { tip.style.left = lastXY[0] + "px"; tip.style.top = lastXY[1] + "px"; }
 }
+// click (or tap) the building at the hub: open it; click again: close it. A drag (parallax/scroll) isn't a click.
+let HUB_E = 0, downXY = null, CAM_HOLD = null;
+canvas.addEventListener("pointerdown", (e) => { downXY = [e.clientX, e.clientY]; });
+canvas.addEventListener("pointerup", (e) => {
+  if (!downXY || Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]) > 6 || HUB_E < 0.98) return;
+  ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ptr, camera);
+  if (ray.intersectObjects(bldMeshes, false).length) toggleOpen();
+});
+function toggleOpen(v) { OPEN.target = (v ?? OPEN.target < 0.5) ? 1 : 0; hintSeen = 1; }
 
 const clock = new THREE.Clock(), hud = document.getElementById("hud");
 const right = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
@@ -648,6 +676,11 @@ function tick() {
   right.set(1, 0, 0).applyQuaternion(BASE_Q);
   qa.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -look.x * 0.021 * hubE); qb.setFromAxisAngle(right, look.y * 0.01 * hubE);
   camera.quaternion.copy(BASE_Q).premultiply(qb).premultiply(qa);
+  HUB_E = hubE;
+  if (OPEN.t !== OPEN.target) {                                    // opening / closing
+    OPEN.t = OPEN.target > OPEN.t ? Math.min(OPEN.target, OPEN.t + dt / OPEN.dur) : Math.max(OPEN.target, OPEN.t - dt / OPEN.dur);
+    poseHinges(OPEN.t); lamp.shadow.needsUpdate = true;
+  }
   if (needPick && hubE > 0.98) { needPick = false; pick(); } else if (hubE <= 0.98 && hoverB) { hoverB = false; tip.classList.remove("on"); canvas.style.cursor = ""; }
   if (!SCROLL) stage(1);
   if (!SCROLL && DOWNCAM) { DRIFT_T += dt; const tgt = introPose(1, camera.position, BASE_Q); SHIFT_E = 0; applyProj(); if (FX) FX.focusOn(tgt, 0.2); }
@@ -655,8 +688,9 @@ function tick() {
   const target = NIGHT ? (hoverB ? LAMP_ON * 1.6 : LAMP_ON * 0.12) : (hoverB ? 25 : 0);   // dark until you point at it
   lampNow += (target - lampNow) * (1 - Math.exp(-dt * 4));
   lamp.intensity = lampNow;
-  building.material.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0 : hoverB ? 0.03 : 0);
+  bMat.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0 : hoverB ? 0.03 : 0);
   BU.uGlow.value = NIGHT ? 0.9 * lampNow / LAMP_ON : 0;   // inner faces glow with the lamp
+  if (CAM_HOLD) { camera.position.copy(CAM_HOLD[0]); camera.lookAt(CAM_HOLD[1]); if (FX) FX.focusOn(CAM_HOLD[1], 0.3); }   // test hook
   if (FX) FX.render(U.uTime.value); else renderer.render(scene, camera);
   fr++; ft += dt; if (ft > 1) { fps = Math.round(fr / ft); fr = ft = 0; if (Q.has("hud")) hud.textContent = `${fps} fps · ${renderer.info.render.triangles} tris · ${renderer.info.render.calls} calls`; }
   requestAnimationFrame(tick);
@@ -665,6 +699,10 @@ tick();
 document.getElementById("load").classList.add("done");
 window.__model = { scene, camera, renderer, fps: () => fps, info: () => ({ ...renderer.info.render }), trees: TREES.length, layers: hdr.levels,
   setHover: (v) => { hoverB = v; },
+  open: (v = true) => toggleOpen(v), openState: () => ({ t: OPEN.t, target: OPEN.target }),
+  holdCam: (pos, at) => { CAM_HOLD = pos ? [new THREE.Vector3(...pos), new THREE.Vector3(...at)] : null; C.shift_x = 0; fit(); },
+  setOpenT: (t) => { OPEN.t = OPEN.target = t; poseHinges(t); lamp.shadow.needsUpdate = true; },
+  bldBox: () => { const b = new THREE.Box3().setFromObject(building); return [b.min.toArray(), b.max.toArray()]; },
   baseProbe() {   // building foot vs the card tops under its footprint
         return { bMin: bBox.min.toArray(), bMax: bBox.max.toArray(), plateTop: plate.position.y + 0.3, ground: snap(hdr.bldY), step: STEP };
   },
