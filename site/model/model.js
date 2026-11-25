@@ -7,13 +7,13 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js";
-import { buildTree } from "./forest.js";
-import { cragGeo } from "./crag.js";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
+import { BUILD, pickType } from "./trees.js?v=c2-37";
+import { buildTree } from "./forest.js?v=c2-37";
+import { cragGeo } from "./crag.js?v=c2-37";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-37";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-36";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-37";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -1208,7 +1208,7 @@ function stage(b) {
   if (b === lastB) return; lastB = b;
   UB.uBuild.value = b; placeRocks(b); placeProps(b);
   // Eric: the intro stays the white "photographed model"; as the world is generated it all turns to soft paint
-  if (FX) FX.setPaint(PAINT ? sm(0.3, 0.75, b) : 0);
+  if (FX && FX.setPaint) FX.setPaint(PAINT ? sm(0.3, 0.75, b) : 0);
   LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0;
   GU.uGM.value = GARDEN ? sm(0.3, 0.75, b) : 0;   // painted surfaces arrive with the world; the intro stays the white model
   const pe = sm(0, 0.06, b);
