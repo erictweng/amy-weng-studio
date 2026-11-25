@@ -6,7 +6,7 @@
 remove-rock: takes the raised lump under (x, z) (everything connected that stands more than 0.5 m above the
 ground around it), grows it by ~2.5 m so its foot goes too, and fills that patch with a smooth surface pinned to
 the ground just outside it (Laplace fill), so the ground continues flat as if the rock was never there. Trees whose
-trunk stood on the removed patch are listed, the patch is recorded in assets/bare.json (no grass mats there) (world.json) and, with --drop-trees, removed.
+trunk stood on the removed patch are listed, and with --bare the patch is recorded in assets/bare.json (no grass mats there) (world.json) and, with --drop-trees, removed.
 Eric (2026-11-24): the slanted rock right of her building goes, to leave room for the building to open up.
 The film's Blender scene (3d/hero_film.blend) still has the rock; this edits only the model page's terrain.
 """
@@ -24,7 +24,7 @@ ij = lambda x, z: (round((x - W["x0"]) / dx), round((z - W["z_at_row0"]) / dz))
 xz = lambda i, j: (W["x0"] + i * dx, W["z_at_row0"] + j * dz)
 
 
-def remove_rock(x, z, drop_trees=False, grow_m=2.5, window_m=90):
+def remove_rock(x, z, drop_trees=False, bare=False, grow_m=2.5, window_m=90):
     si, sj = ij(x, z)
     r = int(window_m / abs(dx))
     i0, i1, j0, j1 = max(0, si - r), min(N - 1, si + r), max(0, sj - r), min(N - 1, sj + r)
@@ -73,12 +73,13 @@ def remove_rock(x, z, drop_trees=False, grow_m=2.5, window_m=90):
     xs = [xz(a, b)[0] for a, b in rock]; zs = [xz(a, b)[1] for a, b in rock]
     print(f"removed rock: {len(rock) * abs(dx * dz):.0f} m2 (x {min(xs):.1f}..{max(xs):.1f}, z {min(zs):.1f}..{max(zs):.1f}), "
           f"patch {len(mask) * abs(dx * dz):.0f} m2 filled to the ground around it (~{ground:.2f} m)")
-    # keep the cleared patch bare: no grass mats there (contours.mjs reads assets/bare.json)
-    mx = [xz(a, b)[0] for a, b in mask]; mz = [xz(a, b)[1] for a, b in mask]
-    bf = A / "bare.json"; bare = json.loads(bf.read_text()) if bf.exists() else {"rects": []}
-    bare["rects"].append([round(min(mx), 1), round(max(mx), 1), round(min(mz), 1), round(max(mz), 1), 3])
-    bf.write_text(json.dumps(bare, indent=1) + "\n")
-    print(f"  bare (no grass): x {min(mx):.1f}..{max(mx):.1f}, z {min(mz):.1f}..{max(mz):.1f}")
+    # --bare: keep the cleared patch bare, no grass mats there (contours.mjs reads assets/bare.json)
+    if bare:
+        mx = [xz(a, b)[0] for a, b in mask]; mz = [xz(a, b)[1] for a, b in mask]
+        bf = A / "bare.json"; bare = json.loads(bf.read_text()) if bf.exists() else {"rects": []}
+        bare["rects"].append([round(min(mx), 1), round(max(mx), 1), round(min(mz), 1), round(max(mz), 1), 3])
+        bf.write_text(json.dumps(bare, indent=1) + "\n")
+        print(f"  bare (no grass): x {min(mx):.1f}..{max(mx):.1f}, z {min(mz):.1f}..{max(mz):.1f}")
     on = [t for t in W["trees"] if ij(t["x"], t["z"]) in mask]
     for t in on: print(f"  tree on the patch: {t.get('kind')} at ({t['x']:.1f}, {t['z']:.1f}) h {t.get('h', 0):.1f}")
     if drop_trees and on:
@@ -90,6 +91,6 @@ def remove_rock(x, z, drop_trees=False, grow_m=2.5, window_m=90):
 if __name__ == "__main__":
     cmd, *rest = sys.argv[1:]
     if cmd == "remove-rock":
-        remove_rock(float(rest[0]), float(rest[1]), drop_trees="--drop-trees" in rest)
+        remove_rock(float(rest[0]), float(rest[1]), drop_trees="--drop-trees" in rest, bare="--bare" in rest)
     else:
         sys.exit(__doc__)
