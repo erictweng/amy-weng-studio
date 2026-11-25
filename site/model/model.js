@@ -226,12 +226,69 @@ function meshFrom(pos, idx, nrm, mat, key) {
   if (!nrm) { const n = new Float32Array(pos.length); for (let i = 1; i < n.length; i += 3) n[i] = 1; g.setAttribute("normal", new THREE.BufferAttribute(n, 3)); }
   const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = buildDepth(); m.frustumCulled = false; return m;
 }
+// Eric: take away the terraced rock just right of her building. Its cards are baked into contours2.bin, so here
+// they're pressed flat: the rock's sheets drop to the ground card around it and its cut edges above that collapse.
+// Found by shape: the biggest raised lump 10-50 m to the building's right (as the intro camera sees it); anything
+// over 3000 m2 or running off a 140 m window is a hillside, not the rock, and is left alone.
+const ROCK = (() => {
+  const [bx, bz] = hdr.bld || [-3.87, 0.45], L = hdr.lvl0 + Math.floor((hdr.bldY - hdr.lvl0) / STEP + 1e-4) * STEP;
+  const c = 0.5, R = 70, N = Math.round(2 * R / c) + 1, H = new Float32Array(N * N).fill(-1e9);
+  const tp = part["tops.pos"], ti = part["tops.idx"], wp = part["walls.pos"];
+  const ci = (x, z) => [Math.round((x - bx + R) / c), Math.round((z - bz + R) / c)];
+  for (let t = 0; t < ti.length; t += 3) {            // height of the top sheet over each 0.5 m cell
+    const a = ti[t] * 3, b = ti[t + 1] * 3, d = ti[t + 2] * 3, y = tp[a + 1];
+    const ax = tp[a], az = tp[a + 2], bX = tp[b], bZ = tp[b + 2], dx = tp[d], dz = tp[d + 2];
+    const x0 = Math.min(ax, bX, dx), x1 = Math.max(ax, bX, dx), z0 = Math.min(az, bZ, dz), z1 = Math.max(az, bZ, dz);
+    if (x1 < bx - R || x0 > bx + R || z1 < bz - R || z0 > bz + R) continue;
+    const i0 = Math.max(0, Math.ceil((x0 - bx + R) / c)), i1 = Math.min(N - 1, Math.floor((x1 - bx + R) / c));
+    const j0 = Math.max(0, Math.ceil((z0 - bz + R) / c)), j1 = Math.min(N - 1, Math.floor((z1 - bz + R) / c));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const px = bx - R + i * c, pz = bz - R + j * c;
+      const s1 = (bX - ax) * (pz - az) - (bZ - az) * (px - ax), s2 = (dx - bX) * (pz - bZ) - (dz - bZ) * (px - bX), s3 = (ax - dx) * (pz - dz) - (az - dz) * (px - dx);
+      if ((s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0)) H[j * N + i] = Math.max(H[j * N + i], y);
+    }
+    const [mi, mj] = ci((ax + bX + dx) / 3, (az + bZ + dz) / 3);   // slivers still mark their cell
+    if (mi >= 0 && mj >= 0 && mi < N && mj < N) H[mj * N + mi] = Math.max(H[mj * N + mi], y);
+  }
+  const up = L + 0.5 * STEP, comp = new Int32Array(N * N).fill(-1);
+  const rx = Math.sin(A_H - 0.21), rz = -Math.cos(A_H - 0.21);     // screen right, half-way through the intro
+  let best = -1, bestN = 0;
+  for (let k = 0; k < N * N; k++) {
+    if (H[k] <= up || comp[k] >= 0) continue;
+    const i = k % N, j = (k - i) / N, ox = i * c - R, oz = j * c - R, dd = Math.hypot(ox, oz);
+    if (dd < 10 || dd > 50 || ox * rx + oz * rz < dd * Math.cos(0.7)) continue;
+    const st = [k]; comp[k] = k; let n = 0, edge = false;
+    while (st.length) {
+      const q = st.pop(), qi = q % N, qj = (q - qi) / N; n++;
+      if (qi === 0 || qj === 0 || qi === N - 1 || qj === N - 1) edge = true;
+      for (const nb of [qi < N - 1 ? q + 1 : -1, qi > 0 ? q - 1 : -1, qj < N - 1 ? q + N : -1, qj > 0 ? q - N : -1])
+        if (nb >= 0 && comp[nb] < 0 && H[nb] > up) { comp[nb] = k; st.push(nb); }
+    }
+    if (!edge && n * c * c <= 3000 && n > bestN) { best = k; bestN = n; }
+  }
+  if (best < 0) { console.info("rock: none found"); return () => null; }
+  const on = (x, z, r) => {                           // in the rock (r: cells of slack round its edge)
+    const [i, j] = ci(x, z);
+    for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) {
+      const ii = i + u, jj = j + v; if (ii >= 0 && jj >= 0 && ii < N && jj < N && comp[jj * N + ii] === best) return true;
+    }
+    return false;
+  };
+  for (let t = 0; t < ti.length; t += 3) {            // sheets: down to the ground card
+    const a = ti[t] * 3, b = ti[t + 1] * 3, d = ti[t + 2] * 3;
+    if (tp[a + 1] > up && on((tp[a] + tp[b] + tp[d]) / 3, (tp[a + 2] + tp[b + 2] + tp[d + 2]) / 3, 1)) tp[a + 1] = tp[b + 1] = tp[d + 1] = L;
+  }
+  for (let o = 0; o < wp.length; o += 12)             // cut edges above the ground card: zero height
+    if (wp[o + 1] > up && on((wp[o] + wp[o + 3]) / 2, (wp[o + 2] + wp[o + 5]) / 2, 2)) wp[o + 1] = wp[o + 4] = wp[o + 7] = wp[o + 10] = L;
+  console.info(`rock: flattened ${Math.round(bestN * c * c)} m2 to y=${L.toFixed(2)}`);
+  return (x, z) => on(x, z, 2) ? L : null;
+})();
 const tops = meshFrom(part["tops.pos"], part["tops.idx"], null, cardMaterial("top"), part["tops.key"]);
 const walls = meshFrom(part["walls.pos"], part["walls.idx"], part["walls.nrm"], cardMaterial("wall"), part["walls.key"]);
 scene.add(tops, walls);
 
 // ---- ground heights: baked by tools/contours.mjs (the 4.7 MB height.bin is no longer downloaded)
-W.trees.forEach((t, i) => { t.g = hdr.treeY[i]; });
+W.trees.forEach((t, i) => { t.g = Math.min(hdr.treeY[i], ROCK(t.x, t.z) ?? Infinity); });   // a tree that stood on the rock now stands on the ground
 const snap = (y) => hdr.lvl0 + Math.floor((y - hdr.lvl0) / STEP + 1e-4) * STEP;   // top of the card under a point
 const BLD_XZ = hdr.bld || [-3.87, 0.45];
 
