@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-76";
-import { buildTree } from "./forest.js?v=c2-76";
-import { cragGeo } from "./crag.js?v=c2-76";
-import { slabGeo } from "./ledge.js?v=c2-76";
-import { buildCottage } from "./cottage.js?v=c2-76";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-76";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-76";
+import { BUILD, pickType } from "./trees.js?v=c2-77";
+import { buildTree } from "./forest.js?v=c2-77";
+import { cragGeo } from "./crag.js?v=c2-77";
+import { slabGeo } from "./ledge.js?v=c2-77";
+import { buildCottage } from "./cottage.js?v=c2-77";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-77";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-77";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-76";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-77";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -28,7 +28,11 @@ const texL = new THREE.TextureLoader();
 const lookTex = (f) => { const t = texL.load(`assets/tex/${f}?v=${ASSET_V}`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 // ?bld=white|painted|real: the building's own look, whatever the landscape (default: follows ?look=, white on the coast/flat looks)
 // pastel (Eric: "real pastel color on the building, with the warm cream plaster and soft wash + gentle shading") is the default on the flat layout.
-const BLOOK = { white: 0, real: 1, painted: 2, pastel: 3 }[Q.get("bld")] ?? (LOOK < 3 ? LOOK : (Q.get("layout") || "flat") === "flat" ? 3 : 0);
+// wood (Eric: "a wooden painted pastel color building that had a wood texture") = the pastel boards as painted timber: plank lines, grain and
+// brushed paint from a real painted-plank scan (assets/tex/wood_d.jpg + wood_n.jpg, tools/wood_tex.py). Default on the flat layout; ?bld=pastel = smooth plaster.
+// ?wood=<0..1.5> how strongly the wood shows (1), ?woodscale=<metres per texture tile> (5), ?woodbump=<relief> (1)
+const BLOOK = { white: 0, real: 1, painted: 2, pastel: 3, wood: 4 }[Q.get("bld")] ?? (LOOK < 3 ? LOOK : (Q.get("layout") || "flat") === "flat" ? 4 : 0);
+const WOOD = +(Q.get("wood") ?? 1), WOOD_K = (1 / +(Q.get("woodscale") ?? 5)).toFixed(4), WOOD_BUMP = +(Q.get("woodbump") ?? 1);
 // pastel palette: walls are mostly cream, with some boards in blush, peach, butter, sage, powder blue and lavender; roofs and
 // floors a soft rose; cut edges stay white like painted trim. ?pastel=<0..1.5> strength of the colour (1), ?pastelmix=<0..1> share of coloured boards (0.55)
 const PASTEL_SEED = +(Q.get("pastelseed") ?? 4);   // ?pastelseed=<n> reshuffles which boards get which colour
@@ -47,7 +51,9 @@ const PASTEL_GLSL = `
     c = mix(cream, c, ${PASTEL.toFixed(3)});
     return mix(c, vec3(.97, .96, .93), edge); }`;
 const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 || BLOOK === 1 ? lookTex("concrete.jpg") : null }, uWash: { value: LOOK === 2 || BLOOK >= 2 ? lookTex("paint_wash.jpg") : null },
-  uPM: { value: 0 }, uBLook: { value: BLOOK }, uBPM: { value: 0 } };
+  uPM: { value: 0 }, uBLook: { value: BLOOK }, uBPM: { value: 0 },
+  uWoodD: { value: null }, uWoodN: { value: null } };
+if (BLOOK === 4) for (const [k, f] of [["uWoodD", "wood_d.jpg"], ["uWoodN", "wood_n.jpg"]]) { const t = lookTex(f); t.colorSpace = THREE.NoColorSpace; LOOK_U[k].value = t; }
 // Kyoto spring garden (Higgsfield z_image photo textures, assets/tex/g_*.jpg; made seamless in 3d/higgsfield/tex).
 // uGM eases 0 -> 1 as the world builds so the intro stays the white model.
 // lighthouse layout (Eric: her building on a big rock out in the water, a lighthouse beside it, a boulder causeway to
@@ -966,7 +972,7 @@ bMat.onBeforeCompile = (sh) => {
     .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvEdge = aEdge; vAcross = aAcross; vPanel = aPanel; vBp = (modelMatrix * vec4(transformed, 1.)).xyz; vBn = normalize(mat3(modelMatrix) * objectNormal);");
   sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
       varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn; uniform float uGlow, uBaseY; uniform vec3 uLampPos;
-      uniform float uLook, uPM, uBLook, uBPM; uniform sampler2D uConcrete, uWash;
+      uniform float uLook, uPM, uBLook, uBPM; uniform sampler2D uConcrete, uWash, uWoodD, uWoodN;
       ${PAINT_GLSL}
       ${PASTEL_GLSL}
       vec3 tri(sampler2D t, vec3 p, vec3 n, float k){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z;
@@ -991,7 +997,21 @@ bMat.onBeforeCompile = (sh) => {
       } else if (uBLook > 2.5) {                                         // pastel: coloured plaster boards under the same soft wash
         vec3 wsh = tri(uWash, vBp, normalize(vBn), 1. / 26.);
         vec3 pc = pastelCol(vPanel, normalize(vBn), step(.5, vEdge));
+        if (uBLook > 3.5) {                                              // painted timber: planks run level along the walls
+          vec3 wn = normalize(vBn), ww = pow(abs(wn), vec3(6.)); ww /= ww.x + ww.y + ww.z;
+          float wd = texture2D(uWoodD, vBp.zy * ${WOOD_K}).r * ww.x + texture2D(uWoodD, vBp.xz * ${WOOD_K}).r * ww.y + texture2D(uWoodD, vBp.xy * ${WOOD_K}).r * ww.z;
+          wd = clamp(wd * 2., .5, 1.2); wd = mix(wd, smoothstep(.5, 1.2, wd) * .7 + .5, .5);   // fresh paint: keep the plank gaps and grain, soften the worn patches
+          pc *= mix(1., mix(wd, 1., .15) , ${(0.6 * WOOD).toFixed(3)} * (1. - .5 * step(.5, vEdge)));
+          pc = mix(pc, pc * vec3(1.02, .99, .95), ${(0.3 * WOOD).toFixed(3)} * smoothstep(1., .6, wd));   // where the paint is thin the warm wood shows through
+        }
         diffuseColor.rgb = mix(diffuseColor.rgb, pc * mix(vec3(1.), wsh * vec3(1.04, 1.01, .97) / .8, .28), uBPM);
+      }`)
+    .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+      if (uBLook > 3.5) {                                                // plank relief from the scan's normal map, projected like the colour
+        vec3 wn = normalize(vBn), ww = pow(abs(wn), vec3(6.)); ww /= ww.x + ww.y + ww.z;
+        vec2 nx = texture2D(uWoodN, vBp.zy * ${WOOD_K}).xy * 2. - 1., ny = texture2D(uWoodN, vBp.xz * ${WOOD_K}).xy * 2. - 1., nz = texture2D(uWoodN, vBp.xy * ${WOOD_K}).xy * 2. - 1.;
+        vec3 dW = vec3(0., nx.y, nx.x) * ww.x + vec3(ny.x, 0., ny.y) * ww.y + vec3(nz.x, nz.y, 0.) * ww.z;
+        normal = normalize(normal + mat3(viewMatrix) * dW * ${(0.9 * WOOD_BUMP).toFixed(3)} * uBPM * (gl_FrontFacing ? 1. : -1.));
       }`)
     .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
       // night: surfaces facing the lamp inside the building glow warm (light boxes behind vellum, as model makers do)
