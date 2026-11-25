@@ -11,7 +11,7 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-7";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-8";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
@@ -634,6 +634,55 @@ function texts(p, hubE) {
   show(T_BIO, sm(0.15, 0.2, p) * (1 - sm(0.28, 0.33, p)));
   show(T_HINT, hubE * (1 - sm(0, 1, hintSeen)));
 }
+// ---- rocks on the mound right of her building (Eric): faceted stones, model-maker style (carved foam, matte),
+// set on the card top in two loose groups clear of the ground the facade sweeps when it opens
+// (__model.sweptBox(): x up to 19.4 m; nothing here is closer than x 24). [x, z, width, height, depth, turn deg]
+// World metres (same frame as sweptBox; the mound top is flat at the -0.75 m card here); ?rocks=0 hides them.
+const ROCKS = Q.get("rocks") === "0" ? [] : [
+  [31.0, -3.0, 9.0, 5.6, 7.2, 20], [26.8, 1.8, 4.6, 3.0, 3.8, 70], [34.6, 2.8, 3.6, 2.2, 3.0, 140],   // the main group
+  [27.6, -7.8, 1.8, 1.0, 1.5, 10], [25.6, -2.4, 1.3, 0.8, 1.1, 95], [35.6, -6.4, 1.5, 0.9, 1.3, 210], [30.0, 4.6, 1.0, 0.6, 0.9, 30],
+  [32.6, -13.6, 6.0, 3.8, 5.0, 300], [28.6, -16.2, 3.0, 1.8, 2.6, 40], [35.4, -10.6, 1.4, 0.8, 1.2, 160],  // a second group behind
+];
+const rocks = new THREE.Group(); scene.add(rocks);
+const rockMat = new THREE.MeshStandardMaterial({ color: NIGHT ? 0x7f7b75 : 0xa8a195, roughness: 0.93, metalness: 0, flatShading: true, vertexColors: true });
+function rockGeo(seed) {
+  const r = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(seed * 7919 + 13);
+  const g = new THREE.IcosahedronGeometry(1, 1), P = g.attributes.position, key = new Map(), v = new THREE.Vector3();
+  const bumps = [0, 1, 2, 3, 4, 5].map(() => [new THREE.Vector3(r() - .5, r() - .2, r() - .5).normalize(), .35 + .4 * r()]);
+  for (let i = 0; i < P.count; i++) {
+    v.fromBufferAttribute(P, i); const k = v.toArray().map((a) => a.toFixed(3)).join();
+    if (!key.has(k)) {                                             // same corner, same push: no cracks
+      let f = 0.86 + 0.16 * r(); for (const [d, a] of bumps) f -= a * Math.max(0, v.dot(d) - 0.45);   // a few flat cut faces
+      const w = v.clone().multiplyScalar(f); w.y = Math.max(w.y, -0.25);                              // flat foot
+      key.set(k, w);
+    }
+    P.setXYZ(i, ...key.get(k).toArray());
+  }
+  g.translate(0, 0.25, 0); g.scale(1 / 1.9, 1 / 1.25, 1 / 1.9);  // unit-ish box, foot at y 0
+  const c = new Float32Array(P.count * 3), col = new THREE.Color();
+  for (let t = 0; t < P.count; t += 3) {                           // each facet a touch lighter or darker
+    col.setScalar(0.9 + 0.14 * r()); for (let k = 0; k < 3; k++) c.set([col.r, col.g, col.b], (t + k) * 3);
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(c, 3));
+  return g;
+}
+const rockBorn = [];
+ROCKS.forEach(([x, z, w, h, d, turn], i) => {
+  const m = new THREE.Mesh(rockGeo(i + 1), rockMat);
+  const y = snap(hdr.bldY) - 0.12 * h;                             // sits on the mound's top card, a little bedded in
+  m.position.set(x, y, z); m.rotation.y = THREE.MathUtils.degToRad(turn);
+  m.userData.s = new THREE.Vector3(w, h, d); m.scale.copy(m.userData.s);
+  m.castShadow = m.receiveShadow = true; rocks.add(m);
+  rockBorn.push(0.5 + 0.012 * i);                                  // set down just before the trees are planted
+});
+function placeRocks(b) {
+  rocks.children.forEach((m, i) => {
+    const k = THREE.MathUtils.clamp((b - rockBorn[i]) / 0.04, 0, 1), e = k * k * (3 - 2 * k);
+    m.visible = k > 0.001; m.scale.copy(m.userData.s).multiplyScalar(Math.max(e, 1e-3));
+    m.position.y = (m.userData.y0 ??= m.position.y) + (1 - e) * 2.5;   // lowered into place
+  });
+}
+
 let hintSeen = 0;
 // ---- staging of the build: board slides out, studio light turns to day, resin pours, flats fold up
 const STUDIO = NIGHT ? { hor: col(0x2a2d33), zen: col(0x1b1d22) } : { hor: col(0xeeedea), zen: col(0xdcdbd7) };
@@ -641,7 +690,7 @@ const tableY = hdr.lvl0 - PL.h;
 let lastB = -1;
 function stage(b) {
   if (b === lastB) return; lastB = b;
-  UB.uBuild.value = b;
+  UB.uBuild.value = b; placeRocks(b);
   const pe = sm(0, 0.06, b);
   plinth.visible = !DOWNCAM && pe > 0.001;
   plinth.scale.set(0.08 + 0.92 * pe, 1, 0.08 + 0.92 * pe);

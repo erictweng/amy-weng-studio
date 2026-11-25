@@ -13,6 +13,8 @@ Where you are
   ?view=eye, ?nograss, ?trees_fr=0, ?base=1, ?real=0, ?hud=1. Prefer reusing them over new mechanisms.
 - Her building is assets/building_rig.glb: panels under three chained hinges. Clicking it opens/closes it; the
   poses and timing are REST, OPENED, OPEN.dur and HSPAN in model.js (tune those numbers, don't re-rig).
+- Rocks right of the building: the ROCKS list in model.js ([x, z, width, height, depth, turn]). Keep every rock at
+  x >= 24 (the opened facade reaches x 19.4) and on the mound top (x <= 37).
 - Terrain shape (rocks, mounds) lives in binary assets you can't rebuild: if asked to reshape terrain, say that
   Eric should ask in the Discord thread instead; never fake it by moving vertices in the page.
 
