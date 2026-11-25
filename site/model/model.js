@@ -11,13 +11,14 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-23";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-24";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
 // ?look=real | painted: surface-texture comparison for Eric (Higgsfield textures in assets/tex/). Default = the white model.
-const LOOK = { white: 0, real: 1, painted: 2, garden: 3 }[Q.get("look")] ?? 3;   // Eric: Kyoto spring garden, realistic + vibrant; ?look=white | real | painted to compare
-const GARDEN = LOOK === 3;
+const LOOK = { white: 0, real: 1, painted: 2, garden: 3, coast: 4 }[Q.get("look")] ?? 4;   // Eric: Monterey coast, realistic; ?look=white | real | painted | garden to compare
+const COAST = LOOK === 4;
+const GARDEN = LOOK === 3 || COAST;          // the photo-texture landscape pipeline (garden or coast textures)
 const texL = new THREE.TextureLoader();
 const lookTex = (f) => { const t = texL.load(`assets/tex/${f}?v=${ASSET_V}`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTex("concrete.jpg") : null }, uWash: { value: LOOK === 2 ? lookTex("paint_wash.jpg") : null },
@@ -25,17 +26,41 @@ const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTe
 // Kyoto spring garden (Higgsfield z_image photo textures, assets/tex/g_*.jpg; made seamless in 3d/higgsfield/tex).
 // uGM eases 0 -> 1 as the world builds so the intro stays the white model.
 const GU = { uGM: { value: 0 }, uWaterY: { value: -1e4 }, uBldC: { value: new THREE.Vector2(-3, 1.5) },
-  uMoss: { value: GARDEN ? lookTex("g_moss.jpg") : null }, uStone: { value: GARDEN ? lookTex("g_stone.jpg") : null },
-  uGravel: { value: GARDEN ? lookTex("g_gravel.jpg") : null }, uGranite: { value: GARDEN ? lookTex("g_granite.jpg") : null } };
+  // coast (Artlist Z-Image Turbo, 3d/artlist/coast_prompt.md): grass / granite / path / granite in the same slots + sand, ice plant
+  uMoss: { value: GARDEN ? lookTex(COAST ? "c_grass.jpg" : "g_moss.jpg") : null }, uStone: { value: GARDEN ? lookTex(COAST ? "c_granite.jpg" : "g_stone.jpg") : null },
+  uGravel: { value: GARDEN ? lookTex(COAST ? "c_path.jpg" : "g_gravel.jpg") : null }, uGranite: { value: GARDEN ? lookTex(COAST ? "c_granite.jpg" : "g_granite.jpg") : null },
+  uSand: { value: COAST ? lookTex("c_sand.jpg") : null }, uIce: { value: COAST ? lookTex("c_iceplant.jpg") : null } };
 const GARDEN_GLSL = `
-  uniform float uGM, uWaterY; uniform vec2 uBldC; uniform sampler2D uMoss, uStone, uGravel, uGranite;
+  uniform float uGM, uWaterY; uniform vec2 uBldC; uniform sampler2D uMoss, uStone, uGravel, uGranite, uSand, uIce;
   vec3 gTex(sampler2D t, vec2 p){ return texture2D(t, p).rgb; }
   vec3 gTri(sampler2D t, vec3 p, vec3 n, float k){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z;
     return gTex(t, p.zy * k) * w.x + gTex(t, p.xz * k) * w.y + gTex(t, p.xy * k) * w.z; }
   float gN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
     float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5), b = fract(sin(dot(i + vec2(1, 0), vec2(127.1, 311.7))) * 43758.5),
           c = fract(sin(dot(i + vec2(0, 1), vec2(127.1, 311.7))) * 43758.5), d = fract(sin(dot(i + 1., vec2(127.1, 311.7))) * 43758.5);
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }`;   // paint mix: 0 during the white intro, eased to 1 as the world builds (stage())
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+  // Monterey coast ground at a point: grass meadow (gm = how much fresh green), ice plant mats on the rise above the
+  // beach, decomposed-granite court round her building, sand beach, wet sand at the waterline
+  // p: ground position (masks), q: texture coordinates (= p on the flat; along-wall + height on a riser)
+  vec3 coastGround(vec2 p, vec2 q, float y, float gm){
+    // the tall rock beside her building stays a granite outcrop
+    float rockK = step(-38., p.x) * step(p.x, -4.) * step(-18., p.y) * step(p.y, 22.) * smoothstep(.3, .9, y);
+    float brk = gN(p * .045) * .6 + gN(p * .17) * .4;
+    vec3 grass = gTex(uMoss, q / 5.) * (.85 + .3 * gTex(uMoss, q / 41. + .17).g / .5);
+    grass = mix(grass * vec3(1.1, 1.02, .8), grass * vec3(.92, 1.05, .86), gm);
+    float hAbove = y - uWaterY;
+    float iceK = smoothstep(.36, .48, gN(p * .05) * .65 + gN(p * .19) * .35 + .3 * (1. - smoothstep(3., 8., hAbove)))
+               * (1. - smoothstep(8., 9.2, hAbove)) * smoothstep(1.6, 2.6, hAbove);
+    vec3 gc = mix(grass, gTex(uIce, q / 3.5) * 1.05, iceK);
+    vec2 cq = (p - uBldC) / vec2(27., 20.);
+    float court = 1. - smoothstep(.85, 1.05, length(cq) + .12 * (gN(p * .25) - .5));
+    gc = mix(gc, gTex(uGravel, q / 3.5) * vec3(.97, .93, .86) * (.95 + .1 * brk), court);
+    float sandK = 1. - smoothstep(uWaterY + 1.3, uWaterY + 2.3 + .8 * gN(p * .05), y);
+    vec3 sand = gTex(uSand, q / 4.) * (.96 + .08 * gN(p * .3));
+    sand = mix(sand, sand * vec3(.7, .67, .62), 1. - smoothstep(uWaterY - .1, uWaterY + .45, y));
+    gc = mix(gc, sand, sandK);
+    return mix(gc, gTex(uGranite, q / 4.) * vec3(1.02, .98, .93), rockK);
+  }`;   // paint mix: 0 during the white intro, eased to 1 as the world builds (stage())
 // painted shading (per object, not a screen filter): light folded into 3 soft bands, shadows mauve/blue instead of
 // grey, a broken brushy band edge, a soft wash of colour, and no specular. Used by the building and the props.
 const PAINT_GLSL = `
@@ -117,7 +142,15 @@ const PAL = NIGHT ? {
   top: col(BOARDS[BOARD][0]), wall: col(BOARDS[BOARD][1]), skin: col(BOARDS[BOARD][2]), resin: col(0x9cc7c9),
   leaf: [0xa8b993, 0x98ad86, 0xb8c3a2], lichen: [0xa3ad7e, 0xb8b385, 0x91a275], pine: [0x86997e, 0x7c9177], trunk: col(0xcfbd9f),
 };
-if (GARDEN) Object.assign(PAL, NIGHT ? {
+if (COAST) Object.assign(PAL, NIGHT ? {
+  resin: col(0x24504a), leaf: [0x4b6040, 0x52664a], lichen: [0x4f6444, 0x5b6a48], pine: [0x2c4634, 0x34503a], trunk: col(0x4a3c30),
+} : {
+  resin: col(0x2f8296),
+  leaf: [0x56743f, 0x648048, 0x4d6a3a],                               // coast live oak / scrub greens (placeholder trees)
+  lichen: [0x5f7a44, 0x6d844c, 0x7a8a52],
+  pine: [0x2d4a33, 0x345338, 0x28432f],                               // Monterey cypress / pine darks
+  trunk: col(0x5b4535),
+}); else if (GARDEN) Object.assign(PAL, NIGHT ? {
   resin: col(0x24504a), leaf: [0x4b6e3c, 0x587a44, 0x3f6436], lichen: [0x7a3a32, 0x5f7a40, 0x9a7a86], pine: [0x2c4634, 0x34503a], trunk: col(0x4a3c30),
 } : {
   resin: col(0x2f8296),                                              // Monterey bay: deep blue-teal
@@ -318,7 +351,8 @@ function gardenCard(sh, kind) {
       if (uGM > .001) {
         vec3 gn_ = normalize(cross(dFdx(vWp), dFdy(vWp)));
         vec3 gc;
-        ${kind === "top" ? `
+        ${kind === "top" && COAST ? `
+          gc = coastGround(vWp.xz, vWp.xz, vWp.y, ${hasGrass ? "clamp(gGrass * 1.1, 0., 1.)" : ".5"});` : kind === "top" ? `
           vec2 p = vWp.xz;
           float brk = gN(p * .045) * .6 + gN(p * .17) * .4;                     // break up tiling
           vec3 moss = gTex(uMoss, p / 6.5) * (.8 + .4 * gTex(uMoss, p / 37. + .31).g / .55);
@@ -339,8 +373,17 @@ function gardenCard(sh, kind) {
           vec3 st = gTri(uStone, vWp, gn_, 1. / 7.);
           float g = fract((vWp.y - uLvl0) / uStep + 1e-3);
           st *= 1. - .12 * (1. - smoothstep(0., .1, g));                       // a soft ledge shadow under each layer
+          ${COAST ? `
+          // low cut banks: earth/sand near the beach, granite higher up; grass hangs over the lip
+          // the 0.75 m card steps should vanish into the slope: each riser wears the ground of its card top,
+          // a touch darker at the foot (soft step shading, not a hard ledge)
+          vec2 wq = vec2(abs(gn_.x) > abs(gn_.z) ? vWp.z : vWp.x, vWp.y);      // texture runs along the riser, not smeared down it
+          float onRock = step(-38., vWp.x) * step(vWp.x, -4.) * step(-18., vWp.z) * step(vWp.z, 22.) * step(.3, vWp.y);
+          gc = coastGround(vWp.xz, wq, vWp.y - g * uStep + uStep, .5) * (.9 + .08 * g);
+          gc = mix(gc, st * vec3(1.02, .98, .93), onRock);                     // the outcrop keeps its granite faces
+          normal = normalize(mix(normal, (viewMatrix * vec4(0., 1., 0., 0.)).xyz, .8 * uGM * (1. - onRock)));   // lit like the slope, not a wall` : `
           st = mix(st, st * vec3(.78, .9, .7), .35 * smoothstep(.75, 1., g) * gN(vWp.xz * .3 + vWp.y));   // moss creeping over the lip
-          gc = st * .92;`}
+          gc = st * .92;`}`}
         diffuseColor.rgb = mix(diffuseColor.rgb, gc, uGM);
         roughnessFactor = mix(roughnessFactor, .97, uGM);
       }
@@ -856,7 +899,7 @@ rockMat.onBeforeCompile = (sh) => { paintify(sh, 1, 0.09); if (!GARDEN) return;
       if (uGM > .001) {
         vec3 n_ = normalize(cross(dFdx(vGp), dFdy(vGp)));
         vec3 rc = gTri(uGranite, vGp, n_, 1. / 2.2) * vec3(.86, .87, .85);
-        rc = mix(rc, gTex(uMoss, vGp.xz / 2.) * .9, smoothstep(.55, .9, n_.y) * .7);   // moss on the tops, like garden stones
+        ${COAST ? "rc *= vec3(1.04, 1.0, .95);" : "rc = mix(rc, gTex(uMoss, vGp.xz / 2.) * .9, smoothstep(.55, .9, n_.y) * .7);   // moss on the tops, like garden stones"}
         diffuseColor.rgb = mix(diffuseColor.rgb, rc, uGM);
       }
       #include <lights_physical_fragment>`);
