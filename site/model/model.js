@@ -11,7 +11,7 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-20";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-21";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -120,7 +120,7 @@ const PAL = NIGHT ? {
 if (GARDEN) Object.assign(PAL, NIGHT ? {
   resin: col(0x24504a), leaf: [0x4b6e3c, 0x587a44, 0x3f6436], lichen: [0x7a3a32, 0x5f7a40, 0x9a7a86], pine: [0x2c4634, 0x34503a], trunk: col(0x4a3c30),
 } : {
-  resin: col(0x4f9a88),                                              // jade pond
+  resin: col(0x2f8296),                                              // Monterey bay: deep blue-teal
   leaf: [0x6fae3f, 0x84bd4c, 0x5c9c3a, 0x98c85a],                     // fresh spring greens
   lichen: [0xc0432f, 0xe7b3c4, 0x8cc04a, 0xd8572f, 0xf0c6d2],         // Japanese maples (red), sakura (pink), a green maple
   pine: [0x2f5e3a, 0x3a6c40, 0x275232],                               // black pines
@@ -328,8 +328,11 @@ function gardenCard(sh, kind) {
           vec2 cq = (p - uBldC) / vec2(26., 19.);
           float court = 1. - smoothstep(.85, 1.05, length(cq) + .12 * (gN(p * .25) - .5));
           gc = mix(moss, grav, court);
-          float wet = 1. - smoothstep(uWaterY - .2, uWaterY + 1.4, vWp.y);    // shore + pond bed: dark stream stones
-          gc = mix(gc, gTex(uGranite, p / 3.) * vec3(.5, .55, .52), wet);` : `
+          // beach (Eric: Monterey): pale sand up to the berm, darker wet sand at the waterline, seabed below
+          float sandK = 1. - smoothstep(uWaterY + 1.3, uWaterY + 2.4 + .8 * gN(p * .05), vWp.y);
+          vec3 sand = gTex(uGravel, p / 3.) * vec3(1.12, 1.0, .8) * (.95 + .1 * gN(p * .3));
+          sand = mix(sand, sand * vec3(.72, .68, .6), 1. - smoothstep(uWaterY - .1, uWaterY + .5, vWp.y));
+          gc = mix(gc, sand, sandK);` : `
           vec3 st = gTri(uStone, vWp, gn_, 1. / 7.);
           float g = fract((vWp.y - uLvl0) / uStep + 1e-3);
           st *= 1. - .12 * (1. - smoothstep(0., .1, g));                       // a soft ledge shadow under each layer
