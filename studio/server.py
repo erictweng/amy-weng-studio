@@ -416,7 +416,10 @@ def last_prompt():
 def main():
     load(); ensure_stage()
     for port, H in ((CFG.get("live_port", 4510), Live), (CFG.get("studio_port", 4512), Studio)):
-        srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+        # Tailscale serve opens many backend connections at once for one page load (~26 modules); the default
+        # listen backlog of 5 overflowed and the proxy answered 502 for the dropped ones, so the page never booted
+        Srv = type("Srv", (ThreadingHTTPServer,), {"request_queue_size": 256, "daemon_threads": True})
+        srv = Srv(("127.0.0.1", port), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         log("listening", port, H.__name__)
     while True: time.sleep(3600)
