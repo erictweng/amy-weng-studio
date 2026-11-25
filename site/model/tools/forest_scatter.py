@@ -1,12 +1,15 @@
-"""Scatter extra forest trees inland (Eric: tall forest trees surrounding the landscape). Appends trees marked
-"extra": true to assets/world.json (rerunnable: old extras are dropped first), then rebuild the cards so their
-ground heights are baked:
+"""Plant the Monterey forest in natural groves (Eric: the trees looked planted, not grown: an even orchard on the
+right, a crammed clump behind the building, all one height). Rewrites assets/world.json trees, then rebuild the cards
+so their ground heights are baked:
   ~/.hermes/hermes-agent/venv/bin/python site/model/tools/forest_scatter.py
   SIMP=0.3 BOX=-590,590,-590,590 TILE=16 node site/model/tools/contours.mjs
-Clusters (stands) on the hills behind and beside her building; none on the beach / ice-plant slope, the forecourt,
-the building's open sweep (bare.json), the decor rocks or the tall rock, and not crowding existing trees.
+A low-frequency grove field decides where woods stand (dense cores, thinning ragged edges, open meadows between, a
+few lone trees); trees are taller in grove cores. Species come in patches from a second field: wind-shaped cypress
+on the bluff toward the sea, oak woodland, pine, fir, and redwood groves (far inland). Each tree gets "sp" for the
+page. Nothing on the beach / ice-plant rise, the forecourt terrace, the beach path, the granite crag, the building's
+open sweep (assets/bare.json), or the decor rocks. Deterministic (seeded).
 """
-import json, math
+import json, math, collections
 from pathlib import Path
 import numpy as np
 A = Path(__file__).resolve().parent.parent / "assets"
@@ -15,34 +18,72 @@ h = W["hmin"] + np.frombuffer((A / "height.bin").read_bytes(), dtype=np.uint16).
 def H(x, z):
     i = int(round((x - W["x0"]) / (W["x1"] - W["x0"]) * (N - 1))); j = int(round((z - W["z_at_row0"]) / (W["z_at_rowN"] - W["z_at_row0"]) * (N - 1)))
     return float(h[min(max(j, 0), N - 1), min(max(i, 0), N - 1)])
-bare = json.loads((A / "bare.json").read_text()).get("rects", []) if (A / "bare.json").exists() else []
-trees = [t for t in W["trees"] if not t.get("extra")]
-rng = np.random.default_rng(11)
+BJ = json.loads((A / "bare.json").read_text())
+rects, paths = BJ.get("rects", []), BJ.get("paths", [])
+rng = np.random.default_rng(23)
+
+def field(seed, cell):                       # smooth value noise in 0..1
+    g = np.random.default_rng(seed).random((64, 64))
+    def f(x, z):
+        u, v = (x + 700) / cell, (z + 700) / cell; i, j = int(u), int(v); fu, fv = u - i, v - j
+        fu, fv = fu * fu * (3 - 2 * fu), fv * fv * (3 - 2 * fv)
+        a, b, c, d = g[j % 64, i % 64], g[j % 64, (i + 1) % 64], g[(j + 1) % 64, i % 64], g[(j + 1) % 64, (i + 1) % 64]
+        return (a + (b - a) * fu) * (1 - fv) + (c + (d - c) * fu) * fv
+    return f
+F1, F2, F3, FS = field(1, 150), field(2, 60), field(3, 22), field(4, 110)
+def grove(x, z):                             # + a backdrop bias: woods behind her building (screen-up = -z), open toward the sea
+    s = (x + 3.9) * -0.451 + (z - 0.45) * 0.892
+    # framing groves round the main view: back-left, far left, behind, front-right (centre x, z, radius m)
+    anc = sum(0.3 * math.exp(-((x - ax) ** 2 + (z - az) ** 2) / (r * r)) for ax, az, r in ((-75, -65, 42), (-120, 5, 32), (15, -100, 40), (75, 65, 34)))
+    return 0.55 * F1(x, z) + 0.3 * F2(x, z) + 0.15 * F3(x, z) + 0.12 * sst(-z, 25, 110) - 0.08 * sst(s, -20, 30) + anc
+def sst(x, a, b):
+    t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
+GLO, GHI = float(__import__("os").environ.get("GLO", 0.62)), float(__import__("os").environ.get("GHI", 0.82))
+
 BX, BZ = -3.9, 0.45
 SEA = np.array([-0.45, 0.89]); SEA /= np.linalg.norm(SEA)
-def ok(x, z, r):
-    if abs(x) > 330 or abs(z) > 330: return False
+def segd(x, z, a, b):
+    ux, uz = b[0] - a[0], b[1] - a[1]; t = min(1, max(0, ((x - a[0]) * ux + (z - a[1]) * uz) / (ux * ux + uz * uz)))
+    return math.hypot(x - a[0] - ux * t, z - a[1] - uz * t)
+def allowed(x, z):
+    if abs(x) > 335 or abs(z) > 335: return False
+    if (x - BX) * SEA[0] + (z - BZ) * SEA[1] > 40: return False          # nothing seaward of the bluff
+    if H(x, z) < W["water_y"] + 7.0: return False                          # off the beach and the ice-plant rise
+    for r in rects:
+        if r[0] - 6 < x < r[1] + 6 and r[2] - 6 < z < r[3] + 6: return False   # terrace, crag, open sweep (+ room)
+    for pts, hw in paths:
+        if min(segd(x, z, pts[k], pts[k + 1]) for k in range(len(pts) - 1)) < hw + 4: return False
+    if 20 < x < 40 and -18 < z < 9: return False                           # decor rocks
+    return True
+
+CELL = 4.0; grid = {}
+def near_ok(x, z, sp):
+    gi, gj = int(x // CELL), int(z // CELL)
+    for a in range(gi - 3, gi + 4):
+        for b in range(gj - 3, gj + 4):
+            for (tx, tz, ts) in grid.get((a, b), ()):
+                if math.hypot(x - tx, z - tz) < 0.5 * (sp + ts): return False
+    return True
+trees = []
+for _ in range(60000):
+    x, z = rng.uniform(-335, 335), rng.uniform(-335, 335)
+    D = grove(x, z)
+    core = sst(D, GLO, GHI)                                                # 0 = meadow .. 1 = deep wood
+    p = 0.95 * core + (0.0025 * sst(F3(x + 300, z), 0.65, 0.8) * 8 if D < GLO else 0)   # a few lone trees, in loose pairs/threes
+    if rng.random() > p or not allowed(x, z): continue
+    spacing = 5.2 + 3.5 * (1 - core) + rng.uniform(-0.8, 0.8)               # dense cores, loose ragged edges
+    if not near_ok(x, z, spacing): continue
     s = (x - BX) * SEA[0] + (z - BZ) * SEA[1]
-    if s > 40: return False                                   # nothing seaward of the terrace front
-    if H(x, z) < W["water_y"] + 7.0: return False              # off the beach and the rise
-    if math.hypot((x - BX) / 40, (z - BZ) / 32) < 1: return False   # forecourt + room round the building
-    if -40 < x < 2 and -20 < z < 24: return False             # tall rock
-    if 20 < x < 40 and -15 < z < 15: return False             # decor rocks
-    for rect in bare:
-        x0, x1, z0, z1 = rect[:4]
-        if x0 - 3 < x < x1 + 3 and z0 - 3 < z < z1 + 3: return False
-    return all(math.hypot(x - t["x"], z - t["z"]) > 0.9 * (r + min(t["r"], 5.5)) for t in trees)   # some old trees carry huge r (crown clumps)
-added = 0
-centres = [(rng.uniform(-320, 320), rng.uniform(-320, 320)) for _ in range(220)]
-for cx, cz in centres:
-    n = rng.integers(3, 9)
-    for _ in range(n * 3):
-        if n <= 0: break
-        x, z = cx + rng.normal(0, 14), cz + rng.normal(0, 14)
-        r = float(rng.uniform(3.2, 5.0))
-        if ok(x, z, r):
-            trees.append({"x": round(x, 2), "y": round(H(x, z), 2), "z": round(z, 2), "h": round(float(rng.uniform(14, 26)), 1), "r": round(r, 2),
-                          "kind": "pine" if rng.random() < 0.75 else "leafy", "extra": True}); added += 1; n -= 1
+    S = FS(x, z) + 0.12 * (rng.random() - 0.5)
+    if s > 10 or (s > -15 and rng.random() < 0.6): sp = "cypress"
+    elif S < 0.26: sp = "oak"
+    elif S < 0.52: sp = "pine"
+    elif S < 0.7 or s > -90: sp = "fir"
+    else: sp = "redwood"
+    hh = (9 + 14 * core) * rng.uniform(0.75, 1.2) * (0.8 if D < GLO else 1)   # tall in the cores, smaller at the edges
+    trees.append({"x": round(x, 2), "y": round(H(x, z), 2), "z": round(z, 2), "h": round(hh, 1), "r": round(spacing / 2, 2),
+                  "kind": "leafy" if sp == "oak" else "pine", "sp": sp})
+    grid.setdefault((int(x // CELL), int(z // CELL)), []).append((x, z, spacing))
 W["trees"] = trees
 (A / "world.json").write_text(json.dumps(W))
-print("added", added, "total", len(trees))
+print("trees", len(trees), dict(collections.Counter(t["sp"] for t in trees)), "h", min(t["h"] for t in trees), max(t["h"] for t in trees))

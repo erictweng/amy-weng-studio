@@ -9,10 +9,11 @@ import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
 import { BUILD, pickType } from "./trees.js";
 import { buildTree } from "./forest.js";
+import { cragGeo } from "./crag.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-30";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-34";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -56,9 +57,23 @@ const GARDEN_GLSL = `
     float iceK = smoothstep(.36, .48, gN(p * .05) * .65 + gN(p * .19) * .35 + .3 * (1. - smoothstep(3., 8., hAbove)))
                * (1. - smoothstep(8., 9.2, hAbove)) * smoothstep(1.6, 2.6, hAbove);
     vec3 gc = mix(grass, gTex(uIce, q / 3.5) * 1.05, iceK);
-    vec2 cq = (p - uBldC) / vec2(27., 20.);
-    float court = 1. - smoothstep(.85, 1.05, length(cq) + .12 * (gN(p * .25) - .5));
-    gc = mix(gc, gTex(uGravel, q / 3.5) * vec3(.97, .93, .86) * (.95 + .1 * brk), court);
+    // forecourt (Eric: the old soft oval read as a spotlight): a crisp rounded-rectangle terrace of decomposed granite
+    // round the building and the ground its facade sweeps when it opens, a weathered-steel edge, a band of low coastal
+    // planting outside it, and a path winding down to the beach. Same shapes in assets/bare.json (no grass mats there).
+    vec2 dq = abs(p - vec2(-.25, 3.25)) - vec2(21.75, 14.75) + 4.;
+    float sdT = length(max(dq, 0.)) + min(max(dq.x, dq.y), 0.) - 4.;            // < 0 on the terrace
+    float dP = 1e3;
+    vec2 PP[6]; PP[0] = vec2(-11., 17.5); PP[1] = vec2(-15.5, 26.); PP[2] = vec2(-23., 33.); PP[3] = vec2(-28.5, 42.); PP[4] = vec2(-32.5, 52.); PP[5] = vec2(-36., 61.);
+    for (int i = 0; i < 5; i++) { vec2 a = PP[i], b = PP[i + 1], ab = b - a;
+      dP = min(dP, length(p - a - ab * clamp(dot(p - a, ab) / dot(ab, ab), 0., 1.))); }
+    dP += .35 * (gN(p * .21) - .5);
+    float planting = (1. - smoothstep(2.2 + 2.5 * gN(p * .09), 3.4 + 2.5 * gN(p * .09), sdT)) * step(0., sdT) * smoothstep(1.4, 2.6, dP);
+    vec3 shrub = gTex(uIce, q / 2.2) * vec3(.62, .78, .6) * (.8 + .4 * gN(p * .6));
+    gc = mix(gc, shrub, planting * .9);
+    vec3 dg = mix(gTex(uGravel, q / 3.5) * vec3(.97, .93, .86), gTex(uGranite, q / 5.) * vec3(.95, .93, .9), .45) * (.93 + .14 * brk);   // pale granite gravel
+    float court = 1. - smoothstep(-.06, .06, sdT);
+    gc = mix(gc, dg, max(court, 1. - smoothstep(1.05, 1.35, dP)));
+    gc = mix(gc, vec3(.29, .2, .14), (1. - smoothstep(.1, .24, abs(sdT + .12))) * smoothstep(1.2, 1.6, dP));   // steel edge
     float sandK = 1. - smoothstep(uWaterY + 1.3, uWaterY + 2.3 + .8 * gN(p * .05), y);
     vec3 sand = gTex(uSand, q / 4.) * (.96 + .08 * gN(p * .3));
     // swash: each wave's thin sheet of water runs up the sand and slides back, leaving a dark wet band and a lace of foam
@@ -546,8 +561,9 @@ if (FOREST) {
   TREES.forEach((t, k) => {
     const h1 = ((Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453) % 1 + 1) % 1;
     const s = (t.x - BLD.x) * SEA.x + (t.z - BLD.z) * SEA.y;           // seaward distance from her building (shore ~ +62 m)
-    let sp;
-    if (s > 15) sp = "cypress";
+    let sp = t.sp;                                                      // planted in species patches by tools/forest_scatter.py
+    if (sp) ;
+    else if (s > 15) sp = "cypress";
     else if (t.kind !== "pine") sp = h1 < 0.7 ? "oak" : "cypress";
     else sp = s < -110 && h1 < 0.55 ? "redwood" : h1 < 0.4 ? "pine" : h1 < 0.75 ? "fir" : "redwood";
     const key = sp + ":" + (k % 3); if (!byKey.has(key)) byKey.set(key, []); byKey.get(key).push(t);
@@ -1081,6 +1097,25 @@ ROCKS.forEach(([x, z, w, h, d, turn], i) => {
   m.userData.s = new THREE.Vector3(w, h, d); m.scale.copy(m.userData.s);
   m.castShadow = m.receiveShadow = true; rocks.add(m);
   rockBorn.push(0.5 + 0.012 * i);                                  // set down just before the trees are planted
+});
+// the tall granite outcrop beside her building (Eric: keep the tall rock, but it read as a box of terrain cards; the
+// cards are flattened now, tools/terrain_edit.py remove-rock, backup assets/height_boxrock.bin). A cluster of crags
+// [x, z, width, height, depth, turn deg, seed]; keep x + width/2 < -19.5 (her building's west wall). ?crag=0 hides it.
+const CRAGS = Q.get("crag") === "0" ? [] : [   // + [.., y offset m, boxiness, roughness]: a tor is a stack of rounded blocks
+  [-27.5, 6.0, 13.0, 7.0, 11.0, 15, 3, 0, .4, .55], [-27.2, 5.8, 9.6, 7.2, 8.8, 38, 4, 4.0, .4, .5], [-27.8, 6.4, 7.2, 6.4, 6.8, 8, 5, 8.8, .4, .5],
+  [-27.5, 6.1, 4.8, 5.6, 4.6, 62, 6, 13.2, .44, .55],
+  [-33.6, 11.2, 8.0, 6.2, 7.0, 140, 7, 0, .4, .6], [-33.3, 11.5, 5.2, 5.0, 4.8, 172, 8, 3.8, .42, .55],
+  [-23.0, 0.2, 6.0, 4.2, 5.4, 70, 9, 0, .42, .6], [-29.4, 15.0, 6.4, 3.6, 5.0, 30, 10, 0, .45, .6], [-34.6, 2.0, 5.0, 4.0, 5.0, 200, 11, 0, .42, .6],
+  [-22.6, -3.4, 2.6, 1.7, 2.2, 20, 15, 0, .5, .8], [-37.4, 7.0, 2.4, 1.5, 2.0, 80, 17, 0, .5, .8], [-30.6, 19.0, 2.2, 1.3, 1.9, 160, 19, 0, .5, .8], [-25.6, -4.2, 1.8, 1.1, 1.6, 250, 21, 0, .5, .8],
+];
+const cragMat = new THREE.MeshStandardMaterial({ color: NIGHT ? 0x7f7b75 : 0xa8a195, roughness: 0.9, metalness: 0, vertexColors: true });
+cragMat.onBeforeCompile = rockMat.onBeforeCompile; cragMat.customProgramCacheKey = () => "crag" + LOOK;
+CRAGS.forEach(([x, z, w, h, d, turn, seed, yo, boxy, rough], i) => {
+  const m = new THREE.Mesh(cragGeo(seed, { detail: w > 4 ? 16 : 8, boxy, rough }), cragMat);
+  m.position.set(x, snap(hdr.bldY) - 0.35 + yo, z); m.rotation.y = THREE.MathUtils.degToRad(turn);
+  m.userData.s = new THREE.Vector3(w, h, d); m.scale.copy(m.userData.s);
+  m.castShadow = m.receiveShadow = true; rocks.add(m);
+  rockBorn.push(0.42 + 0.01 * i);
 });
 function placeRocks(b) {
   rocks.children.forEach((m, i) => {
