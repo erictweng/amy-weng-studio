@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-80";
-import { buildTree } from "./forest.js?v=c2-80";
-import { cragGeo } from "./crag.js?v=c2-80";
-import { slabGeo } from "./ledge.js?v=c2-80";
-import { buildCottage } from "./cottage.js?v=c2-80";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-80";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-80";
+import { BUILD, pickType } from "./trees.js?v=c2-81";
+import { buildTree } from "./forest.js?v=c2-81";
+import { cragGeo } from "./crag.js?v=c2-81";
+import { slabGeo } from "./ledge.js?v=c2-81";
+import { buildCottage } from "./cottage.js?v=c2-81";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-81";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-81";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-80";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-81";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -1935,7 +1935,8 @@ if (FLAT) {
         .replace("#include <color_fragment>", `#include <color_fragment>
           float yd = yardD(vGxz); vec3 gcol = grassCol(vGxz);
           gcol = mix(gcol, gcol * vec3(.86, .84, .7), smoothstep(5., 0., yd));               // grass at the rim: trodden, a little dry
-          diffuseColor.rgb = mix(uBase, mix(yardCol(vGxz), gcol, ${CLR > 0 ? "smoothstep(-.6, .9, yd)" : "1."}), uGM);`);
+          vec3 ycol = yardCol(vGxz) * mix(1., .72, smoothstep(-1.6, -.1, yd));                 // the taller grass shades the dirt at its foot: reads as a step up
+          diffuseColor.rgb = mix(uBase, mix(ycol, gcol * .9, ${CLR > 0 ? "smoothstep(-.6, .9, yd)" : "1."}), uGM);`);
     };
     gm.customProgramCacheKey = () => "grassground" + CLR;
     const NB = +(Q.get("blades") ?? (PHONE ? 40000 : 150000));
@@ -1970,7 +1971,7 @@ if (FLAT) {
           .replace("#include <begin_vertex>", `
             float dB = length(aI.xy - uBld);
             float grow = smoothstep(0., 1., clamp(uGM * 1.5 - dB / ${RF.toFixed(1)} * .5, 0., 1.)) * (1. - smoothstep(${(RF * 0.8).toFixed(1)}, ${RF.toFixed(1)}, dB));   // sprouts outwards from her building as the world arrives
-            float yd = yardD(aI.xy); grow *= ${CLR > 0 ? "step(fract(aI.z * 13.7) * 3.2 - .2, yd) * mix(.55, 1., smoothstep(0., 5., yd))" : "1."};   // none in the yard; sparse, short tufts along its rim
+            float yd = yardD(aI.xy); grow *= ${CLR > 0 ? "step(fract(aI.z * 13.7) * 1.6 - .2, yd) * mix(.7, 1., smoothstep(0., 2.5, yd))" : "1."};   // none in the yard; sparse, short tufts along its rim
             float ca = cos(aI.z * 6.2832), sa = sin(aI.z * 6.2832), hgt = aI.w * grow * BLADE_H;
             vec3 transformed = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * vec3(hgt * 1.5, hgt, hgt * 1.5);
             // wind: a slow swell plus gusts rolling across the field; blades bend more towards the tip
@@ -1979,7 +1980,7 @@ if (FLAT) {
             transformed.xz += vec2(.9, .42) * bend; transformed.y -= abs(bend) * .25;
             transformed.xz += aI.xy;
             vBc = grassCol(aI.xy) * mix(.62, 1.22, uv.y) * mix(vec3(1.), vec3(1.1, 1.08, .86), uv.y * .6) * (.9 + .2 * fract(aI.z * 7.13)) * (1. + .22 * smoothstep(.55, .9, gust) * uv.y);`
-            .replace("BLADE_H", (+(Q.get("bladeh") ?? 1)).toFixed(3)).replace("WIND", (+(Q.get("wind") ?? 1)).toFixed(3)));
+            .replace("BLADE_H", (+(Q.get("bladeh") ?? 1.6)).toFixed(3)).replace("WIND", (+(Q.get("wind") ?? 1)).toFixed(3)));
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vBc; uniform float uGM; uniform vec3 uBase;")
           .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(uBase, vBc, uGM);")
           .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mat3(viewMatrix) * vec3(0., 1., 0.));");   // lit like the ground it grows from (no dark backs)

@@ -42,3 +42,4 @@ tuned value, old -> new. No code blocks, no file paths unless he needs them. The
 - CURRENT DEFAULT (c2-77): building look `?bld=wood` = the pastel boards as painted timber (triplanar `uWoodD` detail + `uWoodN` relief in bMat; planks level along walls). Knobs `?wood=` 1, `?woodscale=` 5 m per tile, `?woodbump=` 1. Eric likes the random colour shuffle: keep it. `?bld=pastel` = smooth plaster.
 - c2-78: Eric wants the building cream all round: `?pastel=` default 0 (1 = the random pastel boards). Still painted wood.
 - c2-79: round dirt yard around the building inside the grass (`CLR` radius 27 m, `?clearing=`, 0 = off; GLSL `yardD()`/`yardCol()` shared by ground and blades). Sized for the opened facade (sweep x -19..19.1, z -8..11.7): do not shrink below ~25.
+- c2-81: grass blades taller (`?bladeh=` default 1.6) with full-height blades at the yard rim and a soft shade on the dirt at their foot, so grass reads as a layer above the dirt (Eric).
