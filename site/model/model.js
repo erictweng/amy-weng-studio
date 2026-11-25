@@ -11,7 +11,7 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-24";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-25";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -25,13 +25,16 @@ const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTe
   uPM: { value: 0 } };
 // Kyoto spring garden (Higgsfield z_image photo textures, assets/tex/g_*.jpg; made seamless in 3d/higgsfield/tex).
 // uGM eases 0 -> 1 as the world builds so the intro stays the white model.
-const GU = { uGM: { value: 0 }, uWaterY: { value: -1e4 }, uBldC: { value: new THREE.Vector2(-3, 1.5) },
+const GU = { uGM: { value: 0 }, uWaterY: { value: -1e4 }, uTimeG: { value: 0 }, tSeaD: { value: null }, uBldC: { value: new THREE.Vector2(-3, 1.5) },
   // coast (Artlist Z-Image Turbo, 3d/artlist/coast_prompt.md): grass / granite / path / granite in the same slots + sand, ice plant
   uMoss: { value: GARDEN ? lookTex(COAST ? "c_grass.jpg" : "g_moss.jpg") : null }, uStone: { value: GARDEN ? lookTex(COAST ? "c_granite.jpg" : "g_stone.jpg") : null },
   uGravel: { value: GARDEN ? lookTex(COAST ? "c_path.jpg" : "g_gravel.jpg") : null }, uGranite: { value: GARDEN ? lookTex(COAST ? "c_granite.jpg" : "g_granite.jpg") : null },
   uSand: { value: COAST ? lookTex("c_sand.jpg") : null }, uIce: { value: COAST ? lookTex("c_iceplant.jpg") : null } };
 const GARDEN_GLSL = `
-  uniform float uGM, uWaterY; uniform vec2 uBldC; uniform sampler2D uMoss, uStone, uGravel, uGranite, uSand, uIce;
+  uniform float uGM, uWaterY, uTimeG; uniform vec2 uBldC; uniform sampler2D tSeaD;
+  // continuous depth below the water line (m; negative on land), from the baked heightmap: the card tops are flat
+  // 0.75 m steps, so the swash can't use the card height
+  float seaD(vec2 p){ vec2 t = (p + 400.) / 800.; return texture2D(tSeaD, clamp(t, 0., 1.)).r * 14. - 2.; } uniform sampler2D uMoss, uStone, uGravel, uGranite, uSand, uIce;
   vec3 gTex(sampler2D t, vec2 p){ return texture2D(t, p).rgb; }
   vec3 gTri(sampler2D t, vec3 p, vec3 n, float k){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z;
     return gTex(t, p.zy * k) * w.x + gTex(t, p.xz * k) * w.y + gTex(t, p.xy * k) * w.z; }
@@ -57,7 +60,14 @@ const GARDEN_GLSL = `
     gc = mix(gc, gTex(uGravel, q / 3.5) * vec3(.97, .93, .86) * (.95 + .1 * brk), court);
     float sandK = 1. - smoothstep(uWaterY + 1.3, uWaterY + 2.3 + .8 * gN(p * .05), y);
     vec3 sand = gTex(uSand, q / 4.) * (.96 + .08 * gN(p * .3));
-    sand = mix(sand, sand * vec3(.7, .67, .62), 1. - smoothstep(uWaterY - .1, uWaterY + .45, y));
+    // swash: each wave's thin sheet of water runs up the sand and slides back, leaving a dark wet band and a lace of foam
+    float D = seaD(p);                                  // > 0 under water
+    float sw = sin(uTimeG * .75 + gN(p * .02) * 6.) * .5 + .5;
+    float reach = -(.15 + .6 * sw * sw);                // how far up the sand (in depth terms) this wave's sheet runs
+    float wet = smoothstep(reach - .35 - .3 * gN(p * .07), reach, D);
+    sand = mix(sand, sand * vec3(.64, .61, .56), max(wet, smoothstep(-.9, -.1, D) * .5));
+    float lace = smoothstep(.1, 0., abs(D - reach)) * smoothstep(.4, .7, gN(p * 1.3 + uTimeG * .2) * .6 + gN(p * 5.1) * .4);
+    sand = mix(sand, vec3(.95, .96, .94), lace * .8);
     gc = mix(gc, sand, sandK);
     return mix(gc, gTex(uGranite, q / 4.) * vec3(1.02, .98, .93), rockK);
   }`;   // paint mix: 0 during the white intro, eased to 1 as the world builds (stage())
@@ -737,20 +747,61 @@ const LAMP_ON = NIGHT ? 160 : 0;
 BU.uLampPos.value.copy(lamp.position); BU.uBaseY.value = bBox.min.y;
 
 // ---- resin lake: pale translucent tint over the stepped basin, ripples, a soft reflection
-const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BOX[2]), {
+// Monterey ocean (Eric: "1 2 3 now"): rolling swell that lifts the surface, foam lines that roll in and break on the
+// beach, deep blue-green out at sea -> clear turquoise over the sand. Depth comes from assets/sea_depth.png
+// (tools/sea_depth.py: R = (water_y - ground + 2) / 14 over SEA_BOX). Swash up the sand is drawn by coastGround().
+const SEA_BOX = new THREE.Vector4(-400, -400, 1 / 800, 1 / 800);
+const SEA_IN = new THREE.Vector2(0.45, -0.89).normalize();          // the way the waves travel: towards the beach
+const seaDepth = COAST ? new THREE.TextureLoader().load(`assets/sea_depth.png?v=${ASSET_V}`) : null;
+if (seaDepth) { seaDepth.flipY = false; seaDepth.colorSpace = THREE.NoColorSpace; seaDepth.wrapS = seaDepth.wrapT = THREE.ClampToEdgeWrapping; }
+const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BOX[2], COAST ? 300 : 1, COAST ? 300 : 1), {
   clipBias: 0.003, multisample: PHONE ? 0 : 4,
   textureWidth: Math.round(innerWidth * renderer.getPixelRatio() * 0.5), textureHeight: Math.round(innerHeight * renderer.getPixelRatio() * 0.5),
   shader: {
     name: "Resin",
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null },
-      uTime: { value: 0 }, tint: { value: PAL.resin }, night: { value: NIGHT ? 1 : 0 }, uPM: LOOK_U.uPM, uGM: GU.uGM }]),
-    vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
+      uTime: { value: 0 }, tint: { value: PAL.resin }, night: { value: NIGHT ? 1 : 0 }, uPM: LOOK_U.uPM, uGM: GU.uGM,
+      uOcean: { value: COAST ? 1 : 0 }, tDepth: { value: seaDepth }, uSeaBox: { value: SEA_BOX }, uIn: { value: SEA_IN }, uSun: { value: new THREE.Vector3(0, 1, 0) } }]),
+    vertexShader: `uniform mat4 textureMatrix; uniform float uTime; varying vec4 vUv; varying vec3 vW;
+      uniform float uOcean; uniform sampler2D tDepth; uniform vec4 uSeaBox; uniform vec2 uIn;
+      float depthAt(vec2 p){ vec2 t = (p - uSeaBox.xy) * uSeaBox.zw; if (any(lessThan(t, vec2(0.))) || any(greaterThan(t, vec2(1.)))) return 12.;
+        return texture2D(tDepth, t).r * 14. - 2.; }
+      // swell: a few long crests travelling shoreward (directions fanned around uIn), returns height + slope
+      vec3 swell(vec2 p, float t){
+        vec3 o = vec3(0.);
+        vec2 d1 = uIn, d2 = normalize(uIn + vec2(.35, .1)), d3 = normalize(uIn - vec2(.3, -.2)), d4 = normalize(uIn + vec2(-.1, .5));
+        float k1 = 6.283 / 38., k2 = 6.283 / 23., k3 = 6.283 / 15., k4 = 6.283 / 8.;
+        float a1 = .32, a2 = .18, a3 = .09, a4 = .04;
+        float f1 = dot(d1, p) * k1 - t * sqrt(9.8 * k1), f2 = dot(d2, p) * k2 - t * sqrt(9.8 * k2) + 1.3,
+              f3 = dot(d3, p) * k3 - t * sqrt(9.8 * k3) + 2.1, f4 = dot(d4, p) * k4 - t * sqrt(9.8 * k4) + .7;
+        o.x = a1 * sin(f1) + a2 * sin(f2) + a3 * sin(f3) + a4 * sin(f4);
+        o.yz = a1 * k1 * cos(f1) * d1 + a2 * k2 * cos(f2) * d2 + a3 * k3 * cos(f3) * d3 + a4 * k4 * cos(f4) * d4;
+        return o; }
       #include <fog_pars_vertex>
-      void main(){ vUv = textureMatrix * vec4(position,1.); vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz;
+      void main(){ vUv = textureMatrix * vec4(position,1.); vec4 w = modelMatrix * vec4(position,1.);
+        if (uOcean > .5) { float D = depthAt(w.xz); w.y += (swell(w.xz, uTime).x + .64) * smoothstep(.2, 5., D); }   // troughs never dip into the seabed cards (they showed as dark lines)
+        vW = w.xyz;
         vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, night, uPM, uGM; uniform vec3 tint; varying vec4 vUv; varying vec3 vW;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, night, uPM, uGM; uniform vec3 tint, uSun; varying vec4 vUv; varying vec3 vW;
+      uniform float uOcean; uniform sampler2D tDepth; uniform vec4 uSeaBox; uniform vec2 uIn;
+      float depthAt(vec2 p){ vec2 t = (p - uSeaBox.xy) * uSeaBox.zw; if (any(lessThan(t, vec2(0.))) || any(greaterThan(t, vec2(1.)))) return 12.;
+        return texture2D(tDepth, t).r * 14. - 2.; }
+      // swell: a few long crests travelling shoreward (directions fanned around uIn), returns height + slope
+      vec3 swell(vec2 p, float t){
+        vec3 o = vec3(0.);
+        vec2 d1 = uIn, d2 = normalize(uIn + vec2(.35, .1)), d3 = normalize(uIn - vec2(.3, -.2)), d4 = normalize(uIn + vec2(-.1, .5));
+        float k1 = 6.283 / 38., k2 = 6.283 / 23., k3 = 6.283 / 15., k4 = 6.283 / 8.;
+        float a1 = .32, a2 = .18, a3 = .09, a4 = .04;
+        float f1 = dot(d1, p) * k1 - t * sqrt(9.8 * k1), f2 = dot(d2, p) * k2 - t * sqrt(9.8 * k2) + 1.3,
+              f3 = dot(d3, p) * k3 - t * sqrt(9.8 * k3) + 2.1, f4 = dot(d4, p) * k4 - t * sqrt(9.8 * k4) + .7;
+        o.x = a1 * sin(f1) + a2 * sin(f2) + a3 * sin(f3) + a4 * sin(f4);
+        o.yz = a1 * k1 * cos(f1) * d1 + a2 * k2 * cos(f2) * d2 + a3 * k3 * cos(f3) * d3 + a4 * k4 * cos(f4) * d4;
+        return o; }
+      float oh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float on(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+        return mix(mix(oh(i), oh(i + vec2(1, 0)), f.x), mix(oh(i + vec2(0, 1)), oh(i + vec2(1, 1)), f.x), f.y); }
       #include <fog_pars_fragment>
       void main(){
         vec2 p = vW.xz;
@@ -768,6 +819,39 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
           vec3 gw = mix(deep, refl * vec3(.86, .97, .93), clamp(F * 1.3, 0., .75));
           c = mix(c, gw, uGM); a = mix(a, mix(.82, .96, F), uGM);
         }
+        if (uOcean > .5 && uGM > .001) {
+          float D = depthAt(p);
+          vec3 sw = swell(p, uTime) * smoothstep(.2, 5., D);
+          // fine chop on top of the swell
+          vec2 ch = g * .6 + vec2(on(p * .7 + uTime * .4) - .5, on(p * .7 - uTime * .37 + 9.) - .5) * .35;
+          vec3 Nw = normalize(vec3(-sw.y - ch.x * .4, 1., -sw.z - ch.y * .4));
+          vec4 uv2 = vUv; uv2.xy += (Nw.xz) * uv2.w * .05;
+          vec3 rf = texture2DProj(tDiffuse, uv2).rgb;
+          float Fw = .02 + .98 * pow(1. - max(dot(Nw, V), 0.), 5.);
+          // colour by depth: clear turquoise over the sand -> teal -> deep Monterey blue
+          vec3 shallow = vec3(.32, .68, .64), mid = vec3(.07, .4, .47), deep = vec3(.03, .18, .29);   // Monterey: cold teal, not Caribbean
+          vec3 wc = mix(shallow, mid, smoothstep(.3, 3., D));
+          wc = mix(wc, deep, smoothstep(3., 11., D));
+          wc *= .9 + .25 * max(sw.x, 0.);                                   // light through the crests
+          wc = mix(wc, wc * vec3(.16, .2, .3), night);                       // night: dark sea
+          vec3 oc = mix(wc, rf * vec3(.92, .97, 1.), clamp(Fw * 1.2, 0., .6));
+          // sun glint
+          vec3 Rv = reflect(-V, Nw); oc += vec3(1., .95, .85) * pow(max(dot(Rv, normalize(uSun)), 0.), 220.) * 2.2 * (1. - night);
+          // shore waves: crests follow the depth contours and roll in; they steepen, turn white and break in the shallows
+          float ph = D * .42 + uTime * .16 + .35 * on(p * .03);
+          float crest = fract(ph);
+          float band = smoothstep(.9, .975, crest) * (1. - smoothstep(.985, 1., crest)) + smoothstep(.07, 0., crest) * .7;
+          float breakZone = smoothstep(4.5, 1.6, D) * smoothstep(-.3, .25, D);
+          float foamTex = smoothstep(.35, .75, on(p * vec2(1.6, 1.1) + uTime * .3) * .6 + on(p * 4.3 - uTime * .2) * .4);
+          float foam = band * breakZone * (.55 + .45 * foamTex);
+          foam += smoothstep(.9, .1, D) * smoothstep(-.3, .1, D) * (.35 + .4 * foamTex) * (.6 + .4 * sin(uTime * .9 + D * 3.));   // broken white water at the edge
+          foam += smoothstep(.8, .95, on(p * .35 + uTime * .05)) * smoothstep(3., 8., D) * .12;   // a few whitecaps offshore
+          oc = mix(oc, vec3(.96, .97, .95), clamp(foam, 0., 1.) * (1. - .7 * night));
+          float aw = mix(.6, 1., smoothstep(.2, 2.2, D));                       // see the sand through the shallows only
+          aw = max(aw, clamp(foam, 0., 1.)); aw = mix(aw, 1., Fw * .5);
+          aw *= smoothstep(-1.2, -.2, D);                                    // fade out over the beach (no hard edge)
+          c = mix(c, oc, uGM); a = mix(a, aw, uGM);
+        }
         if (uPM > .001) {                                             // painted water: soft pale wash, blurred reflection tones in bands
           float lr = dot(refl, vec3(.33));
           vec3 pw = mix(vec3(.72, .82, .84), vec3(.93, .95, .92), floor(lr * 4. + .5 * fract(sin(dot(floor(p * .6), vec2(12.9, 78.2))) * 437.5)) / 4.);
@@ -783,6 +867,7 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
 });
 resin.material.transparent = true; resin.material.fog = true;
 resin.material.uniforms.uGM = GU.uGM; resin.material.uniforms.uPM = LOOK_U.uPM;   // merge() cloned them; share the live ones
+resin.material.uniforms.tDepth.value = seaDepth; GU.tSeaD.value = seaDepth; resin.material.uniforms.uSun.value.copy(SUN);
 resin.rotation.x = -Math.PI / 2;
 // centre the resin on the lowest ground near the eye (the lake)
 // water_y (-9) is a whole number of card steps, so the shoreline card tops sit exactly in the resin plane and the two
@@ -798,7 +883,7 @@ Object.assign(sunL.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near
 sunL.shadow.camera.updateProjectionMatrix();
 sunL.target.position.copy(bC); sunL.position.copy(bC).addScaledVector(NIGHT ? new THREE.Vector3(-0.4, 0.8, 0.45).normalize() : SUN, 1500);
 
-const aoSkip = [resin, sky];
+const aoSkip = COAST ? [sky, sky] : [resin, sky];   // the ocean is opaque: AO must see its surface, not the stepped seabed under it (dark contour lines)
 const FX = REAL ? setupRealism({ renderer, scene, camera, night: NIGHT, phone: PHONE, skipInAO: aoSkip }) : null;
 const FOCUS = Q.get("view") === "over" ? new THREE.Vector3(20, -10, -5) : bC.clone().lerp(new THREE.Vector3(30, 5, 10), 0.5).lerp(EYE, 0.1);              // focus just in front of the building, like a macro shot of it
 const BAND = Q.get("view") === "over" ? 0.22 : 0.2;
@@ -1029,7 +1114,7 @@ function tick() {
   const dt = Math.min(clock.getDelta(), 0.1);
   adaptPR(dt);
   if (FOC.hubPos) { camera.position.copy(FOC.hubPos); FOC.hubPos = null; }   // the focus move is drawn on top of the hub pose
-  U.uTime.value += dt; resin.material.uniforms.uTime.value = U.uTime.value;
+  U.uTime.value += dt; resin.material.uniforms.uTime.value = U.uTime.value; GU.uTimeG.value = U.uTime.value;
   look.lerp(lookT, 1 - Math.exp(-dt * 2.5));
   let hubE = 1;
   if (SCROLL) {
