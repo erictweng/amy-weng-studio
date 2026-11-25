@@ -9,8 +9,12 @@
   :root { --bg: #f3f1ec; --ink: #24221e; --mute: #8a857b; --line: #dedad1; --card: #fff; --accent: #2f6b4f; --warn: #a4562b; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.45 "Avenir Next", "Helvetica Neue", system-ui, sans-serif; }
-  body { display: grid; grid-template-columns: 1fr 380px; height: 100vh; }
-  #stage { display: flex; flex-direction: column; min-width: 0; }
+  :root { --ease-out: cubic-bezier(0.2, 0, 0, 1); --ease-in: cubic-bezier(0.4, 0, 1, 1); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+          --dur-pop: 220ms; --dur-pop-exit: 176ms; }
+  body { height: 100vh; overflow: hidden; }
+  #stage { display: flex; flex-direction: column; height: 100vh; min-width: 0; }
+  body.dragging #frames { pointer-events: none; }          /* the iframes would swallow the drag */
+  body.dragging { cursor: grabbing; user-select: none; }
   #bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
   #bar .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   #bar .seg button { border: 0; background: transparent; padding: 5px 11px; cursor: pointer; color: var(--mute); font: inherit; }
@@ -29,10 +33,45 @@
   .pane.preview .tag { background: var(--accent); color: #fff; }
   .pane[hidden] { display: none; }
 
-  #side { display: flex; flex-direction: column; border-left: 1px solid var(--line); background: #faf9f6; min-height: 0; }
-  #side header { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
-  #side header h1 { margin: 0; font-size: 15px; font-weight: 600; }
-  #side header p { margin: 2px 0 0; color: var(--mute); font-size: 12px; }
+  /* ---- the chat widget: pops out of the launcher, drag it by its header, minimise back into the launcher */
+  #side { position: fixed; z-index: 20; left: 0; top: 0; width: min(380px, calc(100vw - 24px)); height: min(620px, calc(100vh - 110px));
+          display: flex; flex-direction: column; background: #faf9f6f7; backdrop-filter: blur(10px);
+          border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 18px 50px -12px #0003, 0 2px 8px #0001; overflow: hidden;
+          transform-origin: var(--origin, bottom right); opacity: 0; transform: translate(var(--x), var(--y)) scale(.95); visibility: hidden;
+          transition: opacity var(--dur-pop-exit) var(--ease-in), transform var(--dur-pop-exit) var(--ease-in), visibility 0s linear var(--dur-pop-exit); }
+  #side.open { opacity: 1; transform: translate(var(--x), var(--y)); visibility: visible;
+          transition: opacity var(--dur-pop) var(--ease-out), transform var(--dur-pop) var(--ease-out), visibility 0s; }
+  #side.held { transition: none; }                          /* 1:1 with the pointer while dragging */
+  #side.snap { transition: transform 240ms var(--ease-out); }
+  #side header { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--line);
+          cursor: grab; touch-action: none; user-select: none; }
+  #side header .grip { width: 14px; height: 14px; flex: none; opacity: .35;
+          background: radial-gradient(circle, var(--ink) 1.2px, transparent 1.6px) 0 0 / 5px 5px; }
+  #side header .tt { flex: 1; min-width: 0; }
+  #side header h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  #side header p { margin: 1px 0 0; color: var(--mute); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #min { flex: none; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--mute); cursor: pointer; font-size: 18px; line-height: 1; }
+  #min:hover { background: #0000000d; color: var(--ink); }
+  /* details settle after the panel (rule 6) */
+  #side.open > * { animation: settle 200ms var(--ease-out) both; }
+  #side.open > :nth-child(2) { animation-delay: 70ms; } #side.open > :nth-child(3), #side.open > :nth-child(4) { animation-delay: 110ms; }
+  #side.open > :nth-child(5) { animation-delay: 140ms; }
+  @keyframes settle { from { opacity: 0; transform: translateY(4px); } }
+
+  #launch { position: fixed; z-index: 21; right: 20px; bottom: 20px; width: 56px; height: 56px; border-radius: 50%; border: 0;
+          background: var(--ink); color: #fff; cursor: pointer; box-shadow: 0 10px 26px -6px #0006; display: grid; place-items: center;
+          transition: transform 120ms var(--ease-out); }
+  #launch:active { transform: scale(.97); }
+  #launch svg { grid-area: 1 / 1; width: 24px; height: 24px; transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), filter 180ms var(--ease-out); }
+  #launch .i-close, body.chat-open #launch .i-chat { opacity: 0; transform: scale(.25); filter: blur(4px); }
+  body.chat-open #launch .i-close { opacity: 1; transform: none; filter: none; }
+  #launch .dot { position: absolute; top: 3px; right: 3px; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--bg);
+          background: var(--accent); transform: scale(0); transition: transform 200ms var(--ease-out); }
+  body.busy #launch .dot { background: #d29a2c; transform: scale(1); animation: blink 1.2s ease-in-out infinite; }
+  body.has-pending #launch .dot { transform: scale(1); }
+  body.chat-open #launch .dot { transform: scale(0); }
+  @keyframes blink { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
   #log { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
   .m { max-width: 100%; white-space: pre-wrap; word-wrap: break-word; }
   .m.user { align-self: flex-end; background: var(--ink); color: #fff; padding: 8px 11px; border-radius: 12px 12px 3px 12px; max-width: 88%; }
@@ -73,7 +112,7 @@
   #hist li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #hist li button { border: 0; background: none; color: var(--warn); cursor: pointer; font: inherit; font-size: 12px; }
   #hist ul { list-style: none; margin: 6px 0 0; padding: 0; }
-  @media (max-width: 900px) { body { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; } #side { border-left: 0; border-top: 1px solid var(--line); } }
+
 </style>
 </head>
 <body>
@@ -92,8 +131,9 @@
     <section class="pane preview" hidden><span class="tag">Preview</span><iframe id="f-prev" title="Preview of the change"></iframe></section>
   </div>
 </main>
-<aside id="side">
-  <header><h1>Studio</h1><p>Ask for a change to Amy's model page. You'll see it in Preview first.</p></header>
+<aside id="side" aria-label="Studio chat">
+  <header id="drag" title="Drag to move"><span class="grip"></span><div class="tt"><h1>Studio</h1><p>Ask for a change to Amy's model page. You'll see it in Preview first.</p></div>
+    <button id="min" title="Minimise" aria-label="Minimise">–</button></header>
   <div id="log"></div>
   <div id="pending">
     <div class="t">Change ready in Preview</div>
@@ -107,6 +147,11 @@
   </form>
   <details id="hist"><summary>Kept changes</summary><ul id="hlist"></ul></details>
 </aside>
+<button id="launch" aria-label="Open the studio chat" title="Studio chat">
+  <svg class="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.8A8 8 0 1 1 21 12z"/></svg>
+  <svg class="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+  <span class="dot"></span>
+</button>
 <script>
 const $ = (s) => document.querySelector(s);
 const TOKEN = new URLSearchParams(location.search).get("token");
@@ -170,7 +215,7 @@ async function poll() {
     $("#meta").textContent = `live ${s.live_sha}` + (s.session ? " · agent remembers this conversation" : "");
     const p = s.pending, key = p ? JSON.stringify(p.files) + p.diff.length : "";
     if (!busy) {
-      hasPending = !!p;
+      hasPending = !!p; document.body.classList.toggle("has-pending", hasPending);
       $("#pending").classList.toggle("on", hasPending);
       if (p) {
         $("#files").innerHTML = p.files.map((f) => `<li>${esc(f.path.replace(/^site\/model\//, ""))} <span class="a">+${f.add}</span> <span class="d">−${f.del}</span></li>`).join("");
@@ -207,6 +252,50 @@ $("#hlist").onclick = async (e) => {
   const sha = e.target.dataset && e.target.dataset.sha;
   if (sha && confirm(`Revert ${sha} on the live site?`)) { await post("/api/revert", { sha }); loadLive(); }
 };
+// ---- widget: open/minimise from the launcher, drag by the header (position remembered)
+const W = $("#side"), L = $("#launch"), M = 12;
+const saved = JSON.parse(localStorage.getItem("studio.chat") || "{}");
+let pos = saved.pos || null, open = saved.open !== false;
+function defaultPos() { const r = W.getBoundingClientRect(); return { x: innerWidth - r.width - 20, y: innerHeight - r.height - 92 }; }
+function clamp(p) { const r = W.getBoundingClientRect(); return { x: Math.min(Math.max(M, p.x), innerWidth - r.width - M), y: Math.min(Math.max(M, p.y), innerHeight - r.height - M) }; }
+function place(p) { W.style.setProperty("--x", p.x + "px"); W.style.setProperty("--y", p.y + "px"); }
+function originFromLauncher() {              // grow out of / shrink back into the launcher (rules 11, 12)
+  const w = W.getBoundingClientRect(), l = L.getBoundingClientRect(), p = pos;
+  const ox = Math.min(Math.max(l.left + l.width / 2 - p.x, 0), w.width), oy = Math.min(Math.max(l.top + l.height / 2 - p.y, 0), w.height);
+  W.style.setProperty("--origin", `${ox}px ${oy}px`);
+}
+function remember() { localStorage.setItem("studio.chat", JSON.stringify({ pos, open })); }
+function setOpen(v) {
+  open = v; originFromLauncher();
+  W.classList.toggle("open", v); document.body.classList.toggle("chat-open", v);
+  L.setAttribute("aria-label", v ? "Minimise the studio chat" : "Open the studio chat"); L.title = v ? "Minimise" : "Studio chat";
+  if (v) setTimeout(() => $("#txt").focus({ preventScroll: true }), 60);
+  remember();
+}
+pos = clamp(pos || defaultPos()); place(pos);
+L.onclick = () => setOpen(!open);
+$("#min").onclick = () => setOpen(false);
+addEventListener("keydown", (e) => { if (e.key === "Escape" && open && document.activeElement !== $("#txt")) setOpen(false); });
+addEventListener("resize", () => { pos = clamp(pos); place(pos); remember(); });
+// drag: follows the pointer 1:1 (rule 14), rubber-bands past the window edge (rule 19), snaps back on release
+const rubber = (v, lo, hi) => v < lo ? lo - (lo - v) * 0.2 : v > hi ? hi + (v - hi) * 0.2 : v;
+$("#drag").addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || e.target.closest("button")) return;
+  e.preventDefault(); $("#drag").setPointerCapture(e.pointerId);
+  const r = W.getBoundingClientRect(), dx = e.clientX - pos.x, dy = e.clientY - pos.y;
+  W.classList.add("held"); W.classList.remove("snap"); document.body.classList.add("dragging");
+  const move = (ev) => { place({ x: rubber(ev.clientX - dx, M, innerWidth - r.width - M), y: rubber(ev.clientY - dy, M, innerHeight - r.height - M) }); };
+  const up = (ev) => {
+    $("#drag").removeEventListener("pointermove", move); $("#drag").removeEventListener("pointerup", up); $("#drag").removeEventListener("pointercancel", up);
+    document.body.classList.remove("dragging"); W.classList.remove("held");
+    pos = clamp({ x: ev.clientX - dx, y: ev.clientY - dy });
+    W.classList.add("snap"); place(pos); setTimeout(() => W.classList.remove("snap"), 260);
+    remember();
+  };
+  $("#drag").addEventListener("pointermove", move); $("#drag").addEventListener("pointerup", up); $("#drag").addEventListener("pointercancel", up);
+});
+$("#drag").addEventListener("dblclick", (e) => { if (!e.target.closest("button")) { pos = clamp(defaultPos()); W.classList.add("snap"); place(pos); setTimeout(() => W.classList.remove("snap"), 260); remember(); } });
+requestAnimationFrame(() => setOpen(open));
 loadLive(); setView("live"); poll();
 </script>
 </body>
