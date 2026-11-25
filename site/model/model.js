@@ -11,16 +11,31 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-19";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-20";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
 // ?look=real | painted: surface-texture comparison for Eric (Higgsfield textures in assets/tex/). Default = the white model.
-const LOOK = { white: 0, real: 1, painted: 2 }[Q.get("look")] ?? 2;   // Eric picked painted; ?look=white | real to compare
+const LOOK = { white: 0, real: 1, painted: 2, garden: 3 }[Q.get("look")] ?? 3;   // Eric: Kyoto spring garden, realistic + vibrant; ?look=white | real | painted to compare
+const GARDEN = LOOK === 3;
 const texL = new THREE.TextureLoader();
 const lookTex = (f) => { const t = texL.load(`assets/tex/${f}?v=${ASSET_V}`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTex("concrete.jpg") : null }, uWash: { value: LOOK === 2 ? lookTex("paint_wash.jpg") : null },
-  uPM: { value: 0 } };   // paint mix: 0 during the white intro, eased to 1 as the world builds (stage())
+  uPM: { value: 0 } };
+// Kyoto spring garden (Higgsfield z_image photo textures, assets/tex/g_*.jpg; made seamless in 3d/higgsfield/tex).
+// uGM eases 0 -> 1 as the world builds so the intro stays the white model.
+const GU = { uGM: { value: 0 }, uWaterY: { value: -1e4 }, uBldC: { value: new THREE.Vector2(-3, 1.5) },
+  uMoss: { value: GARDEN ? lookTex("g_moss.jpg") : null }, uStone: { value: GARDEN ? lookTex("g_stone.jpg") : null },
+  uGravel: { value: GARDEN ? lookTex("g_gravel.jpg") : null }, uGranite: { value: GARDEN ? lookTex("g_granite.jpg") : null } };
+const GARDEN_GLSL = `
+  uniform float uGM, uWaterY; uniform vec2 uBldC; uniform sampler2D uMoss, uStone, uGravel, uGranite;
+  vec3 gTex(sampler2D t, vec2 p){ return texture2D(t, p).rgb; }
+  vec3 gTri(sampler2D t, vec3 p, vec3 n, float k){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z;
+    return gTex(t, p.zy * k) * w.x + gTex(t, p.xz * k) * w.y + gTex(t, p.xy * k) * w.z; }
+  float gN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+    float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5), b = fract(sin(dot(i + vec2(1, 0), vec2(127.1, 311.7))) * 43758.5),
+          c = fract(sin(dot(i + vec2(0, 1), vec2(127.1, 311.7))) * 43758.5), d = fract(sin(dot(i + 1., vec2(127.1, 311.7))) * 43758.5);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }`;   // paint mix: 0 during the white intro, eased to 1 as the world builds (stage())
 // painted shading (per object, not a screen filter): light folded into 3 soft bands, shadows mauve/blue instead of
 // grey, a broken brushy band edge, a soft wash of colour, and no specular. Used by the building and the props.
 const PAINT_GLSL = `
@@ -102,6 +117,15 @@ const PAL = NIGHT ? {
   top: col(BOARDS[BOARD][0]), wall: col(BOARDS[BOARD][1]), skin: col(BOARDS[BOARD][2]), resin: col(0x9cc7c9),
   leaf: [0xa8b993, 0x98ad86, 0xb8c3a2], lichen: [0xa3ad7e, 0xb8b385, 0x91a275], pine: [0x86997e, 0x7c9177], trunk: col(0xcfbd9f),
 };
+if (GARDEN) Object.assign(PAL, NIGHT ? {
+  resin: col(0x24504a), leaf: [0x4b6e3c, 0x587a44, 0x3f6436], lichen: [0x7a3a32, 0x5f7a40, 0x9a7a86], pine: [0x2c4634, 0x34503a], trunk: col(0x4a3c30),
+} : {
+  resin: col(0x4f9a88),                                              // jade pond
+  leaf: [0x6fae3f, 0x84bd4c, 0x5c9c3a, 0x98c85a],                     // fresh spring greens
+  lichen: [0xc0432f, 0xe7b3c4, 0x8cc04a, 0xd8572f, 0xf0c6d2],         // Japanese maples (red), sakura (pink), a green maple
+  pine: [0x2f5e3a, 0x3a6c40, 0x275232],                               // black pines
+  trunk: col(0x5b4535),
+});
 scene.fog = new THREE.Fog(PAL.fog, 350, NIGHT ? 2200 : 3200);
 if (!Q.has("view")) { scene.fog.near = 170; scene.fog.far = NIGHT ? 700 : 900; }   // the world fades into haze beyond the frame
 
@@ -275,9 +299,46 @@ function cardMaterial(kind) {
     if (REAL) cardRealism(sh, kind);
     if (kind === "top" && !Q.has("nograss")) grassShader(sh);
     paintify(sh, 1, kind === "top" ? 0.03 : 0.06);
+    if (GARDEN) gardenCard(sh, kind);
   };
   m.customProgramCacheKey = () => "card_" + kind + REAL + LOOK;
+  if (GARDEN) { m.roughness = 0.97; }
   return m;
+}
+// garden ground: moss carpets where the grass mats lie, pale raked gravel on the rest, stream stones under the
+// water; card edges become stratified granite ledges (the cardboard layer lines go away with uGM).
+function gardenCard(sh, kind) {
+  Object.assign(sh.uniforms, GU);
+  const hasGrass = kind === "top" && !Q.has("nograss");
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\n" + GARDEN_GLSL)
+    .replace("#include <lights_physical_fragment>", `
+      if (uGM > .001) {
+        vec3 gn_ = normalize(cross(dFdx(vWp), dFdy(vWp)));
+        vec3 gc;
+        ${kind === "top" ? `
+          vec2 p = vWp.xz;
+          float brk = gN(p * .045) * .6 + gN(p * .17) * .4;                     // break up tiling
+          vec3 moss = gTex(uMoss, p / 6.5) * (.8 + .4 * gTex(uMoss, p / 37. + .31).g / .55);
+          moss *= mix(vec3(.92, 1.02, .9), vec3(1.08, 1.06, .86), brk);       // sunlit yellow-green vs shaded
+          vec3 grav = gTex(uGravel, p / 4.) * vec3(.98, .97, .94) * (.94 + .1 * brk);
+          // moss carpets everywhere; where no grass mat lies the moss is older and darker. Raked gravel only in a
+          // court around her building (a karesansui forecourt), with a soft mossy rim.
+          vec3 oldMoss = moss * vec3(.86, .9, .7) * (.92 + .2 * gN(p * .09));
+          ${hasGrass ? "moss = mix(oldMoss, moss, clamp(gGrass * 1.2, 0., 1.));" : ""}
+          vec2 cq = (p - uBldC) / vec2(26., 19.);
+          float court = 1. - smoothstep(.85, 1.05, length(cq) + .12 * (gN(p * .25) - .5));
+          gc = mix(moss, grav, court);
+          float wet = 1. - smoothstep(uWaterY - .2, uWaterY + 1.4, vWp.y);    // shore + pond bed: dark stream stones
+          gc = mix(gc, gTex(uGranite, p / 3.) * vec3(.5, .55, .52), wet);` : `
+          vec3 st = gTri(uStone, vWp, gn_, 1. / 7.);
+          float g = fract((vWp.y - uLvl0) / uStep + 1e-3);
+          st *= 1. - .12 * (1. - smoothstep(0., .1, g));                       // a soft ledge shadow under each layer
+          st = mix(st, st * vec3(.78, .9, .7), .35 * smoothstep(.75, 1., g) * gN(vWp.xz * .3 + vWp.y));   // moss creeping over the lip
+          gc = st * .92;`}
+        diffuseColor.rgb = mix(diffuseColor.rgb, gc, uGM);
+        roughnessFactor = mix(roughnessFactor, .97, uGM);
+      }
+      #include <lights_physical_fragment>`);
 }
 function meshFrom(pos, idx, nrm, mat, key) {
   const g = new THREE.BufferGeometry();
@@ -366,6 +427,7 @@ const TREE_MOVE = `
 
 function swayMaterial(isTrunk = false) {
   const m = REAL ? flockMaterial(0xffffff, isTrunk) : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+  if (GARDEN && m.sheen !== undefined) { m.sheen = isTrunk ? 0 : 0.25; m.sheenColor?.set(0xd8f0b0); }
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + TREE_VS)
@@ -408,7 +470,7 @@ TREES.forEach((t, k) => {
   if (TYPE && t.kind !== "pine") type = TYPE;
   const key = type + ":" + v; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(t);
 });
-const STEM = { dowel: PAL.trunk, twig: new THREE.Color(NIGHT ? 0x6d5a45 : 0x8a6f52), wire: new THREE.Color(NIGHT ? 0x7d6a4c : 0xa88a5a) };
+const STEM = GARDEN ? { dowel: PAL.trunk, twig: PAL.trunk, wire: PAL.trunk } : { dowel: PAL.trunk, twig: new THREE.Color(NIGHT ? 0x6d5a45 : 0x8a6f52), wire: new THREE.Color(NIGHT ? 0x7d6a4c : 0xa88a5a) };
 for (const [key, list] of groups) {
   const [type, v] = key.split(":"); const G = BUILD[type](+v);
   const crownMat = swayMaterial(); if (G.doubleSide) crownMat.side = THREE.DoubleSide;
@@ -508,7 +570,7 @@ bMat.onBeforeCompile = (sh) => {
         vec3 cc = tri(uConcrete, vBp, normalize(vBn), 1. / 4.5);
         diffuseColor.rgb = cc * (.97 + .06 * vPanel) * 1.04;
         diffuseColor.rgb *= 1. - .1 * smoothstep(1.5, 0., vBp.y - uBaseY);                     // damp foot, like real concrete
-      } else if (uLook > 1.5) {                                          // painted: warm cream plaster with a soft wash
+      } else if (uLook > 1.5 && uLook < 2.5) {                           // painted: warm cream plaster with a soft wash
         vec3 wsh = tri(uWash, vBp, normalize(vBn), 1. / 26.);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.97, .94, .88), wsh * vec3(1.02, .99, .95), .3) * (.985 + .03 * vPanel), uPM);
       }`)
@@ -632,14 +694,14 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
   shader: {
     name: "Resin",
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null },
-      uTime: { value: 0 }, tint: { value: PAL.resin }, night: { value: NIGHT ? 1 : 0 }, uPM: LOOK_U.uPM }]),
+      uTime: { value: 0 }, tint: { value: PAL.resin }, night: { value: NIGHT ? 1 : 0 }, uPM: LOOK_U.uPM, uGM: GU.uGM }]),
     vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
       #include <fog_pars_vertex>
       void main(){ vUv = textureMatrix * vec4(position,1.); vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz;
         vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, night, uPM; uniform vec3 tint; varying vec4 vUv; varying vec3 vW;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, night, uPM, uGM; uniform vec3 tint; varying vec4 vUv; varying vec3 vW;
       #include <fog_pars_fragment>
       void main(){
         vec2 p = vW.xz;
@@ -652,6 +714,11 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
         float F = .04 + .96 * pow(1. - max(dot(N, V), 0.), 5.);
         vec3 c = mix(tint * .85, refl, clamp(F * 1.1 + .2, 0., .9));
         float a = mix(.55, .92, F);                                   // see the stepped basin through the resin
+        if (uGM > .001) {                                             // garden pond: deep jade, reflections only at grazing angles
+          vec3 deep = mix(tint * .62, tint * 1.05, .5 + .5 * sin(p.x * .02 + p.y * .015));
+          vec3 gw = mix(deep, refl * vec3(.86, .97, .93), clamp(F * 1.3, 0., .75));
+          c = mix(c, gw, uGM); a = mix(a, mix(.82, .96, F), uGM);
+        }
         if (uPM > .001) {                                             // painted water: soft pale wash, blurred reflection tones in bands
           float lr = dot(refl, vec3(.33));
           vec3 pw = mix(vec3(.72, .82, .84), vec3(.93, .95, .92), floor(lr * 4. + .5 * fract(sin(dot(floor(p * .6), vec2(12.9, 78.2))) * 437.5)) / 4.);
@@ -666,12 +733,14 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
   },
 });
 resin.material.transparent = true; resin.material.fog = true;
+resin.material.uniforms.uGM = GU.uGM; resin.material.uniforms.uPM = LOOK_U.uPM;   // merge() cloned them; share the live ones
 resin.rotation.x = -Math.PI / 2;
 // centre the resin on the lowest ground near the eye (the lake)
 // water_y (-9) is a whole number of card steps, so the shoreline card tops sit exactly in the resin plane and the two
 // z-fight (the waterline flickers). Pour the resin 10 cm shy of that card top so the depth test always has a winner.
 const RESIN_Y = W.water_y - 0.1;
-resin.position.set((BOX[0] + BOX[1]) / 2, RESIN_Y, (BOX[2] + BOX[3]) / 2);   // the resin pour fills the board up to just under the waterline card
+resin.position.set((BOX[0] + BOX[1]) / 2, RESIN_Y, (BOX[2] + BOX[3]) / 2);
+GU.uWaterY.value = RESIN_Y;   // the resin pour fills the board up to just under the waterline card
 scene.add(resin);
 
 // shadows around the building / near ground
@@ -772,7 +841,21 @@ const ROCKS = Q.get("rocks") === "0" ? [] : [
 ];
 const rocks = new THREE.Group(); scene.add(rocks);
 const rockMat = new THREE.MeshStandardMaterial({ color: NIGHT ? 0x7f7b75 : 0xa8a195, roughness: 0.93, metalness: 0, flatShading: true, vertexColors: true });
-rockMat.onBeforeCompile = (sh) => paintify(sh, 1, 0.09); rockMat.customProgramCacheKey = () => "rock" + LOOK;
+rockMat.onBeforeCompile = (sh) => { paintify(sh, 1, 0.09); if (!GARDEN) return;
+  Object.assign(sh.uniforms, GU);
+  sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vGp;")
+    .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvGp = (modelMatrix * vec4(transformed, 1.)).xyz;");
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vGp;\n" + GARDEN_GLSL)
+    .replace("#include <lights_physical_fragment>", `
+      if (uGM > .001) {
+        vec3 n_ = normalize(cross(dFdx(vGp), dFdy(vGp)));
+        vec3 rc = gTri(uGranite, vGp, n_, 1. / 2.2) * vec3(.86, .87, .85);
+        rc = mix(rc, gTex(uMoss, vGp.xz / 2.) * .9, smoothstep(.55, .9, n_.y) * .7);   // moss on the tops, like garden stones
+        diffuseColor.rgb = mix(diffuseColor.rgb, rc, uGM);
+      }
+      #include <lights_physical_fragment>`);
+};
+rockMat.customProgramCacheKey = () => "rock" + LOOK;
 function rockGeo(seed) {
   const r = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(seed * 7919 + 13);
   const g = new THREE.IcosahedronGeometry(1, 1), P = g.attributes.position, key = new Map(), v = new THREE.Vector3();
@@ -875,7 +958,8 @@ function stage(b) {
   UB.uBuild.value = b; placeRocks(b); placeProps(b);
   // Eric: the intro stays the white "photographed model"; as the world is generated it all turns to soft paint
   if (FX) FX.setPaint(PAINT ? sm(0.3, 0.75, b) : 0);
-  LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0;   // painted surfaces arrive with the world; the intro stays the white model
+  LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0;
+  GU.uGM.value = GARDEN ? sm(0.3, 0.75, b) : 0;   // painted surfaces arrive with the world; the intro stays the white model
   const pe = sm(0, 0.06, b);
   plinth.visible = !DOWNCAM && pe > 0.001;
   plinth.scale.set(0.08 + 0.92 * pe, 1, 0.08 + 0.92 * pe);

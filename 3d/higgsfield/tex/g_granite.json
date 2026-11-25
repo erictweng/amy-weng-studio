@@ -1,0 +1,18 @@
+[
+  {
+    "created_at": "2026-11-25T03:03:06.182598Z",
+    "display_name": "Z Image",
+    "id": "db75afb9-ec23-4313-8436-df448737feff",
+    "job_type": "z_image",
+    "min_result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3Ma15AmrhRG4R2CC637Qa0nqGxD/hf_20261125_030306_db75afb9-ec23-4313-8436-df448737feff_min.webp",
+    "params": {
+      "aspect_ratio": "1:1",
+      "batch_size": 1,
+      "height": 2048,
+      "prompt": "Seamless tileable texture, flat orthographic photo of a smooth grey river boulder surface, speckled granite with subtle warm lichen spots, soft even daylight, no shadows, edge to edge, high detail, PBR albedo",
+      "width": 2048
+    },
+    "result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3Ma15AmrhRG4R2CC637Qa0nqGxD/hf_20261125_030306_db75afb9-ec23-4313-8436-df448737feff.png",
+    "status": "completed"
+  }
+]

@@ -1,0 +1,18 @@
+[
+  {
+    "created_at": "2026-11-25T03:02:25.259258Z",
+    "display_name": "Z Image",
+    "id": "7a7e45d1-e3c0-4014-99eb-a7f5238baa66",
+    "job_type": "z_image",
+    "min_result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3Ma15AmrhRG4R2CC637Qa0nqGxD/hf_20261125_030225_7a7e45d1-e3c0-4014-99eb-a7f5238baa66_min.webp",
+    "params": {
+      "aspect_ratio": "1:1",
+      "batch_size": 1,
+      "height": 2048,
+      "prompt": "Seamless tileable texture, flat orthographic photo of a natural weathered grey granite rock face with horizontal stratified layers, fine moss in the cracks, soft even daylight, no shadows, no perspective, edge to edge, high detail, PBR albedo",
+      "width": 2048
+    },
+    "result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3Ma15AmrhRG4R2CC637Qa0nqGxD/hf_20261125_030225_7a7e45d1-e3c0-4014-99eb-a7f5238baa66.png",
+    "status": "completed"
+  }
+]
