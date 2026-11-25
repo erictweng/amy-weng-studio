@@ -56,7 +56,7 @@ def allowed(x, z):
         a, b = LHJ["causeway"]["a"], LHJ["causeway"]["b"]
         if segd(x, z, a, b) < 14: return False
         d_, t_ = inland(x, z)
-        if d_ < 32: return False                                           # beach + dune
+        if d_ < 55: return False                                           # beach (40 m wide) + dune
         if d_ < 230 and abs(t_) < 200 and rng.random() > 0.06: return False   # the future town: only a few lone trees
     if abs(x) > 335 or abs(z) > 335: return False
     sd = BJ.get("sand")

@@ -7,14 +7,14 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-42";
-import { buildTree } from "./forest.js?v=c2-42";
-import { cragGeo } from "./crag.js?v=c2-42";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-42";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-42";
+import { BUILD, pickType } from "./trees.js?v=c2-45";
+import { buildTree } from "./forest.js?v=c2-45";
+import { cragGeo } from "./crag.js?v=c2-45";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-45";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-45";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-42";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-45";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -126,8 +126,10 @@ const GARDEN_GLSL = `
       vec3 rk = mix(granite * vec3(.86, .85, .84), itop, topK);
       // sand drifted up against the foot of the mound and over the low causeway stones (Eric: blend beach and rock)
       float drift = 1. - smoothstep(uWaterY + 1.5, uWaterY + 2.8, y + 1.2 * (gN(p * .18) - .5));
-      rk = mix(rk, sand, drift * step(-.2, sd0(p)));
+      float rampK = smoothstep(.9, .99, ie + .03 * gN(p * .3)) * smoothstep(-.3, .15, dot(normalize(p - ISL_C), vec2(.451, -.892)));   // the sand ramp up the back
+      rk = mix(rk, sand, max(drift, rampK) * step(-.2, sd0(p)));
       gc = mix(gc, rk, clamp(islK, 0., 1.));
+      gc = mix(gc, sand * (.97 + .06 * gN(p * .4)), rampK * (1. - smoothstep(1.6, 1.85, ie)) * (1. - clamp(islK, 0., 1.)));   // the ramp beyond the rock zone
       rockK = 0.;
     }
     return mix(gc, granite, rockK);

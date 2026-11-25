@@ -297,7 +297,13 @@ else {
   const segD = (x, z, [ax, az], [bx, bz]) => { const ux = bx - ax, uz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz))); return Math.hypot(x - ax - ux * t, z - az - uz * t); };
   const SAND = fs.existsSync(path.join(DIR, "bare.json")) ? JSON.parse(fs.readFileSync(path.join(DIR, "bare.json"))).sand : null;
   const SANDF = (x, z) => SAND ? 1 - sst((x - SAND[2]) * SAND[0] + (z - SAND[3]) * SAND[1], SAND[4] - 6 - SAND[5], SAND[4] - 6) : 1;   // grass mats stop short of the ragged sand line
-  const bareAt = (x, z) => BARE.reduce((m, [x0, x1, z0, z1, f]) => {
+  // lighthouse layout: no grass mats on the sand ramp up the back of the island (assets/lighthouse.json)
+  const LHJ = fs.existsSync(path.join(DIR, "lighthouse.json")) ? JSON.parse(fs.readFileSync(path.join(DIR, "lighthouse.json"))) : null;
+  const rampFree = (x, z) => { if (!LHJ) return 1; const [cx, cz] = LHJ.island.c, [hx, hz] = LHJ.island.h;
+    const e = Math.pow(Math.pow(Math.abs(x - cx) / hx, 4) + Math.pow(Math.abs(z - cz) / hz, 4), 0.25);
+    const r = Math.hypot(x - cx, z - cz) || 1, side = ((x - cx) * 0.451 + (z - cz) * -0.892) / r;
+    return 1 - sst(e, 0.86, 0.94) * sst(side, -0.4, -0.1) * (1 - sst(e, 1.8, 2)); };
+  const bareAt = (x, z) => rampFree(x, z) * BARE.reduce((m, [x0, x1, z0, z1, f]) => {
     const d = Math.max(x0 - x, x - x1, z0 - z, z - z1);          // < 0 inside the rectangle
     return m * sst(d, 0, f || 3);
   }, 1) * SANDF(x, z) * PATHS.reduce((m, [pts, hw]) => { let d = 1e9; for (let k = 0; k + 1 < pts.length; k++) d = Math.min(d, segD(x, z, pts[k], pts[k + 1])); return m * sst(d, hw, hw + 2); }, 1);

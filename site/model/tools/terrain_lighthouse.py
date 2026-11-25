@@ -33,7 +33,7 @@ PAD = -0.1
 BX, BZ = -3.9, 0.45
 SEA = np.array([-0.45, 0.89]); SEA /= np.linalg.norm(SEA)
 INL = -SEA
-SHORE_IN, SAND = 98.0, 20.0     # building -> beach waterline (inland); beach width
+SHORE_IN, SAND = 98.0, 40.0     # Eric: beach twice as wide     # building -> beach waterline (inland); beach width
 
 def noise(px, pz, f, seed):
     rng = np.random.default_rng(seed); g = rng.random((64, 64))
@@ -98,6 +98,11 @@ inl = ((X - IC[0]) * INL[0] + (Z - IC[1]) * INL[1]) / np.hypot(X - IC[0], Z - IC
 apron = SPIT_C + 0.9 - 2.8 * np.clip((e - 1.0) / 0.55, 0, 2) ** 2.2 + 0.6 * np.clip((1.06 - e) / 0.06, 0, 1)
 k_ap = np.clip((inl + 0.35) / 0.6, 0, 1)                     # sand banks on the beach-facing half, fading round the sides
 h = np.where((e > 0.97) & (e < 2.0), np.maximum(h, np.where(k_ap > 0, apron - (1 - k_ap) * 4, -1e9)), h)
+# Eric: a soft sand ramp up the back of the island: from the spit up to just under the rim, ~25 m long, easing in
+ramp_t = np.clip((e - 1.0) / 0.62, 0, 1)                     # 0 at the rim .. 1 out on the spit
+ramp = (PAD - 0.5) + (SPIT_C + 0.3 - (PAD - 0.5)) * (1 - (1 - ramp_t) ** 2) + 0.3 * (noise(X, Z, 1 / 11, 29) - .5)
+k_r = np.clip((inl + 0.1) / 0.45, 0, 1) ** 1.5
+h = np.where((e > 0.99) & (e < 1.7) & (k_r > 0), np.maximum(h, ramp - (1 - k_r) * 9), h)
 
 hmin, hmax = float(h.min()), float(h.max())
 q = np.round((h - hmin) / (hmax - hmin) * 65535).astype(np.uint16)
@@ -145,7 +150,7 @@ for k in range(int(L / 3.2)):
     for lane in (-1.6, 1.6):
         x, z = P + nrm * (lane + rng.uniform(-.3, .3))
         boulders.append([round(x, 2), round(top - 0.55, 2), round(z, 2), round(rng.uniform(2.8, 3.4), 2), 0.9, round(rng.uniform(2.6, 3.2), 2), int(rng.uniform(0, 360)), int(rng.integers(42, 46))])
-boulders = [b for b in boulders if b[1] + b[4] > Hg(b[0], b[2]) + 0.3]           # drop stones buried in the new sand
+boulders = [b for b in boulders if b[1] + b[4] > Hg(b[0], b[2]) + 0.6]           # drop stones buried in the new sand
 spray = [p for p in spray if Hg(p[0], p[1]) < WATER - 0.6]                       # waves only break where there's water
 print("boulders", len(boulders), "spray sites", len(spray))
 LH = {"note": "lighthouse layout, written by tools/terrain_lighthouse.py (shapes the page shares)", "boulders": boulders, "spray": spray,
