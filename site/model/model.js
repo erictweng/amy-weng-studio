@@ -11,10 +11,10 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-15";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-16";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
-const PAINT = Q.get("paint") !== "0";                                // ?paint=0: the old look all the way through
+const PAINT = Q.get("paint") === "1";                                // off by default (Eric: looked ugly); ?paint=1 to see it
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
 const canvas = document.getElementById("c");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
