@@ -54,5 +54,14 @@
    1.6
   ]
  ],
- "note2": "rects 2-3: the forecourt terrace and the granite crag (Eric: forecourt + crag, 2026-11-24); paths: [[points x,z], half-width m] = the path to the beach. Same shapes as coastGround() in model.js."
+ "note2": "rects 2-3: the forecourt terrace and the granite crag (Eric: forecourt + crag, 2026-11-24); paths: [[points x,z], half-width m] = the path to the beach. Same shapes as coastGround() in model.js.",
+ "sand": [
+  -0.451,
+  0.892,
+  -3.9,
+  0.45,
+  -34,
+  6
+ ],
+ "note3": "sand: [dir x, dir z, origin x, origin z, cut m, feather m]: no grass mats seaward of the sand line (Eric: building on sand). The terrace rect/paths stay for ?sand=0."
 }

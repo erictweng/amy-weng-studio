@@ -13,7 +13,7 @@ import { cragGeo } from "./crag.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-34";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-36";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -27,6 +27,7 @@ const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTe
   uPM: { value: 0 } };
 // Kyoto spring garden (Higgsfield z_image photo textures, assets/tex/g_*.jpg; made seamless in 3d/higgsfield/tex).
 // uGM eases 0 -> 1 as the world builds so the intro stays the white model.
+const BIGSAND = COAST && Q.get("sand") !== "0", SAND_CUT = +(Q.get("sandcut") ?? -34);   // see coastGround()
 const GU = { uGM: { value: 0 }, uWaterY: { value: -1e4 }, uTimeG: { value: 0 }, tSeaD: { value: null }, uBldC: { value: new THREE.Vector2(-3, 1.5) },
   // coast (Artlist Z-Image Turbo, 3d/artlist/coast_prompt.md): grass / granite / path / granite in the same slots + sand, ice plant
   uMoss: { value: GARDEN ? lookTex(COAST ? "c_grass.jpg" : "g_moss.jpg") : null }, uStone: { value: GARDEN ? lookTex(COAST ? "c_granite.jpg" : "g_stone.jpg") : null },
@@ -36,6 +37,7 @@ const GARDEN_GLSL = `
   uniform float uGM, uWaterY, uTimeG; uniform vec2 uBldC; uniform sampler2D tSeaD;
   // continuous depth below the water line (m; negative on land), from the baked heightmap: the card tops are flat
   // 0.75 m steps, so the swash can't use the card height
+  const float BIGSAND = ${BIGSAND ? "1." : "0."}, SAND_CUT = ${SAND_CUT.toFixed(1)};
   float seaD(vec2 p){ vec2 t = (p + 400.) / 800.; return texture2D(tSeaD, clamp(t, 0., 1.)).r * 14. - 2.; } uniform sampler2D uMoss, uStone, uGravel, uGranite, uSand, uIce;
   vec3 gTex(sampler2D t, vec2 p){ return texture2D(t, p).rgb; }
   vec3 gTri(sampler2D t, vec3 p, vec3 n, float k){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z;
@@ -69,13 +71,31 @@ const GARDEN_GLSL = `
     dP += .35 * (gN(p * .21) - .5);
     float planting = (1. - smoothstep(2.2 + 2.5 * gN(p * .09), 3.4 + 2.5 * gN(p * .09), sdT)) * step(0., sdT) * smoothstep(1.4, 2.6, dP);
     vec3 shrub = gTex(uIce, q / 2.2) * vec3(.62, .78, .6) * (.8 + .4 * gN(p * .6));
-    gc = mix(gc, shrub, planting * .9);
+    if (BIGSAND < .5) gc = mix(gc, shrub, planting * .9);
     vec3 dg = mix(gTex(uGravel, q / 3.5) * vec3(.97, .93, .86), gTex(uGranite, q / 5.) * vec3(.95, .93, .9), .45) * (.93 + .14 * brk);   // pale granite gravel
     float court = 1. - smoothstep(-.06, .06, sdT);
-    gc = mix(gc, dg, max(court, 1. - smoothstep(1.05, 1.35, dP)));
-    gc = mix(gc, vec3(.29, .2, .14), (1. - smoothstep(.1, .24, abs(sdT + .12))) * smoothstep(1.2, 1.6, dP));   // steel edge
+    if (BIGSAND < .5) {
+      gc = mix(gc, dg, max(court, 1. - smoothstep(1.05, 1.35, dP)));
+      gc = mix(gc, vec3(.29, .2, .14), (1. - smoothstep(.1, .24, abs(sdT + .12))) * smoothstep(1.2, 1.6, dP));   // steel edge
+    }
     float sandK = 1. - smoothstep(uWaterY + 1.3, uWaterY + 2.3 + .8 * gN(p * .05), y);
     vec3 sand = gTex(uSand, q / 4.) * (.96 + .08 * gN(p * .3));
+    // Eric: the beach runs all the way up and past her building (it stands on sand); the sand ends in a ragged line
+    // ~SAND_CUT m inland of it (along the sea direction), with dune grass / ice plant tufts thickening toward that edge.
+    // Same line in assets/bare.json "sand" (no grass mats, no trees). ?sand=0 = the old terrace + path.
+    float sIn = dot(p - vec2(-3.9, .45), vec2(-.451, .892));
+    float sEdge = SAND_CUT + 7. * (gN(p * .03) - .5) + 3. * (gN(p * .11 + 3.) - .5);
+    float duneK = BIGSAND * smoothstep(sEdge - 2.5, sEdge + 2.5, sIn);
+    vec3 dry = gTex(uSand, q / 4.) * vec3(1.05, 1.03, .99) * (.95 + .08 * gN(p * .3));
+    dry *= .98 + .035 * smoothstep(.3, .7, gN(vec2(dot(p, vec2(.892, .451)) * .55, dot(p, vec2(-.451, .892)) * .12)));   // soft wind ripples
+    float clear = smoothstep(1.5, 5., sdT);                                       // keep the ground round the building clean
+    // dune grass: small clumps (a few m), thick just inside the edge, a scatter further out; no flat mats (read as blobs)
+    float tuft = smoothstep(.6, .72, gN(p * .45) * .55 + gN(p * 1.6) * .45) * (.35 + .65 * (1. - smoothstep(sEdge + 1., sEdge + 18., sIn))) * smoothstep(.3, .55, gN(p * .07 + 5.)) * clear;
+    float mats = 0.;
+    vec3 dune = gTex(uMoss, q / 3.) * vec3(1.02, .98, .74);                        // dry dune grass
+    dry = mix(dry, dune * (.8 + .3 * gN(p * 3.)), tuft * .8);
+    dry = mix(dry, gTex(uIce, q / 3.) * 1.05, mats * .9);
+    gc = mix(gc, dry, duneK);
     // swash: each wave's thin sheet of water runs up the sand and slides back, leaving a dark wet band and a lace of foam
     float D = seaD(p);                                  // > 0 under water
     float sw = sin(uTimeG * .75 + gN(p * .02) * 6.) * .5 + .5;

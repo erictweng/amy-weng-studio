@@ -47,6 +47,8 @@ def segd(x, z, a, b):
     return math.hypot(x - a[0] - ux * t, z - a[1] - uz * t)
 def allowed(x, z):
     if abs(x) > 335 or abs(z) > 335: return False
+    sd = BJ.get("sand")
+    if sd and (x - sd[2]) * sd[0] + (z - sd[3]) * sd[1] > sd[4] - 7: return False   # nothing on the sand (Eric: building on sand)
     if (x - BX) * SEA[0] + (z - BZ) * SEA[1] > 40: return False          # nothing seaward of the bluff
     if H(x, z) < W["water_y"] + 7.0: return False                          # off the beach and the ice-plant rise
     for r in rects:
@@ -75,7 +77,7 @@ for _ in range(60000):
     if not near_ok(x, z, spacing): continue
     s = (x - BX) * SEA[0] + (z - BZ) * SEA[1]
     S = FS(x, z) + 0.12 * (rng.random() - 0.5)
-    if s > 10 or (s > -15 and rng.random() < 0.6): sp = "cypress"
+    if s > -55 and rng.random() < 0.55: sp = "cypress"       # wind-shaped cypress line the dune edge
     elif S < 0.26: sp = "oak"
     elif S < 0.52: sp = "pine"
     elif S < 0.7 or s > -90: sp = "fir"

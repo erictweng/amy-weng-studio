@@ -295,10 +295,12 @@ else {
   const BARE = fs.existsSync(path.join(DIR, "bare.json")) ? JSON.parse(fs.readFileSync(path.join(DIR, "bare.json"))).rects || [] : [];
   const PATHS = fs.existsSync(path.join(DIR, "bare.json")) ? JSON.parse(fs.readFileSync(path.join(DIR, "bare.json"))).paths || [] : [];
   const segD = (x, z, [ax, az], [bx, bz]) => { const ux = bx - ax, uz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz))); return Math.hypot(x - ax - ux * t, z - az - uz * t); };
+  const SAND = fs.existsSync(path.join(DIR, "bare.json")) ? JSON.parse(fs.readFileSync(path.join(DIR, "bare.json"))).sand : null;
+  const SANDF = (x, z) => SAND ? 1 - sst((x - SAND[2]) * SAND[0] + (z - SAND[3]) * SAND[1], SAND[4] - 6 - SAND[5], SAND[4] - 6) : 1;   // grass mats stop short of the ragged sand line
   const bareAt = (x, z) => BARE.reduce((m, [x0, x1, z0, z1, f]) => {
     const d = Math.max(x0 - x, x - x1, z0 - z, z - z1);          // < 0 inside the rectangle
     return m * sst(d, 0, f || 3);
-  }, 1) * PATHS.reduce((m, [pts, hw]) => { let d = 1e9; for (let k = 0; k + 1 < pts.length; k++) d = Math.min(d, segD(x, z, pts[k], pts[k + 1])); return m * sst(d, hw, hw + 2); }, 1);
+  }, 1) * SANDF(x, z) * PATHS.reduce((m, [pts, hw]) => { let d = 1e9; for (let k = 0; k + 1 < pts.length; k++) d = Math.min(d, segD(x, z, pts[k], pts[k + 1])); return m * sst(d, hw, hw + 2); }, 1);
   const GN = 512, sx = (BOX[1] - BOX[0]) / GN, sz = (BOX[3] - BOX[2]) / GN, hh = new Float32Array(GN * GN), gm = new Float32Array(GN * GN);
   for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) hh[j * GN + i] = hAt(BOX[0] + (i + 0.5) * sx, BOX[2] + (j + 0.5) * sz);
   const rr = Math.max(1, Math.round(7 / sx));
