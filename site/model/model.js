@@ -7,13 +7,14 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-37";
-import { buildTree } from "./forest.js?v=c2-37";
-import { cragGeo } from "./crag.js?v=c2-37";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-37";
+import { BUILD, pickType } from "./trees.js?v=c2-40";
+import { buildTree } from "./forest.js?v=c2-40";
+import { cragGeo } from "./crag.js?v=c2-40";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-40";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-40";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-37";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-40";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -27,7 +28,11 @@ const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTe
   uPM: { value: 0 } };
 // Kyoto spring garden (Higgsfield z_image photo textures, assets/tex/g_*.jpg; made seamless in 3d/higgsfield/tex).
 // uGM eases 0 -> 1 as the world builds so the intro stays the white model.
-const BIGSAND = COAST && Q.get("sand") !== "0", SAND_CUT = +(Q.get("sandcut") ?? -34);   // see coastGround()
+// lighthouse layout (Eric: her building on a big rock out in the water, a lighthouse beside it, a boulder causeway to
+// the beach, waves breaking on the rocks; inland kept open for a town later). assets/lighthouse.json from
+// tools/terrain_lighthouse.py. ?lh=0 ignores it (the terrain itself is the island either way).
+const LHJ = COAST && Q.get("lh") !== "0" ? await fetch("assets/lighthouse.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+const BIGSAND = COAST && Q.get("sand") === "1", SAND_CUT = +(Q.get("sandcut") ?? -34);   // see coastGround()
 const GU = { uGM: { value: 0 }, uWaterY: { value: -1e4 }, uTimeG: { value: 0 }, tSeaD: { value: null }, uBldC: { value: new THREE.Vector2(-3, 1.5) },
   // coast (Artlist Z-Image Turbo, 3d/artlist/coast_prompt.md): grass / granite / path / granite in the same slots + sand, ice plant
   uMoss: { value: GARDEN ? lookTex(COAST ? "c_grass.jpg" : "g_moss.jpg") : null }, uStone: { value: GARDEN ? lookTex(COAST ? "c_granite.jpg" : "g_stone.jpg") : null },
@@ -37,7 +42,9 @@ const GARDEN_GLSL = `
   uniform float uGM, uWaterY, uTimeG; uniform vec2 uBldC; uniform sampler2D tSeaD;
   // continuous depth below the water line (m; negative on land), from the baked heightmap: the card tops are flat
   // 0.75 m steps, so the swash can't use the card height
-  const float BIGSAND = ${BIGSAND ? "1." : "0."}, SAND_CUT = ${SAND_CUT.toFixed(1)};
+  const float BIGSAND = ${BIGSAND ? "1." : "0."}, SAND_CUT = ${SAND_CUT.toFixed(1)}, LHM = ${LHJ ? "1." : "0."};
+  const vec2 ISL_C = vec2(${LHJ ? LHJ.island.c.map((v) => v.toFixed(2)).join(", ") : "0., 0."}), ISL_H = vec2(${LHJ ? LHJ.island.h.map((v) => v.toFixed(2)).join(", ") : "1., 1."});
+  const vec2 CW_A = vec2(${LHJ ? LHJ.causeway.a.join(", ") : "0., 0."}), CW_B = vec2(${LHJ ? LHJ.causeway.b.join(", ") : "1., 1."});
   float seaD(vec2 p){ vec2 t = (p + 400.) / 800.; return texture2D(tSeaD, clamp(t, 0., 1.)).r * 14. - 2.; } uniform sampler2D uMoss, uStone, uGravel, uGranite, uSand, uIce;
   vec3 gTex(sampler2D t, vec2 p){ return texture2D(t, p).rgb; }
   vec3 gTri(sampler2D t, vec3 p, vec3 n, float k){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z;
@@ -71,10 +78,10 @@ const GARDEN_GLSL = `
     dP += .35 * (gN(p * .21) - .5);
     float planting = (1. - smoothstep(2.2 + 2.5 * gN(p * .09), 3.4 + 2.5 * gN(p * .09), sdT)) * step(0., sdT) * smoothstep(1.4, 2.6, dP);
     vec3 shrub = gTex(uIce, q / 2.2) * vec3(.62, .78, .6) * (.8 + .4 * gN(p * .6));
-    if (BIGSAND < .5) gc = mix(gc, shrub, planting * .9);
+    if (BIGSAND < .5 && LHM < .5) gc = mix(gc, shrub, planting * .9);
     vec3 dg = mix(gTex(uGravel, q / 3.5) * vec3(.97, .93, .86), gTex(uGranite, q / 5.) * vec3(.95, .93, .9), .45) * (.93 + .14 * brk);   // pale granite gravel
     float court = 1. - smoothstep(-.06, .06, sdT);
-    if (BIGSAND < .5) {
+    if (BIGSAND < .5 && LHM < .5) {
       gc = mix(gc, dg, max(court, 1. - smoothstep(1.05, 1.35, dP)));
       gc = mix(gc, vec3(.29, .2, .14), (1. - smoothstep(.1, .24, abs(sdT + .12))) * smoothstep(1.2, 1.6, dP));   // steel edge
     }
@@ -105,7 +112,22 @@ const GARDEN_GLSL = `
     float lace = smoothstep(.1, 0., abs(D - reach)) * smoothstep(.4, .7, gN(p * 1.3 + uTimeG * .2) * .6 + gN(p * 5.1) * .4);
     sand = mix(sand, vec3(.95, .96, .94), lace * .8);
     gc = mix(gc, sand, sandK);
-    return mix(gc, gTex(uGranite, q / 4.) * vec3(1.02, .98, .93), rockK);
+    vec3 granite = gTex(uGranite, q / 4.) * vec3(1.02, .98, .93);
+    if (LHM > .5) {
+      // the island: granite, with turf and ice plant in the hollows of its top; the cliffs and the causeway bare rock
+      vec2 iq = abs(p - ISL_C) / ISL_H; float ie = pow(pow(iq.x, 4.) + pow(iq.y, 4.), .25);
+      vec2 ab = CW_B - CW_A; float cd = length(p - CW_A - ab * clamp(dot(p - CW_A, ab) / dot(ab, ab), 0., 1.));
+      float islK = (1. - smoothstep(1.12, 1.3, ie)) + (1. - smoothstep(5., 7., cd)) * (1. - smoothstep(uWaterY + .8, uWaterY + 1.8, y) * step(1.3, ie) * 0.);
+      float topK = smoothstep(-1.4, -.6, y) * (1. - smoothstep(.9, 1.02, ie + .05 * gN(p * .2)));
+      float turf = smoothstep(.45, .62, gN(p * .08) * .6 + gN(p * .31) * .4 + .25 * (1. - smoothstep(.55, .95, ie)));
+      vec3 itop = mix(granite * (.9 + .15 * gN(p * .5)), grass * vec3(.95, 1., .85), turf);
+      itop = mix(itop, gTex(uIce, q / 3.) * 1.05, smoothstep(.62, .7, gN(p * .12 + 9.)) * smoothstep(.7, .95, ie));
+      vec3 rk = mix(granite * vec3(.86, .85, .84), itop, topK);
+      rk *= mix(.62, 1., smoothstep(uWaterY - .2, uWaterY + 1.2, y) + (1. - smoothstep(1.1, 1.3, ie)) * 0. + step(1.3, ie));   // wet dark rock at the island's waterline
+      gc = mix(gc, rk, clamp(islK, 0., 1.) * smoothstep(uWaterY - 3., uWaterY - .5, y + 2.));
+      rockK = 0.;
+    }
+    return mix(gc, granite, rockK);
   }`;   // paint mix: 0 during the white intro, eased to 1 as the world builds (stage())
 // painted shading (per object, not a screen filter): light folded into 3 soft bands, shadows mauve/blue instead of
 // grey, a broken brushy band edge, a soft wash of colour, and no specular. Used by the building and the props.
@@ -943,7 +965,7 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
           float foamTex = smoothstep(.35, .75, on(p * vec2(1.6, 1.1) + uTime * .3) * .6 + on(p * 4.3 - uTime * .2) * .4);
           float foam = band * breakZone * (.55 + .45 * foamTex);
           foam += smoothstep(.9, .1, D) * smoothstep(-.3, .1, D) * (.35 + .4 * foamTex) * (.6 + .4 * sin(uTime * .9 + D * 3.));   // broken white water at the edge
-          foam += smoothstep(.8, .95, on(p * .35 + uTime * .05)) * smoothstep(3., 8., D) * .12;   // a few whitecaps offshore
+          foam += smoothstep(.93, .99, on(p * .22 + uTime * .05)) * smoothstep(.55, .8, on(p * 1.4 - uTime * .1)) * smoothstep(3., 8., D) * .1;   // rare small whitecaps offshore
           oc = mix(oc, vec3(.96, .97, .95), clamp(foam, 0., 1.) * (1. - .7 * night));
           float aw = mix(.6, 1., smoothstep(.2, 2.2, D));                       // see the sand through the shallows only
           aw = max(aw, clamp(foam, 0., 1.)); aw = mix(aw, 1., Fw * .5);
@@ -1137,7 +1159,42 @@ CRAGS.forEach(([x, z, w, h, d, turn, seed, yo, boxy, rough], i) => {
   m.castShadow = m.receiveShadow = true; rocks.add(m);
   rockBorn.push(0.42 + 0.01 * i);
 });
+// ---- lighthouse layout: boulders (instanced, a few shapes), the lighthouse tower, wave spray
+const lh = new THREE.Group(); scene.add(lh);
+let lhTower = null, spray = null;
+if (LHJ) {
+  const bMat = new THREE.MeshStandardMaterial({ color: NIGHT ? 0x7f7b75 : 0xa8a195, roughness: 0.9, metalness: 0, vertexColors: true });
+  bMat.onBeforeCompile = (sh) => { rockMat.onBeforeCompile(sh);
+    sh.vertexShader = sh.vertexShader.replace("vGp = (modelMatrix * vec4(transformed, 1.)).xyz;", "vGp = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;"); };
+  bMat.customProgramCacheKey = () => "boulder" + LOOK;
+  const bySeed = new Map();
+  for (const b of LHJ.boulders) { if (!bySeed.has(b[7])) bySeed.set(b[7], []); bySeed.get(b[7]).push(b); }
+  const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  for (const [seed, list] of bySeed) {
+    const flat = seed >= 42;                                         // the causeway's walkway stones: flat tops
+    const geo = cragGeo(seed, { detail: PHONE ? 4 : 6, boxy: flat ? 0.3 : 0.5, rough: flat ? 0.35 : 0.8 });
+    const im = new THREE.InstancedMesh(geo, bMat, list.length);
+    list.forEach(([x, y, z, w, h, d, turn], i) => {
+      qq.setFromAxisAngle(up, THREE.MathUtils.degToRad(turn)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler((Math.sin(i * 7.1) * 0.12) * (flat ? 0.3 : 1), 0, Math.cos(i * 3.3) * 0.12 * (flat ? 0.3 : 1))));
+      im.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, z), qq, new THREE.Vector3(w, h, d)));
+    });
+    im.castShadow = im.receiveShadow = true; lh.add(im);
+  }
+  lhTower = buildLighthouse({ night: NIGHT });
+  lhTower.position.set(LHJ.lighthouse[0], snap(hdr.bldY) - 0.3, LHJ.lighthouse[1]); lhTower.rotation.y = 0.6;
+  lhTower.userData.y0 = lhTower.position.y; lh.add(lhTower);
+  if (Q.get("spray") !== "0") { spray = buildSpray(LHJ.spray, W.water_y - 0.1, GU, { phone: PHONE }); spray.material.uniforms.uNight.value = NIGHT ? 1 : 0; scene.add(spray); }
+  lh.userData.y0 = 0;
+}
+function placeLH(b) {                                                // rocks come up with the world, the tower right after
+  if (!LHJ) return;
+  const e = THREE.MathUtils.smoothstep(b, 0.38, 0.5);
+  lh.visible = e > 0.001; lh.position.y = -(1 - e) * 6;
+  if (lhTower) { const k = THREE.MathUtils.smoothstep(b, 0.48, 0.56); lhTower.visible = k > 0.001; lhTower.scale.set(1, Math.max(k, 1e-3), 1); }
+  if (spray) { spray.visible = b > 0.5; spray.material.uniforms.uPx.value = renderer.getPixelRatio(); }
+}
 function placeRocks(b) {
+  placeLH(b);
   rocks.children.forEach((m, i) => {
     const k = THREE.MathUtils.clamp((b - rockBorn[i]) / 0.04, 0, 1), e = k * k * (3 - 2 * k);
     m.visible = k > 0.001; m.scale.copy(m.userData.s).multiplyScalar(Math.max(e, 1e-3));

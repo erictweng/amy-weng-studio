@@ -45,7 +45,19 @@ SEA = np.array([-0.45, 0.89]); SEA /= np.linalg.norm(SEA)
 def segd(x, z, a, b):
     ux, uz = b[0] - a[0], b[1] - a[1]; t = min(1, max(0, ((x - a[0]) * ux + (z - a[1]) * uz) / (ux * ux + uz * uz)))
     return math.hypot(x - a[0] - ux * t, z - a[1] - uz * t)
+LHJ = json.loads((A / "lighthouse.json").read_text()) if (A / "lighthouse.json").exists() else None
+def inland(x, z):                             # lighthouse layout: (distance inland of the beach waterline, along-shore)
+    s_ = (x - BX) * SEA[0] + (z - BZ) * SEA[1]; t_ = -(x - BX) * SEA[1] + (z - BZ) * SEA[0]
+    return -LHJ["shore_in"] + 10 * math.sin(t_ / 110) + 4 * math.sin(t_ / 41 + 1.3) - s_, t_
 def allowed(x, z):
+    if LHJ:
+        ic, ih = LHJ["island"]["c"], LHJ["island"]["h"]
+        if ((abs(x - ic[0]) / ih[0]) ** 4 + (abs(z - ic[1]) / ih[1]) ** 4) ** 0.25 < 1.25: return False   # the island (fixed trees only)
+        a, b = LHJ["causeway"]["a"], LHJ["causeway"]["b"]
+        if segd(x, z, a, b) < 14: return False
+        d_, t_ = inland(x, z)
+        if d_ < 32: return False                                           # beach + dune
+        if d_ < 230 and abs(t_) < 200 and rng.random() > 0.06: return False   # the future town: only a few lone trees
     if abs(x) > 335 or abs(z) > 335: return False
     sd = BJ.get("sand")
     if sd and (x - sd[2]) * sd[0] + (z - sd[3]) * sd[1] > sd[4] - 7: return False   # nothing on the sand (Eric: building on sand)
@@ -77,7 +89,7 @@ for _ in range(60000):
     if not near_ok(x, z, spacing): continue
     s = (x - BX) * SEA[0] + (z - BZ) * SEA[1]
     S = FS(x, z) + 0.12 * (rng.random() - 0.5)
-    if s > -55 and rng.random() < 0.55: sp = "cypress"       # wind-shaped cypress line the dune edge
+    if (LHJ and inland(x, z)[0] < 60 and rng.random() < 0.6) or (not LHJ and s > -55 and rng.random() < 0.55): sp = "cypress"   # wind-shaped cypress by the shore
     elif S < 0.26: sp = "oak"
     elif S < 0.52: sp = "pine"
     elif S < 0.7 or s > -90: sp = "fir"
@@ -86,6 +98,9 @@ for _ in range(60000):
     trees.append({"x": round(x, 2), "y": round(H(x, z), 2), "z": round(z, 2), "h": round(hh, 1), "r": round(spacing / 2, 2),
                   "kind": "leafy" if sp == "oak" else "pine", "sp": sp})
     grid.setdefault((int(x // CELL), int(z // CELL)), []).append((x, z, spacing))
+if LHJ:                                       # a few wind-shaped cypress on the island rim, clear of the building's sweep
+    for x, z, hh in ((-44, -14, 11), (-40, 14, 9), (30, -22, 10), (-20, -27, 8)):
+        trees.append({"x": x, "y": round(H(x, z), 2), "z": z, "h": hh, "r": 4, "kind": "pine", "sp": "cypress", "fixed": True})
 W["trees"] = trees
 (A / "world.json").write_text(json.dumps(W))
 print("trees", len(trees), dict(collections.Counter(t["sp"] for t in trees)), "h", min(t["h"] for t in trees), max(t["h"] for t in trees))
