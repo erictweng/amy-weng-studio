@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-72";
-import { buildTree } from "./forest.js?v=c2-72";
-import { cragGeo } from "./crag.js?v=c2-72";
-import { slabGeo } from "./ledge.js?v=c2-72";
-import { buildCottage } from "./cottage.js?v=c2-72";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-72";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-72";
+import { BUILD, pickType } from "./trees.js?v=c2-73";
+import { buildTree } from "./forest.js?v=c2-73";
+import { cragGeo } from "./crag.js?v=c2-73";
+import { slabGeo } from "./ledge.js?v=c2-73";
+import { buildCottage } from "./cottage.js?v=c2-73";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-73";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-73";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-72";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-73";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -1260,7 +1260,7 @@ sunL.target.position.copy(bC); sunL.position.copy(bC).addScaledVector(NIGHT ? ne
 
 const AO_EXTRA = [];                                                // alpha-cut cards (grass tufts): the AO pass would see them as solid quads
 const aoSkip = COAST ? [sky, sky] : [resin, sky];   // the ocean is opaque: AO must see its surface, not the stepped seabed under it (dark contour lines)
-const FX = REAL ? setupRealism({ renderer, scene, camera, night: NIGHT, phone: PHONE, skipInAO: aoSkip, aoScale: +(Q.get("aores") ?? (HJ ? 0.5 : 1)), aoSamples: +(Q.get("aosamp") ?? (HJ ? 8 : 16)), msaa: +(Q.get("msaa") ?? (HJ ? 0 : 4)) }) : null;
+const FX = REAL ? setupRealism({ renderer, scene, camera, night: NIGHT, phone: PHONE, skipInAO: aoSkip, aoScale: +(Q.get("aores") ?? (HJ || FLAT ? 0.5 : 1)), aoSamples: +(Q.get("aosamp") ?? (HJ || FLAT ? 8 : 16)), msaa: +(Q.get("msaa") ?? (HJ || FLAT ? 0 : 4)) }) : null;
 const FOCUS = Q.get("view") === "over" ? new THREE.Vector3(20, -10, -5) : bC.clone().lerp(new THREE.Vector3(30, 5, 10), 0.5).lerp(EYE, 0.1);              // focus just in front of the building, like a macro shot of it
 const BAND = Q.get("view") === "over" ? 0.22 : 0.2;
 if (FX) { FX.focusOn(FOCUS, BAND); addEventListener("resize", () => FX.focusOn(FOCUS, BAND)); }
