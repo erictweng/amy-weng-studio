@@ -12,9 +12,9 @@ Rules
 - Trees are NOT generated in phase 1. Water is NOT touched until phase 3.
 
 ## Phase 0: Artlist connection
-- [ ] `hermes mcp add artlist --url https://mcp.artlist.io/mcp --auth oauth` (started; waiting for Eric's sign-in).
-- [ ] After sign-in, restart/reload so `mcp_artlist_*` tools appear; list tools; find image, image→3D / text→3D, and the credit-balance call.
-- [ ] Test with one cheap image and confirm the file downloads to `3d/artlist/`.
+- [x] Artlist MCP lives in Claude Code (Hermes OAuth client is rejected by Artlist). Drive it with `claude -p ... --allowedTools "mcp__artlist__*"`. Connected 2026-11-24, plan AI Suite 16500.
+- [x] 51 tools: generate_image, generate_3d_model (GLB, quality low/medium/high), get_generation_cost, get_balance, download_generation, ...; every generate needs a cost quote + confirmCost.
+- [x] Test: Z-Image Turbo 2K, 40 credits, downloaded to `3d/artlist/test_dry_grass.png`.
 
 ## Phase 1: Landscape (ground, ledges, rocks, light)
 Textures (Artlist image model, seamless, flat top-down, no shadows; made tileable like `3d/higgsfield/tex`):
