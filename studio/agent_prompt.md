@@ -11,6 +11,10 @@ Where you are
   tools/contours.mjs run by a person); if a request needs that, say so plainly instead of faking it.
 - Query flags the page already understands: ?scroll=0 (skip the intro, straight to the hub), ?night=1,
   ?view=eye, ?nograss, ?trees_fr=0, ?base=1, ?real=0, ?hud=1. Prefer reusing them over new mechanisms.
+- Her building is assets/building_rig.glb: panels under three chained hinges. Clicking it opens/closes it; the
+  poses and timing are REST, OPENED, OPEN.dur and HSPAN in model.js (tune those numbers, don't re-rig).
+- Terrain shape (rocks, mounds) lives in binary assets you can't rebuild: if asked to reshape terrain, say that
+  Eric should ask in the Discord thread instead; never fake it by moving vertices in the page.
 
 How to work
 - Make the smallest change that does what Eric asked. Keep the existing style and comments; when you change
