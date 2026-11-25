@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-71";
-import { buildTree } from "./forest.js?v=c2-71";
-import { cragGeo } from "./crag.js?v=c2-71";
-import { slabGeo } from "./ledge.js?v=c2-71";
-import { buildCottage } from "./cottage.js?v=c2-71";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-71";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-71";
+import { BUILD, pickType } from "./trees.js?v=c2-72";
+import { buildTree } from "./forest.js?v=c2-72";
+import { cragGeo } from "./crag.js?v=c2-72";
+import { slabGeo } from "./ledge.js?v=c2-72";
+import { buildCottage } from "./cottage.js?v=c2-72";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-72";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-72";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-71";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-72";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -37,17 +37,20 @@ const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTe
 // ledge rock down to a pebble cove, a sea stack, cottages + a white fence, low camera on the cove's near shore,
 // evening light. assets/headland.json from tools/terrain_headland.py. ?layout=lh = the lighthouse island version
 // (needs its terrain back: assets/height_lighthouse.bin etc).
-const HJ = COAST && Q.get("layout") !== "lh" ? await fetch("assets/headland.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+// Eric (reset): only a flat dirt landscape and her building. Default layout = "flat"; every earlier world is kept and switchable:
+// ?layout=headland (the Portland Head scene), ?layout=lh (lighthouse island; needs its height/world files restored).
+const LAYOUT = Q.get("layout") || "flat", FLAT = COAST && LAYOUT === "flat";
+const HJ = COAST && LAYOUT === "headland" ? await fetch("assets/headland.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 // ?ledges=art = the Artlist ledge boulders of the first headland version (assets/headland_boulders.json); default = procedural slabs (ledge.js)
 // ?ledges=scan (default): photo-scanned rock (Poly Haven CC0, assets/rocks/scan_*.glb, HJ.scans); slabs: the procedural slabs (ledge.js); art: Artlist boulders
 const LEDGE_MODE = HJ ? (Q.get("ledges") || (HJ.scans ? "scan" : "slabs")) : "";
 // ?sky=photo (default): a real evening sky (Poly Haven evening_road_01_puresky, CC0) that also lights the scene; proc: painted cloud banks; wisps: thin streaks
-const SKY_MODE = HJ && !NIGHT ? (Q.get("sky") || "photo") : "";
+const SKY_MODE = (HJ || FLAT) && !NIGHT ? (Q.get("sky") || "photo") : "";
 // ?terrain=cards = the stacked 0.75 m cards; default on the headland: one smooth ground mesh from the baked heightfield (assets/hf.png)
 const SMOOTH = !!(HJ && HJ.hf) && Q.get("terrain") !== "cards";
 const HJ_ART = HJ && Q.get("ledges") === "art" ? await fetch("assets/headland_boulders.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 const TOWER = Q.get("tower") === "1";                 // Eric removed the lighthouse tower; ?tower=1 brings it back
-const LHJ = COAST && !HJ && Q.get("lh") !== "0" ? await fetch("assets/lighthouse.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+const LHJ = COAST && !HJ && !FLAT && Q.get("lh") !== "0" ? await fetch("assets/lighthouse.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 const BIGSAND = COAST && Q.get("sand") === "1", SAND_CUT = +(Q.get("sandcut") ?? -34);   // see coastGround()
 const zonesTex = HJ ? new THREE.TextureLoader().load("assets/zones.png?v=" + ASSET_V) : null;
 if (zonesTex) { zonesTex.flipY = false; zonesTex.colorSpace = THREE.NoColorSpace; zonesTex.wrapS = zonesTex.wrapT = THREE.ClampToEdgeWrapping; }
@@ -291,7 +294,7 @@ const PAL = NIGHT ? {
   top: col(BOARDS[BOARD][0]), wall: col(BOARDS[BOARD][1]), skin: col(BOARDS[BOARD][2]), resin: col(0x9cc7c9),
   leaf: [0xa8b993, 0x98ad86, 0xb8c3a2], lichen: [0xa3ad7e, 0xb8b385, 0x91a275], pine: [0x86997e, 0x7c9177], trunk: col(0xcfbd9f),
 };
-if (HJ && !NIGHT && SKY_MODE === "photo") Object.assign(PAL, { hor: col(0xdfe6ee), zen: col(0x7fa6d6), fog: col(Q.get("hazecol") ? parseInt(Q.get("hazecol"), 16) : 0xc3d0de) });   // the sky photo's own horizon tone
+if ((HJ || FLAT) && !NIGHT && SKY_MODE === "photo") Object.assign(PAL, { hor: col(0xdfe6ee), zen: col(0x7fa6d6), fog: col(Q.get("hazecol") ? parseInt(Q.get("hazecol"), 16) : 0xc3d0de) });   // the sky photo's own horizon tone
 else if (HJ && !NIGHT) Object.assign(PAL, { hor: col(0xe6d8d2), zen: col(Q.get("sky") === "wisps" ? 0x77a5dc : 0x8db2dc), fog: col(0xd2d0d8) });   // evening: peach-lavender horizon, clear blue above
 if (COAST) Object.assign(PAL, NIGHT ? {
   resin: col(0x24504a), leaf: [0x4b6040, 0x52664a], lichen: [0x4f6444, 0x5b6a48], pine: [0x2c4634, 0x34503a], trunk: col(0x4a3c30),
@@ -1813,6 +1816,35 @@ function placeProps(b) {
   });
 }
 
+// ---- flat layout: one dirt plain to the horizon (Poly Haven dry_ground_rocks, CC0: assets/tex/dirt.jpg + dirt_n.jpg), level with
+// the foot of her building. It starts as the white studio table and turns to dirt as you scroll.
+let dirt = null; const FLAT_HIDE = [];
+if (FLAT) {
+  const dt = lookTex("dirt.jpg"), dn = lookTex("dirt_n.jpg"); dn.colorSpace = THREE.NoColorSpace;
+  const m = new THREE.MeshStandardMaterial({ map: dt, normalMap: dn, roughness: 1, metalness: 0 });
+  m.userData.base = { value: new THREE.Color(0xeeedea) };
+  const DSC = (1 / +(Q.get("dirtscale") ?? 9)).toFixed(4), DTONE = (+(Q.get("dirttone") ?? 1)).toFixed(3);   // ?dirtscale=<m per texture tile>, ?dirttone=<brightness>
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uGM = GU.uGM; sh.uniforms.uBase = m.userData.base;
+    sh.vertexShader = sh.vertexShader.replace("#include <uv_vertex>", `#include <uv_vertex>\nvMapUv = position.xz * ${DSC}; vNormalMapUv = vMapUv;`);
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        uniform float uGM; uniform vec3 uBase;
+        float dh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float dn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(dh(i), dh(i + vec2(1, 0)), f.x), mix(dh(i + vec2(0, 1)), dh(i + 1.), f.x), f.y); }`)
+      .replace("#include <map_fragment>", `
+        // two turned layers at different sizes (hides the repeat), then broad, soft lighter and darker drifts
+        vec2 uv2 = mat2(.8, -.6, .6, .8) * vMapUv * .37 + .21;
+        vec3 dc = mix(texture2D(map, vMapUv).rgb, texture2D(map, uv2).rgb, .45);
+        float drift = dn(vMapUv * .021 + 9.) * .6 + dn(vMapUv * .057) * .4;
+        dc *= (.8 + .4 * drift) * ${DTONE};
+        dc = mix(vec3(dot(dc, vec3(.3, .5, .2))), dc, .8);                              // a little less orange
+        diffuseColor.rgb = mix(uBase, dc, uGM);`);
+  };
+  m.customProgramCacheKey = () => "dirt";
+  dirt = new THREE.Mesh(new THREE.CircleGeometry(30000, 96).rotateX(-Math.PI / 2), m);
+  dirt.position.y = bBox.min.y - 0.02; dirt.receiveShadow = true; dirt.frustumCulled = false; scene.add(dirt);
+  FLAT_HIDE.push(...[tops, walls, trees, resin, rocks, props, flats, lh, hd, plinth, table, horizonSea, islands].filter(Boolean));
+}
 // ---- ?backdrop=1 (Eric: "and backdrop"): the hub view on a photo plate. His reference photo (lighthouse painted out,
 // tools/backdrop_plate.py) is pinned behind her building at the spot the lighthouse stood, and the photo's own foreground
 // (fence, grass, ledge) is laid back over the building's foot. The 3D world still builds during the intro and hands over to
@@ -1877,7 +1909,7 @@ function stage(b) {
   // Eric: the intro stays the white "photographed model"; as the world is generated it all turns to soft paint
   if (FX && FX.setPaint) FX.setPaint(PAINT ? sm(0.3, 0.75, b) : 0);
   LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0;
-  GU.uGM.value = GARDEN ? (SMOOTH ? sm(0.14, 0.5, b) : sm(0.3, 0.75, b)) : 0;   // painted surfaces arrive with the world; the intro stays the white model
+  GU.uGM.value = GARDEN ? (FLAT ? sm(0.1, 0.6, b) : SMOOTH ? sm(0.14, 0.5, b) : sm(0.3, 0.75, b)) : 0;   // painted surfaces arrive with the world; the intro stays the white model
   const pe = sm(0, 0.06, b);
   plinth.visible = !DOWNCAM && pe > 0.001;
   plinth.scale.set(0.08 + 0.92 * pe, 1, 0.08 + 0.92 * pe);
@@ -1892,6 +1924,11 @@ function stage(b) {
   table.material.color.copy(sky.material.uniforms.hor.value); scene.fog.color.copy(STUDIO.hor).lerp(PAL.fog, k);
   sunL.intensity = THREE.MathUtils.lerp(NIGHT ? 0.6 : 2.2, NIGHT ? 0.35 : HJ ? 3.0 : 3.4, k);
   if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NIGHT ? 0 : k * (SKY_MODE === "photo" ? 1 : CLOUDS); }
+  if (FLAT) {                                                       // nothing but the dirt and her building
+    for (const o of FLAT_HIDE) o.visible = false;
+    sky.material.uniforms.clouds.value = NIGHT ? 0 : k;
+    dirt.material.userData.base.value.copy(sky.material.uniforms.hor.value); dirt.material.normalScale.setScalar(1.2 * GU.uGM.value);
+  }
   if (FX && FX.lens.uniforms.grade) FX.lens.uniforms.grade.value = HJ && !NIGHT ? k * GRADE * (1 - BD.a) : 0;
   if (SKY_ENV) {                                                   // the studio's soft box hands over to the real sky as the world arrives
     const on = k > 0.5; scene.environment = on ? SKY_ENV : ROOM_ENV; scene.environmentIntensity = on ? ENV_I * (2 * k - 1) : ROOM_ENV_I * (1 - 2 * k);
