@@ -11,7 +11,7 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-16";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-17";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";                                // off by default (Eric: looked ugly); ?paint=1 to see it
@@ -739,6 +739,39 @@ function placeRocks(b) {
   });
 }
 
+// ---- props made with Higgsfield (3d/higgsfield/: job json + raw GLB; textures cut to 1k webp + meshopt).
+// [file, x, z, size (longest side, m), facing (deg: which way the front looks; 0 = +z, toward the lake/camera)]
+// Each prop is set on the card under it and lowered into place with the rocks. ?props=0 hides them.
+const PROPS = Q.get("props") === "0" ? [] : [
+  ["bench", -8.5, 15.5, 1.8, 0],                                   // in front of her building, back to it, looking out
+];
+const props = new THREE.Group(); scene.add(props);
+const propBorn = [];
+await Promise.all(PROPS.map(async ([file, x, z, size, face], i) => {
+  const g = (await loader.loadAsync(`assets/props/${file}.glb?v=${ASSET_V}`)).scene;
+  const box = new THREE.Box3().setFromObject(g), sz = box.getSize(new THREE.Vector3());
+  const k = size / Math.max(sz.x, sz.z);
+  // which side is the front? the backrest is the tall part: its side is the back
+  let bx = 0, bz = 0, n = 0; const v = new THREE.Vector3(), yTop = box.min.y + sz.y * 0.75;
+  g.traverse((o) => { if (!o.isMesh) return; const P = o.geometry.attributes.position;
+    for (let t = 0; t < P.count; t += 7) { v.fromBufferAttribute(P, t).applyMatrix4(o.matrixWorld); if (v.y > yTop) { bx += v.x; bz += v.z; n++; } } });
+  const c = box.getCenter(new THREE.Vector3()), long = sz.x >= sz.z ? "x" : "z";
+  const backDir = long === "x" ? new THREE.Vector2(0, Math.sign(bz / n - c.z) || 1) : new THREE.Vector2(Math.sign(bx / n - c.x) || 1, 0);
+  const frontAng = Math.atan2(-backDir.x, -backDir.y);             // angle of the front direction about +y, from +z
+  const holder = new THREE.Group(), inner = new THREE.Group(); holder.add(inner); inner.add(g);
+  g.position.set(-c.x, -box.min.y, -c.z); inner.scale.setScalar(k);
+  inner.rotation.y = THREE.MathUtils.degToRad(face) - frontAng;
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.material) o.material.envMapIntensity = 0.6; } });
+  holder.position.set(x, snap(hdr.bldY), z); holder.userData.y0 = holder.position.y;
+  props.add(holder); propBorn[i] = 0.52 + 0.01 * i;
+}));
+function placeProps(b) {
+  props.children.forEach((m, i) => {
+    const kk = THREE.MathUtils.clamp((b - propBorn[i]) / 0.04, 0, 1), e = kk * kk * (3 - 2 * kk);
+    m.visible = kk > 0.001; m.scale.setScalar(Math.max(e, 1e-3)); m.position.y = m.userData.y0 + (1 - e) * 1.5;
+  });
+}
+
 let hintSeen = 0;
 // ---- staging of the build: board slides out, studio light turns to day, resin pours, flats fold up
 const STUDIO = NIGHT ? { hor: col(0x2a2d33), zen: col(0x1b1d22) } : { hor: col(0xeeedea), zen: col(0xdcdbd7) };
@@ -746,7 +779,7 @@ const tableY = hdr.lvl0 - PL.h;
 let lastB = -1;
 function stage(b) {
   if (b === lastB) return; lastB = b;
-  UB.uBuild.value = b; placeRocks(b);
+  UB.uBuild.value = b; placeRocks(b); placeProps(b);
   // Eric: the intro stays the white "photographed model"; as the world is generated it all turns to soft paint
   if (FX) FX.setPaint(PAINT ? sm(0.3, 0.75, b) : 0);
   const pe = sm(0, 0.06, b);

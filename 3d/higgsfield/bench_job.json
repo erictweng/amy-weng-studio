@@ -1,0 +1,23 @@
+[
+  {
+    "created_at": "2026-11-25T02:31:51.699028Z",
+    "display_name": "Text to 3D",
+    "id": "e852a469-4272-4993-a9db-2331960e91ac",
+    "job_type": "tripo_3d",
+    "min_result_url": null,
+    "params": {
+      "auto_size": false,
+      "face_limit": 12000,
+      "folder_id": null,
+      "geometry_quality": "standard",
+      "negative_prompt": "cartoon, toy, low detail, ground plane, base, pedestal, extra objects, text",
+      "pbr": true,
+      "prompt": "A realistic classic park bench: three horizontal weathered teak wood slats for the seat and two for the backrest, dark cast-iron curved side frames with armrests and legs, about 1.8 m long. Clean real-world materials, natural wood grain, matte black iron. Single object, centered, no ground, no base.",
+      "seed": null,
+      "texture": true,
+      "texture_quality": "detailed"
+    },
+    "result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3Ma15AmrhRG4R2CC637Qa0nqGxD/hf_20261125_023151_e852a469-4272-4993-a9db-2331960e91ac.glb",
+    "status": "completed"
+  }
+]
