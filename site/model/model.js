@@ -11,13 +11,28 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-12";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-13";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
 const canvas = document.getElementById("c");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 1.75 : 2));
+// ---- resolution: start sharp, then hold 60 fps (Eric). On a Retina screen the full-res AO + MSAA passes ran ~35 fps,
+// so the page measures itself and steps the render resolution down until frames fit in 1/60 s (never below 1x,
+// and it doesn't climb back to a step that was too slow). ?pr=1.5 pins it.
+const PR = { max: Math.min(devicePixelRatio, PHONE ? 1.75 : 2), min: Math.min(devicePixelRatio, 1), fixed: +Q.get("pr") || 0 };
+PR.now = PR.fixed || PR.max; PR.bad = Infinity; PR.win = []; PR.good = 0; PR.wait = 1.2;
+renderer.setPixelRatio(PR.now);
+function adaptPR(dt) {
+  if (PR.fixed || document.hidden) return;
+  if ((PR.wait -= dt) > 0) return;                                  // let loading / shader compiles settle first
+  PR.win.push(dt); if (PR.win.length < 30) return;
+  const w = PR.win.sort((a, b) => a - b), med = w[w.length >> 1] * 1000; PR.win = [];
+  let next = PR.now;
+  if (med > 17.6 && PR.now > PR.min) { PR.bad = Math.min(PR.bad, PR.now); next = Math.max(PR.min, +(PR.now * Math.min(0.9, 0.9 * Math.sqrt(16.4 / med))).toFixed(3)); PR.good = 0; }   // cost ~ pixels: jump close in one go
+  else if (med < 17.2 && ++PR.good >= 12 && PR.now < PR.max) { const up = Math.min(PR.max, +(PR.now * 1.08).toFixed(3)); if (up < PR.bad * 0.88) next = up; PR.good = 0; }
+  if (next !== PR.now) { PR.now = next; renderer.setPixelRatio(next); dispatchEvent(new Event("resize")); PR.wait = 0.4; }
+}
 renderer.toneMapping = THREE.NeutralToneMapping;            // keeps the whites white
 renderer.toneMappingExposure = +(Q.get("exp") || (NIGHT ? 1.0 : REAL ? 0.86 : 1.0));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -446,7 +461,7 @@ bMat.customProgramCacheKey = () => "foamboard";
 // ---- opening / closing: one progress value 0 (rest) .. 1 (open). All three hinges move together, eased in and out
 // (a hand moving the model); the outer wing (B, C) leads slightly, the facade (A) follows. Closing runs it
 // backwards. Clicking mid-way turns it round.
-const OPEN = { t: 0, target: 0, dur: 2.6 };
+const OPEN = { t: 0, target: 0, dur: 0.97 };   // Eric: 0.97 s to open, 0.97 s to close
 const HSPAN = [[0.12, 1], [0, 0.85], [0, 0.75]];
 const easeIO = (x) => x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
 function poseHinges(t) {
@@ -749,6 +764,7 @@ function stage(b) {
 }
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.1);
+  adaptPR(dt);
   if (FOC.hubPos) { camera.position.copy(FOC.hubPos); FOC.hubPos = null; }   // the focus move is drawn on top of the hub pose
   U.uTime.value += dt; resin.material.uniforms.uTime.value = U.uTime.value;
   look.lerp(lookT, 1 - Math.exp(-dt * 2.5));
@@ -799,7 +815,7 @@ document.getElementById("load").classList.add("done");
 window.__model = { scene, camera, renderer, fps: () => fps, info: () => ({ ...renderer.info.render }), trees: TREES.length, layers: hdr.levels,
   setHover: (v) => { hoverB = v; },
   open: (v = true) => toggleOpen(v), openState: () => ({ t: +OPEN.t.toFixed(3), target: OPEN.target, focus: FOC.on, f: +FOC.f.toFixed(3), hover: hoverB }),
-  focus: (v = true) => setFocus(v),
+  focus: (v = true) => setFocus(v), pr: () => PR.now,
   holdCam: (pos, at) => { CAM_HOLD = pos ? [new THREE.Vector3(...pos), new THREE.Vector3(...at)] : null; C.shift_x = 0; fit(); },
   setOpenT: (t) => { OPEN.t = OPEN.target = t; poseHinges(t); lamp.shadow.needsUpdate = true; },
   sweptBox: () => {                                              // ground the moving panels pass over, whole path
