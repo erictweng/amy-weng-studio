@@ -35,6 +35,41 @@ TOKEN = TOKEN_F.read_text().strip()
 AUTHOR = ["-c", "user.name=Eric Weng", "-c", "user.email=122854008+erictweng@users.noreply.github.com"]
 
 SYSTEM = (HERE / "agent_prompt.md").read_text()
+UPLOADS = HERE / "uploads"; UPLOADS.mkdir(exist_ok=True)
+IMG_DIR = "assets/img"                      # inside SCOPE: where attached pictures land in the page copy
+MAX_IMGS, MAX_IMG_BYTES, MAX_BODY = 6, 15_000_000, 80_000_000
+
+
+# ------------------------------------------------------------------ pictures attached to a prompt
+def sniff(b):
+    if b[:8] == b"\x89PNG\r\n\x1a\n": return "png"
+    if b[:3] == b"\xff\xd8\xff": return "jpg"
+    if b[:6] in (b"GIF87a", b"GIF89a"): return "gif"
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP": return "webp"
+    if b[4:8] == b"ftyp" and b[8:12] in (b"heic", b"heix", b"hevc", b"mif1", b"msf1"): return "heic"
+    return None
+
+
+def save_images(items):
+    """data URLs from the chat -> files in studio/uploads (HEIC -> JPEG, longest side <= 2000 px)."""
+    out = []
+    for i, it in enumerate(items[:MAX_IMGS]):
+        data = str(it.get("data", ""))
+        raw = __import__("base64").b64decode(data.split(",", 1)[-1], validate=False)
+        if len(raw) > MAX_IMG_BYTES: raise RuntimeError(f"{it.get('name') or 'picture'} is over 15 MB")
+        kind = sniff(raw)
+        if not kind: raise RuntimeError(f"{it.get('name') or 'picture'} isn't a PNG, JPEG, GIF, WebP or HEIC picture")
+        stem = re.sub(r"[^a-z0-9]+", "-", Path(str(it.get("name") or "picture")).stem.lower()).strip("-")[:40] or "picture"
+        name = f"{time.strftime('%Y%m%d-%H%M%S')}-{i}-{stem}"
+        fp = UPLOADS / f"{name}.{kind}"; fp.write_bytes(raw)
+        if kind == "heic":                      # browsers and the agent can't read HEIC
+            jp = UPLOADS / f"{name}.jpg"
+            subprocess.run(["sips", "-s", "format", "jpeg", str(fp), "--out", str(jp)], capture_output=True, check=True)
+            fp.unlink(); fp = jp
+        if fp.suffix in (".jpg", ".png", ".webp"):
+            subprocess.run(["sips", "-Z", "2000", str(fp)], capture_output=True)   # no-op when already smaller
+        out.append(fp.name)
+    return out
 
 
 def git(*a, cwd=REPO, check=True):
@@ -132,14 +167,28 @@ def pending_summary():
 
 
 # ------------------------------------------------------------------ the agent
-def run_agent(prompt):
+def run_agent(prompt, images=()):
+    placed = []
     try:
         ensure_stage()
+        if images:
+            # a copy of every picture goes into the page copy too, in case Eric wants it shown on the page;
+            # copies the agent doesn't end up using are removed again after the run
+            dst = STAGE / SCOPE / IMG_DIR; dst.mkdir(parents=True, exist_ok=True)
+            for n in images:
+                if not (dst / n).exists(): shutil.copy2(UPLOADS / n, dst / n); placed.append(n)
+            prompt += ("\n\nEric attached %d picture%s. Look at %s with the Read tool before deciding anything:\n" %
+                       (len(images), "" if len(images) == 1 else "s", "it" if len(images) == 1 else "each one")) + \
+                "\n".join(f"- {UPLOADS / n}" for n in images) + \
+                f"\nIf he wants a picture shown on the page, it is already in the page folder as {IMG_DIR}/<same file name>: " \
+                "reference that relative path (from index.html, or from model.js as a URL). Otherwise treat the pictures as " \
+                "references (screenshots, mark-ups, mood images) and don't put them on the page."
         args = [CLAUDE, "-p", prompt, "--output-format", "stream-json", "--verbose",
                 "--permission-mode", "acceptEdits", "--permission-prompts", "none",
                 "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep", "MultiEdit",
                 "--disallowedTools", "Bash", "WebFetch", "WebSearch", "Task", "NotebookEdit",
                 "--append-system-prompt", SYSTEM]
+        args += ["--add-dir", str(UPLOADS)]
         if S["session"]: args += ["--resume", S["session"]]
         cwd = STAGE / SCOPE
         emit("status", text="Agent started")
@@ -164,12 +213,14 @@ def run_agent(prompt):
                         inp = c.get("input", {})
                         target = inp.get("file_path") or inp.get("pattern") or inp.get("path") or ""
                         target = str(target).replace(str(STAGE) + "/", "")
+                        if target.startswith(str(UPLOADS)): target = "your attached picture"
                         emit("tool", name=c.get("name"), target=target)
             elif t == "result":
                 result = m
                 with LOCK: S["session"] = m.get("session_id") or S["session"]
         p.wait()
         with LOCK: S["proc"] = None
+        unused_pictures(placed)
         bad = scrub_out_of_scope()
         if bad: emit("warn", text="Discarded changes outside the model page: " + ", ".join(bad))
         pend = pending_summary()
@@ -184,6 +235,21 @@ def run_agent(prompt):
     finally:
         with LOCK: S["busy"] = False; S["proc"] = None
         save()
+
+
+def unused_pictures(placed):
+    """Remove picture copies that no page file mentions (they were only references for the agent)."""
+    if not placed: return
+    root = STAGE / SCOPE
+    text = ""
+    for f in root.rglob("*"):
+        if f.is_file() and f.suffix in (".html", ".js", ".css", ".json", ".md") and IMG_DIR not in str(f.relative_to(root).parent):
+            try: text += f.read_text(errors="ignore")
+            except OSError: pass
+    for n in placed:
+        if n not in text: (root / IMG_DIR / n).unlink(missing_ok=True)
+    d = root / IMG_DIR
+    if d.exists() and not any(d.iterdir()): d.rmdir()
 
 
 # ------------------------------------------------------------------ keep / undo / revert
@@ -270,6 +336,11 @@ class Studio(Static):
     def do_GET(self):
         if not self.allowed(): return self.deny()
         u = urlparse(self.path)
+        if u.path.startswith("/uploads/"):
+            n = Path(u.path).name
+            if not re.fullmatch(r"[\w.-]+", n) or not (UPLOADS / n).is_file(): return self.json({"error": "not found"}, 404)
+            self.directory = str(UPLOADS); self.path = "/" + n
+            return super().do_GET()
         if u.path.startswith("/preview/"):
             self.directory = str(STAGE / "site"); self.path = self.path[len("/preview"):]
             return super().do_GET()
@@ -294,19 +365,28 @@ class Studio(Static):
            (origin and urlparse(origin).netloc != self.headers.get("Host")):
             return self.json({"error": "bad request"}, 400)
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY: return self.json({"error": "Too much at once (pictures over 80 MB in total)"}, 413)
+            body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self.json({"error": "bad json"}, 400)
         u = urlparse(self.path).path
         try:
             if u == "/api/prompt":
                 text = str(body.get("text", "")).strip()
-                if not text: return self.json({"error": "empty prompt"}, 400)
+                imgs = body.get("images") or []
+                if not text and not imgs: return self.json({"error": "empty prompt"}, 400)
+                if len(imgs) > MAX_IMGS: return self.json({"error": f"Up to {MAX_IMGS} pictures per message"}, 400)
                 with LOCK:
                     if S["busy"]: return self.json({"error": "The agent is still working"}, 409)
                     S["busy"] = True
-                emit("user", text=text[:4000])
-                threading.Thread(target=run_agent, args=(text[:4000],), daemon=True).start()
+                try: names = save_images(imgs)
+                except Exception as e:
+                    with LOCK: S["busy"] = False
+                    return self.json({"error": str(e)}, 400)
+                text = text or "Here's a picture."
+                emit("user", text=text[:4000], images=names)
+                threading.Thread(target=run_agent, args=(text[:4000], names), daemon=True).start()
                 return self.json({"ok": True})
             with LOCK:
                 if S["busy"] and u != "/api/stop": return self.json({"error": "The agent is still working"}, 409)
