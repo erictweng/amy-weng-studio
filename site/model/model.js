@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-81";
-import { buildTree } from "./forest.js?v=c2-81";
-import { cragGeo } from "./crag.js?v=c2-81";
-import { slabGeo } from "./ledge.js?v=c2-81";
-import { buildCottage } from "./cottage.js?v=c2-81";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-81";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-81";
+import { BUILD, pickType } from "./trees.js?v=c2-82";
+import { buildTree } from "./forest.js?v=c2-82";
+import { cragGeo } from "./crag.js?v=c2-82";
+import { slabGeo } from "./ledge.js?v=c2-82";
+import { buildCottage } from "./cottage.js?v=c2-82";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-82";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-82";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-81";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-82";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -1904,13 +1904,18 @@ if (FLAT) {
     // A round dirt yard: the opening facade sweeps x -19..19.1, z -8..11.7 (measured), so the circle is centred on that and clears its
     // corners by ~5 m. Ragged edge; grass thins into it. ?clearing=<radius m> (27; 0 = grass right up to the walls)
     const CLR = +(Q.get("clearing") ?? 27), CLX = 0.05, CLZ = 1.85;
+    // Eric: "don't make it a dirt patch, let's make it a concrete rectangle floor, and let's compare the two" -> ?yard=concrete (default) | dirt (the round dirt yard).
+    // The slab clears the facade's sweep by ~4 m each side: ?slabw= (46 m wide) ?slabd= (27.7 m deep); poured in bays with joints (?slabbay= 5.75 m).
+    const YARD = CLR > 0 ? (Q.get("yard") || "concrete") : "none", SLAB = YARD === "concrete";
+    const SHX = +(Q.get("slabw") ?? 46) / 2, SHZ = +(Q.get("slabd") ?? 27.7) / 2, SBAY = +(Q.get("slabbay") ?? 5.75);
     const GRASS_GLSL = (lod) => `
       uniform sampler2D tD;
       float gdh0(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float gdn0(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(gdh0(i), gdh0(i + vec2(1, 0)), f.x), mix(gdh0(i + vec2(0, 1)), gdh0(i + 1.), f.x), f.y); }
-      float yardD(vec2 p){                                             // metres outside (+) or inside (-) the yard's ragged edge
+      float yardD(vec2 p){                                             // metres outside (+) or inside (-) the yard's edge
         vec2 q = p - vec2(${CLX.toFixed(2)}, ${CLZ.toFixed(2)});
-        return length(q) - ${CLR.toFixed(2)} - (gdn0(p * .13) - .5) * 5. - (gdn0(p * .45 + 7.) - .5) * 1.6; }
+        ${SLAB ? `vec2 d = abs(q) - vec2(${SHX.toFixed(2)}, ${SHZ.toFixed(2)}); return length(max(d, 0.)) + min(max(d.x, d.y), 0.);`
+               : `return length(q) - ${CLR.toFixed(2)} - (gdn0(p * .13) - .5) * 5. - (gdn0(p * .45 + 7.) - .5) * 1.6;`} }
       uniform sampler2D tG; uniform float uGM; uniform vec3 uBase;
       float gdh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float gdn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(gdh(i), gdh(i + vec2(1, 0)), f.x), mix(gdh(i + vec2(0, 1)), gdh(i + 1.), f.x), f.y); }
@@ -1922,11 +1927,22 @@ if (FLAT) {
         float d1 = gdn(p * .011 + 9.) * .65 + gdn(p * .034 + 2.) * .35, d2 = gdn(p * .05 + 3.);
         c *= mix(vec3(.9, .99, 1.06), vec3(1.1, 1.06, .88), smoothstep(.3, .7, d1));   // big soft washes: cool shade greens, warm sunny greens
         return c * (.9 + .2 * d2) * ${GTONE}; }
-      vec3 yardCol(vec2 p){                                            // packed earth, light warm brown
+      vec3 yardCol(vec2 p){
+        ${SLAB ? `// a pale poured-concrete floor: trowelled mottling, a joint between bays, a slightly darker worn rim
+        vec2 q = p - vec2(${CLX.toFixed(2)}, ${CLZ.toFixed(2)}) + vec2(${SHX.toFixed(2)}, ${SHZ.toFixed(2)});
+        vec3 c = mix(texture2D(tD, p * .16).rgb, texture2D(tD, mat2(.8, -.6, .6, .8) * p * .047 + .3).rgb, .5);
+        c = mix(vec3(dot(c, vec3(.33))), c, .6) / .42 * vec3(.74, .72, .68);
+        c *= .9 + .2 * gdn(p * .09 + 3.);
+        vec2 bay = vec2(${(2 * SHX / Math.max(1, Math.round(2 * SHX / SBAY))).toFixed(3)}, ${(2 * SHZ / Math.max(1, Math.round(2 * SHZ / SBAY))).toFixed(3)});
+        vec2 j = abs(fract(q / bay + .5) - .5) * bay;                                  // metres to the nearest joint
+        c *= mix(.62, 1., smoothstep(.03, .09, min(j.x, j.y)));
+        c *= .96 + .08 * gdh0(floor(q / bay));                                          // each bay a slightly different pour
+        return c * ${(+(Q.get("yardtone") ?? 0.86)).toFixed(3)}; }`
+        : `// packed earth, light warm brown (Eric: light brown, not grey). ?yardtone=<brightness>
         vec2 uv = p * ${DSC}, uv2 = mat2(.8, -.6, .6, .8) * uv * .37 + .21;
         vec3 c = mix(texture2D(tD, uv).rgb, texture2D(tD, uv2).rgb, .45) * (.85 + .3 * gdn(p * .06 + 5.));
-        return mix(c, vec3(.74, .53, .33), .5) * ${(+(Q.get("yardtone") ?? 1.4)).toFixed(3)}; }`;   // Eric: light brown, not grey. ?yardtone=<brightness>
-    const GUu = { tG: { value: gt }, tD: { value: dt }, uGM: GU.uGM, uBase: m.userData.base, uTimeG: GU.uTimeG };
+        return mix(c, vec3(.74, .53, .33), .5) * ${(+(Q.get("yardtone") ?? 1.4)).toFixed(3)}; }`}`;
+    const GUu = { tG: { value: gt }, tD: { value: SLAB ? lookTex("concrete.jpg") : dt }, uGM: GU.uGM, uBase: m.userData.base, uTimeG: GU.uTimeG };
     gm = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }); gm.userData.base = m.userData.base;
     gm.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, GUu);
@@ -1936,9 +1952,9 @@ if (FLAT) {
           float yd = yardD(vGxz); vec3 gcol = grassCol(vGxz);
           gcol = mix(gcol, gcol * vec3(.86, .84, .7), smoothstep(5., 0., yd));               // grass at the rim: trodden, a little dry
           vec3 ycol = yardCol(vGxz) * mix(1., .72, smoothstep(-1.6, -.1, yd));                 // the taller grass shades the dirt at its foot: reads as a step up
-          diffuseColor.rgb = mix(uBase, mix(ycol, gcol * .9, ${CLR > 0 ? "smoothstep(-.6, .9, yd)" : "1."}), uGM);`);
+          diffuseColor.rgb = mix(uBase, mix(ycol, gcol * .9, ${CLR > 0 ? (SLAB ? "smoothstep(-.03, .05, yd)" : "smoothstep(-.6, .9, yd)") : "1."}), uGM);`);
     };
-    gm.customProgramCacheKey = () => "grassground" + CLR;
+    gm.customProgramCacheKey = () => "grassground" + CLR + YARD;
     const NB = +(Q.get("blades") ?? (PHONE ? 40000 : 150000));
     if (NB > 0) {
       // one tuft = 3 tapered blades (base, mid, tip), 1 m tall as modelled; instanced with (x, z, turn, height)
@@ -1960,7 +1976,7 @@ if (FLAT) {
         return false; };
       for (let i = 0; i < NB;) {
         const rr = RF * Math.sqrt(r()), a = r() * 6.2832, x = bC.x + rr * Math.cos(a), z = bC.z + rr * Math.sin(a);
-        if ((CLR > 0 ? Math.hypot(x - CLX, z - CLZ) < CLR - 4.5 : inLot(x, z)) || r() > 1 - 0.85 * THREE.MathUtils.smoothstep(rr, 35, RF)) continue;                    // thick near her building, thinning outwards
+        if ((SLAB ? Math.abs(x - CLX) < SHX - 0.3 && Math.abs(z - CLZ) < SHZ - 0.3 : CLR > 0 ? Math.hypot(x - CLX, z - CLZ) < CLR - 4.5 : inLot(x, z)) || r() > 1 - 0.85 * THREE.MathUtils.smoothstep(rr, 35, RF)) continue;                    // thick near her building, thinning outwards
         I.set([x, z, r(), 0.55 + 0.75 * r() * r() + (r() < 0.04 ? 0.5 : 0)], i * 4); i++;
       }
       g.setAttribute("aI", new THREE.InstancedBufferAttribute(I, 4)); g.instanceCount = NB;
@@ -1971,7 +1987,7 @@ if (FLAT) {
           .replace("#include <begin_vertex>", `
             float dB = length(aI.xy - uBld);
             float grow = smoothstep(0., 1., clamp(uGM * 1.5 - dB / ${RF.toFixed(1)} * .5, 0., 1.)) * (1. - smoothstep(${(RF * 0.8).toFixed(1)}, ${RF.toFixed(1)}, dB));   // sprouts outwards from her building as the world arrives
-            float yd = yardD(aI.xy); grow *= ${CLR > 0 ? "step(fract(aI.z * 13.7) * 1.6 - .2, yd) * mix(.7, 1., smoothstep(0., 2.5, yd))" : "1."};   // none in the yard; sparse, short tufts along its rim
+            float yd = yardD(aI.xy); grow *= ${CLR > 0 ? (SLAB ? "step(.2, yd)" : "step(fract(aI.z * 13.7) * 1.6 - .2, yd) * mix(.7, 1., smoothstep(0., 2.5, yd))") : "1."};   // none in the yard; sparse, short tufts along its rim
             float ca = cos(aI.z * 6.2832), sa = sin(aI.z * 6.2832), hgt = aI.w * grow * BLADE_H;
             vec3 transformed = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * vec3(hgt * 1.5, hgt, hgt * 1.5);
             // wind: a slow swell plus gusts rolling across the field; blades bend more towards the tip
@@ -1985,7 +2001,7 @@ if (FLAT) {
           .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(uBase, vBc, uGM);")
           .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mat3(viewMatrix) * vec3(0., 1., 0.));");   // lit like the ground it grows from (no dark backs)
       };
-      bm.customProgramCacheKey = () => "blades" + CLR;
+      bm.customProgramCacheKey = () => "blades" + CLR + YARD;
       const blades = new THREE.Mesh(g, bm); blades.frustumCulled = false; blades.receiveShadow = true; blades.castShadow = false;
       blades.position.y = bBox.min.y - 0.03; scene.add(blades); AO_EXTRA.push(blades);
     }

@@ -43,3 +43,4 @@ tuned value, old -> new. No code blocks, no file paths unless he needs them. The
 - c2-78: Eric wants the building cream all round: `?pastel=` default 0 (1 = the random pastel boards). Still painted wood.
 - c2-79: round dirt yard around the building inside the grass (`CLR` radius 27 m, `?clearing=`, 0 = off; GLSL `yardD()`/`yardCol()` shared by ground and blades). Sized for the opened facade (sweep x -19..19.1, z -8..11.7): do not shrink below ~25.
 - c2-81: grass blades taller (`?bladeh=` default 1.6) with full-height blades at the yard rim and a soft shade on the dirt at their foot, so grass reads as a layer above the dirt (Eric).
+- c2-82: yard is a concrete rectangle floor by default (`YARD`, `?yard=concrete|dirt`; slab `?slabw=` 46 `?slabd=` 27.7 `?slabbay=` 5.75, `?yardtone=`); `?yard=dirt` = the round dirt yard. Eric is comparing the two: keep both.
