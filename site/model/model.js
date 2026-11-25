@@ -11,7 +11,7 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-8";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-9";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
@@ -607,7 +607,7 @@ function pick() {
   ray.setFromCamera(ptr, camera);
   const hit = ray.intersectObjects(bldMeshes, false).length > 0;
   if (hit) hintSeen = 1;
-  if (hit !== hoverB) { hoverB = hit; canvas.style.cursor = hit ? "pointer" : ""; tip.classList.toggle("on", hit); tip.textContent = "projects"; }
+  if (hit !== hoverB) { hoverB = hit; canvas.style.cursor = hit ? "pointer" : ""; tip.classList.toggle("on", hit && !FOC.on); tip.textContent = "projects"; }
   if (hit) { tip.style.left = lastXY[0] + "px"; tip.style.top = lastXY[1] + "px"; }
 }
 // click (or tap) the building at the hub: open it; click again: close it. A drag (parallax/scroll) isn't a click.
@@ -616,9 +616,46 @@ canvas.addEventListener("pointerdown", (e) => { downXY = [e.clientX, e.clientY];
 canvas.addEventListener("pointerup", (e) => {
   if (!downXY || Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]) > 6 || HUB_E < 0.98) return;
   ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ptr, camera);
-  if (ray.intersectObjects(bldMeshes, false).length) toggleOpen();
+  if (ray.intersectObjects(bldMeshes, false).length) setFocus(!FOC.on);   // the building: fly in (or back out)
+  else if (FOC.on) setFocus(false);                                        // anywhere else: back out
 });
 function toggleOpen(v) { OPEN.target = (v ?? OPEN.target < 0.5) ? 1 : 0; hintSeen = 1; }
+// ---- Eric: hover OR click opens the building. A brief hover still opens it fully, holds 3 s, then closes.
+// Clicking it also flies the camera round to face the building's front (+z side) and zooms in, turn and zoom
+// in one move. Click again / click elsewhere / Esc / scroll: fly back to the hub.
+const HOLD_S = 3, PITCH_F = +(Q.get("fpitch") || 26);   // looking a little down: over the cliff block, horizon out of frame
+const FOC = { on: false, f: 0, dur: 1.6, hold: 0 };
+const FOC_T = new THREE.Vector3(1, 13, 1);                          // middle of the opened building (x -19..19, 0..33 m)
+function setFocus(v) {
+  if (v && HUB_E < 0.98) return;
+  FOC.on = v; hintSeen = 1;
+  if (v) { OPEN.target = 1; tip.classList.remove("on"); }
+}
+addEventListener("keydown", (e) => { if (e.key === "Escape" && FOC.on) setFocus(false); });
+addEventListener("wheel", () => { if (FOC.on) setFocus(false); }, { passive: true });
+const _fp = new THREE.Vector3(), _fq = new THREE.Quaternion(), _m4 = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
+function focusPose(out) {                                           // straight-on, the open building filling the frame
+  const vf = THREE.MathUtils.degToRad(camera.fov), hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+  const r = Math.max(46 / 2 / Math.tan(hf / 2), 44 / 2 / Math.tan(vf / 2)) + 9, pitch = THREE.MathUtils.degToRad(PITCH_F);
+  return out.set(0, Math.sin(pitch), Math.cos(pitch)).multiplyScalar(r).add(FOC_T);
+}
+const easeF = (x) => x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+function applyFocus(dt) {                                           // camera: hub pose (already set) -> front pose
+  FOC.f = FOC.on ? Math.min(1, FOC.f + dt / FOC.dur) : Math.max(0, FOC.f - dt / FOC.dur);
+  if (FOC.f <= 0) return 0;
+  const e = easeF(FOC.f);
+  // orbit about the building: azimuth, pitch and distance all blend together (turn + zoom in one move)
+  const a = camera.position.clone().sub(FOC_T), b = focusPose(_fp).sub(FOC_T);
+  const ra = a.length(), rb = b.length();
+  const aza = Math.atan2(a.z, a.x), azb = Math.atan2(b.z, b.x), pa = Math.asin(a.y / ra), pb = Math.asin(b.y / rb);
+  let daz = azb - aza; daz = Math.atan2(Math.sin(daz), Math.cos(daz));
+  const az = aza + daz * e, pt = pa + (pb - pa) * e, r = ra * Math.pow(rb / ra, e);
+  const hubQ = camera.quaternion.clone(); FOC.hubPos = camera.position.clone();   // put back at the next frame's start
+  camera.position.set(Math.cos(az) * Math.cos(pt), Math.sin(pt), Math.sin(az) * Math.cos(pt)).multiplyScalar(r).add(FOC_T);
+  _fq.setFromRotationMatrix(_m4.lookAt(camera.position, FOC_T, _up));
+  camera.quaternion.copy(hubQ).slerp(_fq, e);
+  return e;
+}
 
 const clock = new THREE.Clock(), hud = document.getElementById("hud");
 const right = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
@@ -709,6 +746,7 @@ function stage(b) {
 }
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.1);
+  if (FOC.hubPos) { camera.position.copy(FOC.hubPos); FOC.hubPos = null; }   // the focus move is drawn on top of the hub pose
   U.uTime.value += dt; resin.material.uniforms.uTime.value = U.uTime.value;
   look.lerp(lookT, 1 - Math.exp(-dt * 2.5));
   let hubE = 1;
@@ -725,16 +763,23 @@ function tick() {
     texts(pS, hubE);
   }
   right.set(1, 0, 0).applyQuaternion(BASE_Q);
-  qa.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -look.x * 0.021 * hubE); qb.setFromAxisAngle(right, look.y * 0.01 * hubE);
+  const pe = hubE * (1 - 0.8 * easeF(FOC.f));
+  qa.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -look.x * 0.021 * pe); qb.setFromAxisAngle(right, look.y * 0.01 * pe);
   camera.quaternion.copy(BASE_Q).premultiply(qb).premultiply(qa);
   HUB_E = hubE;
+  if (FOC.on && hubE < 0.98) setFocus(false);                         // scrolled away from the hub
+  // open while hovered or focused; once nobody's on it, finish opening, hold HOLD_S, then close
+  if (hoverB || FOC.on) { OPEN.target = 1; FOC.hold = 0; }
+  else if (OPEN.target === 1 && OPEN.t >= 1) { FOC.hold += dt; if (FOC.hold >= HOLD_S && FOC.f <= 0) { OPEN.target = 0; FOC.hold = 0; } }
   if (OPEN.t !== OPEN.target) {                                    // opening / closing
     OPEN.t = OPEN.target > OPEN.t ? Math.min(OPEN.target, OPEN.t + dt / OPEN.dur) : Math.max(OPEN.target, OPEN.t - dt / OPEN.dur);
     poseHinges(OPEN.t); lamp.shadow.needsUpdate = true;
   }
-  if (needPick && hubE > 0.98) { needPick = false; pick(); } else if (hubE <= 0.98 && hoverB) { hoverB = false; tip.classList.remove("on"); canvas.style.cursor = ""; }
+  if (needPick && hubE > 0.98 && FOC.f <= 0) { needPick = false; pick(); } else if (hubE <= 0.98 && hoverB) { hoverB = false; tip.classList.remove("on"); canvas.style.cursor = ""; }
   if (!SCROLL) stage(1);
   if (!SCROLL && DOWNCAM) { DRIFT_T += dt; const tgt = introPose(1, camera.position, BASE_Q); SHIFT_E = 0; applyProj(); if (FX) FX.focusOn(tgt, 0.2); }
+  const fe = applyFocus(dt);                                       // click: fly round to the front and zoom in
+  if (FX && fe > 0) FX.focusOn(FOC_T, 0.35);
   // building: lit from inside after dark, brighter while hovered; a faint warm glow on the foam
   const target = NIGHT ? (hoverB ? LAMP_ON * 1.6 : LAMP_ON * 0.12) : (hoverB ? 25 : 0);   // dark until you point at it
   lampNow += (target - lampNow) * (1 - Math.exp(-dt * 4));
@@ -750,7 +795,8 @@ tick();
 document.getElementById("load").classList.add("done");
 window.__model = { scene, camera, renderer, fps: () => fps, info: () => ({ ...renderer.info.render }), trees: TREES.length, layers: hdr.levels,
   setHover: (v) => { hoverB = v; },
-  open: (v = true) => toggleOpen(v), openState: () => ({ t: OPEN.t, target: OPEN.target }),
+  open: (v = true) => toggleOpen(v), openState: () => ({ t: +OPEN.t.toFixed(3), target: OPEN.target, focus: FOC.on, f: +FOC.f.toFixed(3), hover: hoverB }),
+  focus: (v = true) => setFocus(v),
   holdCam: (pos, at) => { CAM_HOLD = pos ? [new THREE.Vector3(...pos), new THREE.Vector3(...at)] : null; C.shift_x = 0; fit(); },
   setOpenT: (t) => { OPEN.t = OPEN.target = t; poseHinges(t); lamp.shadow.needsUpdate = true; },
   sweptBox: () => {                                              // ground the moving panels pass over, whole path

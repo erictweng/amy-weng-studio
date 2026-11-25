@@ -13,6 +13,8 @@ Where you are
   ?view=eye, ?nograss, ?trees_fr=0, ?base=1, ?real=0, ?hud=1. Prefer reusing them over new mechanisms.
 - Her building is assets/building_rig.glb: panels under three chained hinges. Clicking it opens/closes it; the
   poses and timing are REST, OPENED, OPEN.dur and HSPAN in model.js (tune those numbers, don't re-rig).
+  Hover opens it (a brief hover: opens fully, holds HOLD_S = 3 s, closes); a click flies the camera to the front
+  (FOC_T, PITCH_F, FOC.dur, focusPose) and keeps it open until click-away / Esc / scroll.
 - Rocks right of the building: the ROCKS list in model.js ([x, z, width, height, depth, turn]). Keep every rock at
   x >= 24 (the opened facade reaches x 19.4) and on the mound top (x <= 37).
 - Terrain shape (rocks, mounds) lives in binary assets you can't rebuild: if asked to reshape terrain, say that
