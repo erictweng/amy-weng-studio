@@ -7,14 +7,14 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-53";
-import { buildTree } from "./forest.js?v=c2-53";
-import { cragGeo } from "./crag.js?v=c2-53";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-53";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-53";
+import { BUILD, pickType } from "./trees.js?v=c2-54";
+import { buildTree } from "./forest.js?v=c2-54";
+import { cragGeo } from "./crag.js?v=c2-54";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-54";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-54";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-53";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-54";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -31,6 +31,7 @@ const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTe
 // lighthouse layout (Eric: her building on a big rock out in the water, a lighthouse beside it, a boulder causeway to
 // the beach, waves breaking on the rocks; inland kept open for a town later). assets/lighthouse.json from
 // tools/terrain_lighthouse.py. ?lh=0 ignores it (the terrain itself is the island either way).
+const TOWER = Q.get("tower") === "1";                 // Eric removed the lighthouse tower; ?tower=1 brings it back
 const LHJ = COAST && Q.get("lh") !== "0" ? await fetch("assets/lighthouse.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 const BIGSAND = COAST && Q.get("sand") === "1", SAND_CUT = +(Q.get("sandcut") ?? -34);   // see coastGround()
 const GU = { uGM: { value: 0 }, uWaterY: { value: -1e4 }, uTimeG: { value: 0 }, tSeaD: { value: null }, uBldC: { value: new THREE.Vector2(-3, 1.5) },
@@ -44,7 +45,7 @@ const GARDEN_GLSL = `
   // 0.75 m steps, so the swash can't use the card height
   const float BIGSAND = ${BIGSAND ? "1." : "0."}, SAND_CUT = ${SAND_CUT.toFixed(1)}, LHM = ${LHJ ? "1." : "0."};
   const vec2 ISL_C = vec2(${LHJ ? LHJ.island.c.map((v) => v.toFixed(2)).join(", ") : "0., 0."}), ISL_H = vec2(${LHJ ? LHJ.island.h.map((v) => v.toFixed(2)).join(", ") : "1., 1."});
-  const vec2 LH_PATH[5] = vec2[5](${LHJ && LHJ.path ? LHJ.path.map((q) => `vec2(${q[0].toFixed(2)}, ${q[1].toFixed(2)})`).join(", ") : Array(5).fill("vec2(1e4)").join(", ")});
+  const vec2 LH_PATH[5] = vec2[5](${LHJ && LHJ.path ? (TOWER ? LHJ.path : LHJ.path.slice(0, 3).concat([LHJ.path[2], LHJ.path[2]])).map((q) => `vec2(${q[0].toFixed(2)}, ${q[1].toFixed(2)})`).join(", ") : Array(5).fill("vec2(1e4)").join(", ")});
   const vec2 CW_A = vec2(${LHJ ? LHJ.causeway.a.join(", ") : "0., 0."}), CW_B = vec2(${LHJ ? LHJ.causeway.b.join(", ") : "1., 1."});
   float seaD(vec2 p){ vec2 t = (p + 400.) / 800.; return texture2D(tSeaD, clamp(t, 0., 1.)).r * 14. - 2.; } uniform sampler2D uMoss, uStone, uGravel, uGranite, uSand, uIce;
   vec3 gTex(sampler2D t, vec2 p){ return texture2D(t, p).rgb; }
@@ -267,13 +268,14 @@ const sm = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 
 // HUB_T: where the hub camera aims. Eric: same angle as before, but her building centred in the frame, so the hub
 // aims at the building's middle (BC). ?hubsea=<m> slides the aim towards the sea (more ocean, building rides up).
 const HUB_SEA = Q.has("hubsea") ? +Q.get("hubsea") : 0;
+const HUB_PITCH = Q.has("hubpitch") ? +Q.get("hubpitch") : 34;   // Eric: "lower the angle a tad" (was 40 deg down)
 const BC = new THREE.Vector3(-3.9, 14, 0.45), HUB_T = BC.clone().add(new THREE.Vector3(-0.8, -0.12, 0.6).multiplyScalar(HUB_SEA));
 const A_H = Math.atan2(EYE.z - BC.z, EYE.x - BC.x);  // look from the old hub side (across the lake)
 let DRIFT_T = 0;
 function introPose(u, outPos, outQ) {
   const e = sm(0.3, 0.92, u);
   const az = A_H - 0.42 * (1 - u) + 0.035 * Math.sin(DRIFT_T * 0.07);
-  const pitch = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(30, 40, e)), r = THREE.MathUtils.lerp(64, 128, e);
+  const pitch = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(30, HUB_PITCH, e)), r = THREE.MathUtils.lerp(64, 128, e);
   const tgt = BC.clone().lerp(HUB_T, e);
   outPos.set(Math.cos(az) * Math.cos(pitch), Math.sin(pitch), Math.sin(az) * Math.cos(pitch)).multiplyScalar(r).add(tgt);
   outQ.setFromRotationMatrix(new THREE.Matrix4().lookAt(outPos, tgt, new THREE.Vector3(0, 1, 0)));
@@ -1265,9 +1267,10 @@ if (LHJ) {
     });
     im.castShadow = (!art || seed - 1000 === 0) && Q.get("rs") !== "0"; im.receiveShadow = Q.get("rr") === "1"; lh.add(im);   // soft-shadow lookups on ~400 rocks cost ~2 fps at Retina   // only the tall blocks cast shadows (perf)
   }
-  lhTower = buildLighthouse({ night: NIGHT });
+  if (TOWER) lhTower = buildLighthouse({ night: NIGHT });
+  if (lhTower) {
   lhTower.position.set(LHJ.lighthouse[0], snap(hdr.bldY) - 0.3, LHJ.lighthouse[1]); lhTower.rotation.y = 0.6;
-  lhTower.userData.y0 = lhTower.position.y; lh.add(lhTower);
+  lhTower.userData.y0 = lhTower.position.y; lh.add(lhTower); }
   if (Q.get("spray") !== "0") { spray = buildSpray(LHJ.spray, W.water_y - 0.1, GU, { phone: PHONE }); spray.material.uniforms.uNight.value = NIGHT ? 1 : 0; scene.add(spray); }
   lh.userData.y0 = 0;
 }
