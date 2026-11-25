@@ -11,7 +11,7 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-11";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-12";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
@@ -624,7 +624,7 @@ function toggleOpen(v) { OPEN.target = (v ?? OPEN.target < 0.5) ? 1 : 0; hintSee
 // Clicking it also flies the camera round to face the building's front (+z side) and zooms in, turn and zoom
 // in one move. Click again / click elsewhere / Esc / scroll: fly back to the hub.
 const FOC_W = +(Q.get("fw") || 40), FOC_H = FOC_W / 1.94;
-const HOLD_S = 3, PITCH_F = +(Q.get("fpitch") || 26);   // looking a little down: over the cliff block, horizon out of frame
+const HOLD_S = 3, PITCH_F = +(Q.get("fpitch") || 4);   // Eric: low, facing the building straight on
 const FOC = { on: false, f: 0, dur: 1.6, hold: 0 };
 const FOC_T = new THREE.Vector3(2.5, 8.5, 0.7);                          // middle of the opened building (x -19..19, 0..33 m)
 function setFocus(v) {
