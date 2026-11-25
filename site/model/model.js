@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-79";
-import { buildTree } from "./forest.js?v=c2-79";
-import { cragGeo } from "./crag.js?v=c2-79";
-import { slabGeo } from "./ledge.js?v=c2-79";
-import { buildCottage } from "./cottage.js?v=c2-79";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-79";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-79";
+import { BUILD, pickType } from "./trees.js?v=c2-80";
+import { buildTree } from "./forest.js?v=c2-80";
+import { cragGeo } from "./crag.js?v=c2-80";
+import { slabGeo } from "./ledge.js?v=c2-80";
+import { buildCottage } from "./cottage.js?v=c2-80";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-80";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-80";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-79";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-80";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -1922,11 +1922,10 @@ if (FLAT) {
         float d1 = gdn(p * .011 + 9.) * .65 + gdn(p * .034 + 2.) * .35, d2 = gdn(p * .05 + 3.);
         c *= mix(vec3(.9, .99, 1.06), vec3(1.1, 1.06, .88), smoothstep(.3, .7, d1));   // big soft washes: cool shade greens, warm sunny greens
         return c * (.9 + .2 * d2) * ${GTONE}; }
-      vec3 yardCol(vec2 p){                                            // packed earth, paler and less orange than the open dirt plain to sit with the painted grass
+      vec3 yardCol(vec2 p){                                            // packed earth, light warm brown
         vec2 uv = p * ${DSC}, uv2 = mat2(.8, -.6, .6, .8) * uv * .37 + .21;
         vec3 c = mix(texture2D(tD, uv).rgb, texture2D(tD, uv2).rgb, .45) * (.85 + .3 * gdn(p * .06 + 5.));
-        c = mix(vec3(dot(c, vec3(.3, .5, .2))), c, .75);
-        return mix(c, vec3(.78, .68, .54), .4) * 1.1; }`;
+        return mix(c, vec3(.74, .53, .33), .5) * ${(+(Q.get("yardtone") ?? 1.4)).toFixed(3)}; }`;   // Eric: light brown, not grey. ?yardtone=<brightness>
     const GUu = { tG: { value: gt }, tD: { value: dt }, uGM: GU.uGM, uBase: m.userData.base, uTimeG: GU.uTimeG };
     gm = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }); gm.userData.base = m.userData.base;
     gm.onBeforeCompile = (sh) => {
