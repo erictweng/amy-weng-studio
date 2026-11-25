@@ -11,9 +11,10 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-13";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-15";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
+const PAINT = Q.get("paint") !== "0";                                // ?paint=0: the old look all the way through
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
 const canvas = document.getElementById("c");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -746,6 +747,8 @@ let lastB = -1;
 function stage(b) {
   if (b === lastB) return; lastB = b;
   UB.uBuild.value = b; placeRocks(b);
+  // Eric: the intro stays the white "photographed model"; as the world is generated it all turns to soft paint
+  if (FX) FX.setPaint(PAINT ? sm(0.3, 0.75, b) : 0);
   const pe = sm(0, 0.06, b);
   plinth.visible = !DOWNCAM && pe > 0.001;
   plinth.scale.set(0.08 + 0.92 * pe, 1, 0.08 + 0.92 * pe);

@@ -69,13 +69,13 @@ export function flockShader(sh) {
 // tilt-shift + vignette + grain, after tone mapping
 const LensShader = {
   uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2() }, focusY: { value: 0.42 }, band: { value: 0.16 },
-              maxR: { value: 5 }, time: { value: 0 }, grain: { value: 0.035 }, vig: { value: 0.28 } },
+              maxR: { value: 5 }, time: { value: 0 }, grain: { value: 0.035 }, vig: { value: 0.28 }, soft: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float focusY, band, maxR, time, grain, vig; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float focusY, band, maxR, time, grain, vig, soft; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       float d = max(abs(vUv.y - focusY) - band, 0.);
-      float r = maxR * smoothstep(0., .45, d) * (1. + .25 * smoothstep(.4, 1., abs(vUv.x - .5) * 2.));
+      float r = maxR * (1. - .7 * soft) * smoothstep(0., .45, d) * (1. + .25 * smoothstep(.4, 1., abs(vUv.x - .5) * 2.));   // less miniature blur once painted
       vec3 acc = texture2D(tDiffuse, vUv).rgb; float w = 1.;
       if (r > .3) {
         float rot = h(gl_FragCoord.xy) * 6.28;                         // per-pixel rotation hides the tap pattern
@@ -87,10 +87,76 @@ const LensShader = {
         }
       }
       vec3 col = acc / w;
-      col = mix(col, col * col * (3. - 2. * col), .35);              // print contrast
+      col = mix(col, col * col * (3. - 2. * col), .35 * (1. - soft));   // print contrast (none once painted)
       vec2 v = vUv - .5; col *= 1. - vig * smoothstep(.25, .85, dot(v, v) * 2.2);
       col += (h(vUv * res + fract(time) * 91.7) - .5) * grain;
       gl_FragColor = vec4(col, 1.);
+    }`,
+};
+
+// ---- painted look (Eric: once the world is generated, everything turns soft paint like chloeyan.me: soft brush,
+// gentle shading, warm pastel washes, paper grain). One full-screen pass, faded in by uPaint (0 = the white
+// "photographed model" intro, 1 = painted):
+//   brush    a 4-sector Kuwahara filter: flattens detail into soft strokes but keeps shapes' edges
+//   wobble   low-frequency noise bends the sampling so straight edges waver like a hand-painted line
+//   pigment  darker rims where colour changes (watercolour pools at a wash's edge) + blotchy wash density
+//   palette  colours pulled toward Chloe's: cream lights, peach/mauve shadows, olive-sage greens, low contrast
+//   light    a warm golden glow from the lower left, paler cooler air top right (her gradient sky)
+//   paper    cold-press grain + fibres over everything
+const PaintShader = {
+  uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2() }, uPaint: { value: 0 }, uStep: { value: 1.5 },
+              uNight: { value: 0 }, uTime: { value: 0 }, uPaper: { value: null }, uHasPaper: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  fragmentShader: `uniform sampler2D tDiffuse, uPaper; uniform vec2 res; uniform float uPaint, uStep, uNight, uTime, uHasPaper; varying vec2 vUv;
+    ${NOISE_GLSL}
+    float lum(vec3 c){ return dot(c, vec3(.299, .587, .114)); }
+    // one Kuwahara sector: mean + variance of a 3x3 block offset into one quadrant
+    void sector(vec2 uv, vec2 dir, vec2 px, inout vec3 acc, inout float wsum){
+      vec3 m = vec3(0.), m2 = vec3(0.);
+      for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) {
+        vec3 c = texture2D(tDiffuse, uv + vec2(float(i), float(j)) * dir * px).rgb; m += c; m2 += c * c; }
+      m /= 9.; vec3 v = m2 / 9. - m * m; float s = v.r + v.g + v.b;
+      float w = 1. / pow(1. + s * 180., 3.);                           // smooth Kuwahara: blend sectors, calmest wins most
+      acc += m * w; wsum += w;
+    }
+    void main(){
+      vec3 src = texture2D(tDiffuse, vUv).rgb;
+      if (uPaint < .002) { gl_FragColor = vec4(src, 1.); return; }
+      vec2 px = uStep / res;
+      vec2 sp = vUv * res / uStep;                                     // screen position in "brush" units
+      vec2 wob = vec2(vn(sp / 38.) - .5, vn(sp / 38. + 17.3) - .5) * 2.6 * px;   // hand-drawn waver
+      vec2 uv = vUv + wob * uPaint;
+      vec3 bm = vec3(0.); float bv = 0.;
+      sector(uv, vec2(-1., -1.), px, bm, bv); sector(uv, vec2(1., -1.), px, bm, bv);
+      sector(uv, vec2(-1., 1.), px, bm, bv);  sector(uv, vec2(1., 1.), px, bm, bv);
+      vec3 col = bm / max(bv, 1e-6);
+      // pigment pooling: darker rim where the wash changes
+      float lx = lum(texture2D(tDiffuse, uv + vec2(2., 0.) * px).rgb) - lum(texture2D(tDiffuse, uv - vec2(2., 0.) * px).rgb);
+      float ly = lum(texture2D(tDiffuse, uv + vec2(0., 2.) * px).rgb) - lum(texture2D(tDiffuse, uv - vec2(0., 2.) * px).rgb);
+      float edge = smoothstep(.04, .22, length(vec2(lx, ly)));
+      col *= 1. - .14 * edge;
+      // uneven wash density (soft blotches at two scales) + the odd brush drag
+      float blot = vn(sp / 120.) * .6 + vn(sp / 34.) * .4;
+      col *= .94 + .12 * blot;
+      // palette: map black..white onto mauve-brown..cream (low contrast, darks never go black), keep colour lively
+      vec3 shade = mix(vec3(.34, .25, .27), vec3(.10, .11, .20), uNight), light = mix(vec3(1., .962, .905), vec3(.70, .74, .86), uNight);
+      float l = lum(col);
+      vec3 c2 = mix(vec3(l), col, 1.08);                                // a touch more colour (the wash flattens it)
+      c2 = shade + clamp(c2, 0., 1.) * (light - shade);
+      c2 *= mix(vec3(1.015, .995, .965), vec3(.96, .98, 1.04), uNight);   // warm paper white balance
+      // greens toward her olive/sage-yellow
+      float gr2 = smoothstep(.0, .12, c2.g - max(c2.r, c2.b) + .03);
+      c2 = mix(c2, c2 * vec3(1.06, 1.02, .82), gr2 * .6 * (1. - uNight));
+      // her light: warm golden glow low-left, cooler paler air top-right
+      vec2 q = vUv - vec2(.02, .1);
+      c2 += vec3(.11, .075, .015) * smoothstep(.95, .0, length(q * vec2(1., 1.25))) * (1. - .75 * uNight);
+      c2 = mix(c2, light, .16 * smoothstep(.45, 1.1, vUv.y + .35 * vUv.x));
+      // paper: grain + fibres (+ a scanned paper texture when there is one)
+      float fib = paper(sp / 7., .6), gr = rh(floor(vUv * res) + floor(uTime * 12.));
+      float pap = (fib - .5) * .07 + (gr - .5) * .05;
+      if (uHasPaper > .5) pap += (texture2D(uPaper, vUv * res / 900.).r - .5) * .12;
+      c2 *= 1. + pap;
+      gl_FragColor = vec4(mix(src, c2, uPaint), 1.);
     }`,
 };
 
@@ -110,18 +176,27 @@ export function setupRealism({ renderer, scene, camera, night, phone, skipInAO =
   ao.blendIntensity = night ? 0.5 : 0.75;
   composer.addPass(ao);
   composer.addPass(new OutputPass());
+  const paint = new ShaderPass(PaintShader);
+  paint.uniforms.uNight.value = night ? 1 : 0;
+  composer.addPass(paint);
   const lens = new ShaderPass(LensShader);
   composer.addPass(lens);
   const size = () => {
     const pr = renderer.getPixelRatio();
     composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight);
     lens.uniforms.res.value.set(innerWidth * pr, innerHeight * pr);
+    paint.uniforms.res.value.set(innerWidth * pr, innerHeight * pr); paint.uniforms.uStep.value = 2.2 * pr;
     lens.uniforms.maxR.value = 5 * pr * Math.min(1.4, innerWidth / 1280);
   };
   addEventListener("resize", size); size();
   return {
-    composer, ao, lens,
+    composer, ao, lens, paint,
+    setPaint(v) {                                                   // 0 white model .. 1 painted; the camera effects ease off
+      paint.uniforms.uPaint.value = v; paint.enabled = v > 0.002;
+      lens.uniforms.grain.value = 0.035 * (1 - v); lens.uniforms.vig.value = 0.28 * (1 - 0.6 * v);
+      lens.uniforms.soft.value = v;
+    },
     focusOn(world, band) { if (band) lens.uniforms.band.value = band; const p = world.clone().project(camera); lens.uniforms.focusY.value = p.y * 0.5 + 0.5; },
-    render(t) { lens.uniforms.time.value = t; composer.render(); },
+    render(t) { lens.uniforms.time.value = t; paint.uniforms.uTime.value = t; composer.render(); },
   };
 }
