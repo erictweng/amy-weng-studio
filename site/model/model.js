@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-83";
-import { buildTree } from "./forest.js?v=c2-83";
-import { cragGeo } from "./crag.js?v=c2-83";
-import { slabGeo } from "./ledge.js?v=c2-83";
-import { buildCottage } from "./cottage.js?v=c2-83";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-83";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-83";
+import { BUILD, pickType } from "./trees.js?v=c2-84";
+import { buildTree } from "./forest.js?v=c2-84";
+import { cragGeo } from "./crag.js?v=c2-84";
+import { slabGeo } from "./ledge.js?v=c2-84";
+import { buildCottage } from "./cottage.js?v=c2-84";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-84";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-84";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-83";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-84";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -32,6 +32,7 @@ const lookTex = (f) => { const t = texL.load(`assets/tex/${f}?v=${ASSET_V}`); t.
 // brushed paint from a real painted-plank scan (assets/tex/wood_d.jpg + wood_n.jpg, tools/wood_tex.py). Default on the flat layout; ?bld=pastel = smooth plaster.
 // ?wood=<0..1.5> how strongly the wood shows (1), ?woodscale=<metres per texture tile> (5), ?woodbump=<relief> (1)
 const BLOOK = { white: 0, real: 1, painted: 2, pastel: 3, wood: 4 }[Q.get("bld")] ?? (LOOK < 3 ? LOOK : (Q.get("layout") || "flat") === "flat" ? 1 : 0);   // Eric: the realistic (concrete) texture instead of pastel; ?bld=wood|pastel|painted|white keep the others
+const COOL = +(Q.get("cool") ?? 0.85), BOUNCE = +(Q.get("bounce") ?? 1);   // ?bounce=<0..2>: light bounced up off the ground into undersides (0 = the old near-black)
 const WOOD = +(Q.get("wood") ?? 1), WOOD_K = (1 / +(Q.get("woodscale") ?? 5)).toFixed(4), WOOD_BUMP = +(Q.get("woodbump") ?? 1);
 // pastel palette: walls are mostly cream, with some boards in blush, peach, butter, sage, powder blue and lavender; roofs and
 // floors a soft rose; cut edges stay white like painted trim. ?pastel=<0..1.5> strength of the colour (1), ?pastelmix=<0..1> share of coloured boards (0.55)
@@ -966,13 +967,13 @@ for (const mesh of bldMeshes) {
   g.computeVertexNormals();
   mesh.castShadow = mesh.receiveShadow = true;
 }
-const BU = { uGlow: { value: 0 }, uLampPos: { value: new THREE.Vector3() }, uBaseY: { value: 0 } };
+const BU = { uBounce: { value: 0 }, uGlow: { value: 0 }, uLampPos: { value: new THREE.Vector3() }, uBaseY: { value: 0 } };
 bMat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, BU, LOOK_U);
   sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aEdge, aAcross, aPanel; varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn;")
     .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvEdge = aEdge; vAcross = aAcross; vPanel = aPanel; vBp = (modelMatrix * vec4(transformed, 1.)).xyz; vBn = normalize(mat3(modelMatrix) * objectNormal);");
   sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-      varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn; uniform float uGlow, uBaseY; uniform vec3 uLampPos;
+      varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn; uniform float uGlow, uBaseY, uBounce; uniform vec3 uLampPos;
       uniform float uLook, uPM, uBLook, uBPM; uniform sampler2D uConcrete, uWash, uWoodD, uWoodN;
       ${PAINT_GLSL}
       ${PASTEL_GLSL}
@@ -991,6 +992,7 @@ bMat.onBeforeCompile = (sh) => {
       if (uBLook > .5 && uBLook < 1.5) {                                   // real: board-formed concrete everywhere
         vec3 cc = tri(uConcrete, vBp, normalize(vBn), 1. / 4.5);
         vec3 rc = cc * (.97 + .06 * vPanel) * 1.04;
+        rc = mix(rc, vec3(dot(rc, vec3(.3, .55, .15))) * vec3(.95, .98, 1.03), ${COOL.toFixed(3)});   // Eric: a cooler, greyer concrete (?cool=0 = the warm beige)
         rc *= 1. - .1 * smoothstep(1.5, 0., vBp.y - uBaseY);                                   // damp foot, like real concrete
         diffuseColor.rgb = mix(diffuseColor.rgb, rc, uLook > .5 && uLook < 1.5 ? 1. : uBPM);   // on the flat layout the intro stays the white model
       } else if (uBLook > 1.5 && uBLook < 2.5) {                           // painted: warm cream plaster with a soft wash
@@ -1018,7 +1020,9 @@ bMat.onBeforeCompile = (sh) => {
     .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
       // night: surfaces facing the lamp inside the building glow warm (light boxes behind vellum, as model makers do)
       { vec3 L = uLampPos - vBp; float d = length(L); float facing = max(dot(normalize(vBn), L / d), 0.);
-        totalEmissiveRadiance += vec3(1., .66, .36) * uGlow * facing * smoothstep(26., 4., d); }`);
+        totalEmissiveRadiance += vec3(1., .66, .36) * uGlow * facing * smoothstep(26., 4., d); }
+      { vec3 wN = inverseTransformDirection(normal, viewMatrix); float dn = clamp(.5 - .5 * wN.y, 0., 1.);   // sunlit ground throws light back up: undersides are a soft grey, not black
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(.62, .6, .55) * dn * dn * ${(0.5 * BOUNCE * 1).toFixed(3)} * uBounce; }`);
 };
 bMat.onBeforeCompile = ((orig) => (sh) => { orig(sh);
   if (BLOOK === 1) bMat.roughness = 0.9;
@@ -1126,6 +1130,10 @@ const lamp = new THREE.PointLight(0xffb36b, 0, 38, 1.6);
 lamp.castShadow = true; lamp.shadow.autoUpdate = false; lamp.shadow.needsUpdate = true; lamp.shadow.mapSize.setScalar(512); lamp.shadow.bias = -0.002; lamp.shadow.camera.near = 0.3;   // light leaves only through the openings
 lamp.position.copy(bC); lamp.position.y = bBox.min.y + (bBox.max.y - bBox.min.y) * 0.35; scene.add(lamp);
 const LAMP_ON = NIGHT ? 160 : 0;
+// Eric 4a: after dark the building was a black silhouette. Soft moonlight (?moon=) and warm ground lights washing up the walls (?uplights=).
+const MOON = +(Q.get("moon") ?? 1.1), UPL = +(Q.get("uplights") ?? 1), upLights = [];
+if (NIGHT && FLAT && UPL > 0) for (const [dx, dz] of [[-9, 13], [7, 13], [-2, -13], [17, 1], [-22, 1]]) {
+  const l = new THREE.PointLight(0xffd3a8, 0, 34, 1.5); l.position.set(bC.x + dx, bBox.min.y + 0.5, bC.z + dz); scene.add(l); upLights.push(l); }
 BU.uLampPos.value.copy(lamp.position); BU.uBaseY.value = bBox.min.y;
 
 // ---- resin lake: pale translucent tint over the stepped basin, ripples, a soft reflection
@@ -1908,7 +1916,7 @@ if (FLAT) {
     // Eric: "don't make it a dirt patch, let's make it a concrete rectangle floor, and let's compare the two" -> ?yard=concrete (default) | dirt (the round dirt yard).
     // The slab clears the facade's sweep by ~4 m each side: ?slabw= (46 m wide) ?slabd= (27.7 m deep); poured in bays with joints (?slabbay= 5.75 m).
     const YARD = CLR > 0 ? (Q.get("yard") || "concrete") : "none", SLAB = YARD === "concrete";
-    const SHX = +(Q.get("slabw") ?? 46) / 2, SHZ = +(Q.get("slabd") ?? 27.7) / 2, SBAY = +(Q.get("slabbay") ?? 5.75);
+    const SHX = +(Q.get("slabw") ?? 46) / 2, SHZ = +(Q.get("slabd") ?? 27.7) / 2, SBAY = +(Q.get("slabbay") ?? 15.3);   // 2a: one poured slab, three faint joints (was a 5.75 m grid that read as paving)
     const GRASS_GLSL = (lod) => `
       uniform sampler2D tD;
       float gdh0(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -1932,13 +1940,14 @@ if (FLAT) {
         ${SLAB ? `// a pale poured-concrete floor: trowelled mottling, a joint between bays, a slightly darker worn rim
         vec2 q = p - vec2(${CLX.toFixed(2)}, ${CLZ.toFixed(2)}) + vec2(${SHX.toFixed(2)}, ${SHZ.toFixed(2)});
         vec3 c = mix(texture2D(tD, p * .16).rgb, texture2D(tD, mat2(.8, -.6, .6, .8) * p * .047 + .3).rgb, .5);
-        c = mix(vec3(dot(c, vec3(.33))), c, .6) / .42 * vec3(.74, .72, .68);
+        c = mix(vec3(dot(c, vec3(.33))), c, .35) / .42 * vec3(.7, .71, .73);
+        c = mix(c, vec3(dot(c, vec3(.33))) , .0) ; c = mix(vec3(.7, .71, .73), c, .55);            // smoother: less of the board pattern
         c *= .9 + .2 * gdn(p * .09 + 3.);
         vec2 bay = vec2(${(2 * SHX / Math.max(1, Math.round(2 * SHX / SBAY))).toFixed(3)}, ${(2 * SHZ / Math.max(1, Math.round(2 * SHZ / SBAY))).toFixed(3)});
         vec2 j = abs(fract(q / bay + .5) - .5) * bay;                                  // metres to the nearest joint
-        c *= mix(.62, 1., smoothstep(.03, .09, min(j.x, j.y)));
-        c *= .96 + .08 * gdh0(floor(q / bay));                                          // each bay a slightly different pour
-        return c * ${(+(Q.get("yardtone") ?? 0.86)).toFixed(3)}; }`
+        c *= mix(.84, 1., smoothstep(.02, .06, min(j.x, j.y)));
+        c *= .985 + .03 * gdh0(floor(q / bay));                                          // each bay a slightly different pour
+        return c * ${(+(Q.get("yardtone") ?? 0.5)).toFixed(3)}; }`
         : `// packed earth, light warm brown (Eric: light brown, not grey). ?yardtone=<brightness>
         vec2 uv = p * ${DSC}, uv2 = mat2(.8, -.6, .6, .8) * uv * .37 + .21;
         vec3 c = mix(texture2D(tD, uv).rgb, texture2D(tD, uv2).rgb, .45) * (.85 + .3 * gdn(p * .06 + 5.));
@@ -2088,7 +2097,9 @@ function stage(b) {
   sky.material.uniforms.hor.value.copy(STUDIO.hor).lerp(PAL.hor, k); sky.material.uniforms.zen.value.copy(STUDIO.zen).lerp(PAL.zen, k);
   sky.material.uniforms.night.value = NIGHT ? k : 0;
   table.material.color.copy(sky.material.uniforms.hor.value); scene.fog.color.copy(STUDIO.hor).lerp(PAL.fog, k);
-  sunL.intensity = THREE.MathUtils.lerp(NIGHT ? 0.6 : 2.2, NIGHT ? 0.35 : HJ ? 3.0 : 3.4, k);
+  sunL.intensity = THREE.MathUtils.lerp(NIGHT ? 0.6 : 2.2, NIGHT ? (FLAT ? MOON : 0.35) : HJ ? 3.0 : 3.4, k);
+  for (const l of upLights) l.intensity = 40 * UPL * k;
+  BU.uBounce.value = k * (NIGHT ? 0.1 : 1);
   if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NIGHT ? 0 : k * (SKY_MODE === "photo" ? 1 : CLOUDS); }
   if (FLAT) {                                                       // nothing but the dirt and her building
     for (const o of FLAT_HIDE) o.visible = false;
