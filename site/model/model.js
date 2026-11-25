@@ -11,15 +11,16 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-18";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-19";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
 // ?look=real | painted: surface-texture comparison for Eric (Higgsfield textures in assets/tex/). Default = the white model.
-const LOOK = { white: 0, real: 1, painted: 2 }[Q.get("look")] ?? 0;
+const LOOK = { white: 0, real: 1, painted: 2 }[Q.get("look")] ?? 2;   // Eric picked painted; ?look=white | real to compare
 const texL = new THREE.TextureLoader();
 const lookTex = (f) => { const t = texL.load(`assets/tex/${f}?v=${ASSET_V}`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
-const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTex("concrete.jpg") : null }, uWash: { value: LOOK === 2 ? lookTex("paint_wash.jpg") : null } };
+const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTex("concrete.jpg") : null }, uWash: { value: LOOK === 2 ? lookTex("paint_wash.jpg") : null },
+  uPM: { value: 0 } };   // paint mix: 0 during the white intro, eased to 1 as the world builds (stage())
 // painted shading (per object, not a screen filter): light folded into 3 soft bands, shadows mauve/blue instead of
 // grey, a broken brushy band edge, a soft wash of colour, and no specular. Used by the building and the props.
 const PAINT_GLSL = `
@@ -35,7 +36,30 @@ const PAINT_GLSL = `
     vec3 shadow = base * vec3(.7, .67, .74), mid = base * vec3(.94, .92, .92), light = base * vec3(1.06, 1.03, .96) + vec3(.03, .025, .0);
     vec3 c = band < .45 ? mix(shadow, mid, band / .45) : mix(mid, light, (band - .45) / .55);
     return c * (.9 + .2 * wash);
-  }`;                                // off by default (Eric: looked ugly); ?paint=1 to see it
+  }`;
+// Paint any MeshStandard/Physical material in place (Eric: the whole landscape in the painted look). Adds a world
+// position varying, nudges the colour toward the soft warm palette, lays the Higgsfield wash over it and folds the
+// light into the soft painted bands; all mixed by uPM so the intro stays the white model. tone: palette push 0..1.
+function paintify(sh, tone = 1, washK = 0.045) {
+  if (LOOK !== 2) return;
+  if (NIGHT) tone *= 0.25;                                          // no warm paper lift after dark
+  Object.assign(sh.uniforms, { uWash: LOOK_U.uWash, uPM: LOOK_U.uPM });
+  sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vPaintP;")
+    .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\n#if defined(USE_SHADOWMAP) || defined(USE_ENVMAP)\nvPaintP = worldPosition.xyz;\n#else\nvPaintP = (modelMatrix * vec4(transformed, 1.)).xyz;\n#endif");
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vPaintP; uniform sampler2D uWash; uniform float uPM;\n" + PAINT_GLSL)
+    .replace("#include <opaque_fragment>", `
+      if (uPM > .001) {
+        vec3 b0 = diffuseColor.rgb; float l0 = max(dot(b0, vec3(.299, .587, .114)), .02);
+        float wsh = texture2D(uWash, vPaintP.xz * ${washK.toFixed(4)} + vPaintP.y * .011).r;
+        vec3 pc = mix(vec3(l0), b0, 1. - .18 * ${tone.toFixed(2)});                       // a little softer colour
+        pc = mix(pc, pc * vec3(1.05, 1., .9) + vec3(.03, .022, .0), .6 * ${tone.toFixed(2)});   // warm, paper-white highs
+        pc *= .93 + .14 * wsh;                                                             // the painted wash
+        float l1 = max(dot(pc, vec3(.299, .587, .114)), .02);
+        vec3 painted = paintShade(pc, outgoingLight * (l1 / l0), vPaintP, wsh);
+        outgoingLight = mix(outgoingLight, painted, uPM);
+      }
+      #include <opaque_fragment>`);
+}                                // off by default (Eric: looked ugly); ?paint=1 to see it
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
 const canvas = document.getElementById("c");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -250,8 +274,9 @@ function cardMaterial(kind) {
         diffuseColor.rgb *= layerTint(vWp.y - .5 * uStep);`}`);
     if (REAL) cardRealism(sh, kind);
     if (kind === "top" && !Q.has("nograss")) grassShader(sh);
+    paintify(sh, 1, kind === "top" ? 0.03 : 0.06);
   };
-  m.customProgramCacheKey = () => "card_" + kind + REAL;
+  m.customProgramCacheKey = () => "card_" + kind + REAL + LOOK;
   return m;
 }
 function meshFrom(pos, idx, nrm, mat, key) {
@@ -346,8 +371,9 @@ function swayMaterial(isTrunk = false) {
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + TREE_VS)
       .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + TREE_MOVE);
     if (m.userData.flock) flockShader(sh);
+    paintify(sh, 0.8, 0.12);
   };
-  m.customProgramCacheKey = () => "sway" + !!m.userData.flock;
+  m.customProgramCacheKey = () => "sway" + !!m.userData.flock + LOOK;
   return m;
 }
 const BOX = hdr.box || [-1e9, 1e9, -1e9, 1e9], M = 1.5;   // board edges (metres); trees stay a little inside
@@ -464,7 +490,7 @@ bMat.onBeforeCompile = (sh) => {
     .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvEdge = aEdge; vAcross = aAcross; vPanel = aPanel; vBp = (modelMatrix * vec4(transformed, 1.)).xyz; vBn = normalize(mat3(modelMatrix) * objectNormal);");
   sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
       varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn; uniform float uGlow, uBaseY; uniform vec3 uLampPos;
-      uniform float uLook; uniform sampler2D uConcrete, uWash;
+      uniform float uLook, uPM; uniform sampler2D uConcrete, uWash;
       ${PAINT_GLSL}
       vec3 tri(sampler2D t, vec3 p, vec3 n, float k){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z;
         return texture2D(t, p.zy * k).rgb * w.x + texture2D(t, p.xz * k).rgb * w.y + texture2D(t, p.xy * k).rgb * w.z; }
@@ -484,7 +510,7 @@ bMat.onBeforeCompile = (sh) => {
         diffuseColor.rgb *= 1. - .1 * smoothstep(1.5, 0., vBp.y - uBaseY);                     // damp foot, like real concrete
       } else if (uLook > 1.5) {                                          // painted: warm cream plaster with a soft wash
         vec3 wsh = tri(uWash, vBp, normalize(vBn), 1. / 26.);
-        diffuseColor.rgb = mix(vec3(.97, .94, .88), wsh * vec3(1.02, .99, .95), .3) * (.985 + .03 * vPanel);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.97, .94, .88), wsh * vec3(1.02, .99, .95), .3) * (.985 + .03 * vPanel), uPM);
       }`)
     .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
       // night: surfaces facing the lamp inside the building glow warm (light boxes behind vellum, as model makers do)
@@ -494,7 +520,7 @@ bMat.onBeforeCompile = (sh) => {
 bMat.onBeforeCompile = ((orig) => (sh) => { orig(sh);
   if (LOOK === 1) bMat.roughness = 0.9;
   if (LOOK === 2) sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", `
-      outgoingLight = paintShade(diffuseColor.rgb, outgoingLight, vBp, tri(uWash, vBp, normalize(vBn), 1. / 26.).r);
+      outgoingLight = mix(outgoingLight, paintShade(diffuseColor.rgb, outgoingLight, vBp, tri(uWash, vBp, normalize(vBn), 1. / 26.).r), uPM);
       #include <opaque_fragment>`);
 })(bMat.onBeforeCompile);
 bMat.customProgramCacheKey = () => "foamboard" + LOOK;
@@ -606,14 +632,14 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
   shader: {
     name: "Resin",
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null },
-      uTime: { value: 0 }, tint: { value: PAL.resin }, night: { value: NIGHT ? 1 : 0 } }]),
+      uTime: { value: 0 }, tint: { value: PAL.resin }, night: { value: NIGHT ? 1 : 0 }, uPM: LOOK_U.uPM }]),
     vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
       #include <fog_pars_vertex>
       void main(){ vUv = textureMatrix * vec4(position,1.); vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz;
         vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, night; uniform vec3 tint; varying vec4 vUv; varying vec3 vW;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, night, uPM; uniform vec3 tint; varying vec4 vUv; varying vec3 vW;
       #include <fog_pars_fragment>
       void main(){
         vec2 p = vW.xz;
@@ -626,6 +652,12 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
         float F = .04 + .96 * pow(1. - max(dot(N, V), 0.), 5.);
         vec3 c = mix(tint * .85, refl, clamp(F * 1.1 + .2, 0., .9));
         float a = mix(.55, .92, F);                                   // see the stepped basin through the resin
+        if (uPM > .001) {                                             // painted water: soft pale wash, blurred reflection tones in bands
+          float lr = dot(refl, vec3(.33));
+          vec3 pw = mix(vec3(.72, .82, .84), vec3(.93, .95, .92), floor(lr * 4. + .5 * fract(sin(dot(floor(p * .6), vec2(12.9, 78.2))) * 437.5)) / 4.);
+          pw = mix(pw, vec3(.42, .46, .58), night);
+          c = mix(c, pw, uPM * .75); a = mix(a, .88, uPM);
+        }
         gl_FragColor = vec4(c, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -740,6 +772,7 @@ const ROCKS = Q.get("rocks") === "0" ? [] : [
 ];
 const rocks = new THREE.Group(); scene.add(rocks);
 const rockMat = new THREE.MeshStandardMaterial({ color: NIGHT ? 0x7f7b75 : 0xa8a195, roughness: 0.93, metalness: 0, flatShading: true, vertexColors: true });
+rockMat.onBeforeCompile = (sh) => paintify(sh, 1, 0.09); rockMat.customProgramCacheKey = () => "rock" + LOOK;
 function rockGeo(seed) {
   const r = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(seed * 7919 + 13);
   const g = new THREE.IcosahedronGeometry(1, 1), P = g.attributes.position, key = new Map(), v = new THREE.Vector3();
@@ -842,6 +875,7 @@ function stage(b) {
   UB.uBuild.value = b; placeRocks(b); placeProps(b);
   // Eric: the intro stays the white "photographed model"; as the world is generated it all turns to soft paint
   if (FX) FX.setPaint(PAINT ? sm(0.3, 0.75, b) : 0);
+  LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0;   // painted surfaces arrive with the world; the intro stays the white model
   const pe = sm(0, 0.06, b);
   plinth.visible = !DOWNCAM && pe > 0.001;
   plinth.scale.set(0.08 + 0.92 * pe, 1, 0.08 + 0.92 * pe);
