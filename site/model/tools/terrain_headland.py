@@ -213,9 +213,9 @@ for _ in range(2500):
     scan(uu, vv, m, sc, nrm, embed=0.35, pitch=rs.uniform(-.1, .12), roll=rs.uniform(-.08, .08), jit=18, keep=True)
     if len(scans) > n_shelf + 55: break
 # the cliff under her building: tall jointed blocks standing in the water, strata faces above them
-for i in range(1, 6):
+for i in range(0, 6):                                    # (the far stretch too: the higher hub camera sees it)
     a, b = P[i], P[i + 1]; L_ = float(np.hypot(*(b - a))); nrm = np.array([(b - a)[1], -(b - a)[0]]) / L_
-    if i == 1: a = a + (b - a) * 0.55; L_ *= 0.45                    # (the far stretch is out of sight)
+    if i == 0: a = a + (b - a) * 0.3; L_ *= 0.7
     for t in np.arange(4, L_, 13.0):
         q = a + (b - a) * t / L_ - nrm * rs.uniform(-2.5, 3.5)
         scan(q[0], q[1], 1, rs.uniform(1.0, 1.5), nrm, y=WATER - 1.2 - rs.uniform(0, 1.2), embed=0.0, pitch=rs.uniform(-.04, .04), jit=22, sq=(0.8, 1.0, 1.3))

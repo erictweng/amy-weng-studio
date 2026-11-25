@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-70";
-import { buildTree } from "./forest.js?v=c2-70";
-import { cragGeo } from "./crag.js?v=c2-70";
-import { slabGeo } from "./ledge.js?v=c2-70";
-import { buildCottage } from "./cottage.js?v=c2-70";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-70";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-70";
+import { BUILD, pickType } from "./trees.js?v=c2-71";
+import { buildTree } from "./forest.js?v=c2-71";
+import { cragGeo } from "./crag.js?v=c2-71";
+import { slabGeo } from "./ledge.js?v=c2-71";
+import { buildCottage } from "./cottage.js?v=c2-71";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-71";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-71";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-70";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-71";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -341,8 +341,9 @@ const HUB_PITCH = Q.has("hubpitch") ? +Q.get("hubpitch") : 30;   // Eric: 30 deg
 const BC = new THREE.Vector3(-3.9, 14, 0.45), HUB_T = BC.clone().add(new THREE.Vector3(-0.8, -0.12, 0.6).multiplyScalar(HUB_SEA));
 const A_H = Math.atan2(EYE.z - BC.z, EYE.x - BC.x);  // look from the old hub side (across the lake)
 let DRIFT_T = 0;
+const HUB_UP = +(Q.get("hubup") ?? 20);                          // Eric: the photo view, 20 deg higher (?hubup=0 = the photo's own low angle)
 const HC = HJ ? (() => { const P = new THREE.Vector3(...HJ.camera.pos), T = new THREE.Vector3(...HJ.camera.target), o = P.clone().sub(T), r = o.length();
-  return { T, r, pitch: THREE.MathUtils.radToDeg(Math.asin(o.y / r)), az: Math.atan2(o.z, o.x) }; })() : null;
+  return { T, r, pitch: THREE.MathUtils.radToDeg(Math.asin(o.y / r)) + HUB_UP, az: Math.atan2(o.z, o.x) }; })() : null;
 function introPose(u, outPos, outQ) {
   const e = sm(0.3, 0.92, u);
   let az = A_H - 0.42 * (1 - u) + 0.035 * Math.sin(DRIFT_T * 0.07);
@@ -1657,6 +1658,7 @@ if (HJ) {
   const trimM = new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.7 });
   if (Q.get("cottages") !== "box") {                                   // detailed cottages (cottage.js); ?cottages=box = the first plain boxes
     for (const [x, y, z, w, d, e, pitch, yaw, kind] of HJ.cottages) {
+      if (kind === 2 && Q.get("oilhouse") !== "1") continue;          // Eric: the red brick building removed (?oilhouse=1 brings it back)
       const g = buildCottage({ w, d, e, pitch, kind, night: NIGHT });
       g.position.set(x, gy(y) - 0.05, z); g.rotation.y = THREE.MathUtils.degToRad(yaw); hd.add(g);
     }
