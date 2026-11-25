@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-82";
-import { buildTree } from "./forest.js?v=c2-82";
-import { cragGeo } from "./crag.js?v=c2-82";
-import { slabGeo } from "./ledge.js?v=c2-82";
-import { buildCottage } from "./cottage.js?v=c2-82";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-82";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-82";
+import { BUILD, pickType } from "./trees.js?v=c2-83";
+import { buildTree } from "./forest.js?v=c2-83";
+import { cragGeo } from "./crag.js?v=c2-83";
+import { slabGeo } from "./ledge.js?v=c2-83";
+import { buildCottage } from "./cottage.js?v=c2-83";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-83";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-83";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-82";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-83";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -31,7 +31,7 @@ const lookTex = (f) => { const t = texL.load(`assets/tex/${f}?v=${ASSET_V}`); t.
 // wood (Eric: "a wooden painted pastel color building that had a wood texture") = the pastel boards as painted timber: plank lines, grain and
 // brushed paint from a real painted-plank scan (assets/tex/wood_d.jpg + wood_n.jpg, tools/wood_tex.py). Default on the flat layout; ?bld=pastel = smooth plaster.
 // ?wood=<0..1.5> how strongly the wood shows (1), ?woodscale=<metres per texture tile> (5), ?woodbump=<relief> (1)
-const BLOOK = { white: 0, real: 1, painted: 2, pastel: 3, wood: 4 }[Q.get("bld")] ?? (LOOK < 3 ? LOOK : (Q.get("layout") || "flat") === "flat" ? 4 : 0);
+const BLOOK = { white: 0, real: 1, painted: 2, pastel: 3, wood: 4 }[Q.get("bld")] ?? (LOOK < 3 ? LOOK : (Q.get("layout") || "flat") === "flat" ? 1 : 0);   // Eric: the realistic (concrete) texture instead of pastel; ?bld=wood|pastel|painted|white keep the others
 const WOOD = +(Q.get("wood") ?? 1), WOOD_K = (1 / +(Q.get("woodscale") ?? 5)).toFixed(4), WOOD_BUMP = +(Q.get("woodbump") ?? 1);
 // pastel palette: walls are mostly cream, with some boards in blush, peach, butter, sage, powder blue and lavender; roofs and
 // floors a soft rose; cut edges stay white like painted trim. ?pastel=<0..1.5> strength of the colour (1), ?pastelmix=<0..1> share of coloured boards (0.55)
@@ -990,8 +990,9 @@ bMat.onBeforeCompile = (sh) => {
       diffuseColor.rgb *= 1. - .06 * smoothstep(1.2, 0., vBp.y - uBaseY);   // a little grime at the foot
       if (uBLook > .5 && uBLook < 1.5) {                                   // real: board-formed concrete everywhere
         vec3 cc = tri(uConcrete, vBp, normalize(vBn), 1. / 4.5);
-        diffuseColor.rgb = cc * (.97 + .06 * vPanel) * 1.04;
-        diffuseColor.rgb *= 1. - .1 * smoothstep(1.5, 0., vBp.y - uBaseY);                     // damp foot, like real concrete
+        vec3 rc = cc * (.97 + .06 * vPanel) * 1.04;
+        rc *= 1. - .1 * smoothstep(1.5, 0., vBp.y - uBaseY);                                   // damp foot, like real concrete
+        diffuseColor.rgb = mix(diffuseColor.rgb, rc, uLook > .5 && uLook < 1.5 ? 1. : uBPM);   // on the flat layout the intro stays the white model
       } else if (uBLook > 1.5 && uBLook < 2.5) {                           // painted: warm cream plaster with a soft wash
         vec3 wsh = tri(uWash, vBp, normalize(vBn), 1. / 26.);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.97, .94, .88), wsh * vec3(1.02, .99, .95), .3) * (.985 + .03 * vPanel), uBPM);
@@ -2073,7 +2074,7 @@ function stage(b) {
   UB.uBuild.value = b; placeRocks(b); placeProps(b);
   // Eric: the intro stays the white "photographed model"; as the world is generated it all turns to soft paint
   if (FX && FX.setPaint) FX.setPaint(PAINT ? sm(0.3, 0.75, b) : 0);
-  LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0; LOOK_U.uBPM.value = BLOOK >= 2 ? sm(0.3, 0.75, b) : 0;
+  LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0; LOOK_U.uBPM.value = BLOOK >= 1 ? sm(0.3, 0.75, b) : 0;
   GU.uGM.value = GARDEN ? (FLAT ? sm(0.1, 0.6, b) : SMOOTH ? sm(0.14, 0.5, b) : sm(0.3, 0.75, b)) : 0;   // painted surfaces arrive with the world; the intro stays the white model
   const pe = sm(0, 0.06, b);
   plinth.visible = !DOWNCAM && pe > 0.001;
