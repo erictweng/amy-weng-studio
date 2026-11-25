@@ -1,4 +1,8 @@
-# Plan: Golden hour California hills (Eric, 2026-11-24)
+# Plan: landscape redesign (Eric, 2026-11-24)
+
+**Theme changed: Monterey CA beach** (was golden hour California hills). Terrain shape done first (bcc40c8, `tools/terrain_beach.py`): sea front-left, sand beach, exponential rise to a coastal terrace, building on the terrace, hills behind; plinth removed, tall rock kept. Surfaces / trees / water below still to be re-themed for Monterey (sand, ice plant, granite outcrops, Monterey cypress) once Eric approves the shape.
+
+## Original plan (golden hills)
 
 Theme prompt (Eric's pick, replaces the Kyoto garden):
 > "Photoreal landscape at golden hour, rolling green and gold grassy hills, scattered coast live oaks, warm sandstone rocks, calm lake reflecting a peach and blue sky, long soft shadows, vibrant warm light, cinematic, high detail"
