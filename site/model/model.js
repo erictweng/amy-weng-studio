@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-74";
-import { buildTree } from "./forest.js?v=c2-74";
-import { cragGeo } from "./crag.js?v=c2-74";
-import { slabGeo } from "./ledge.js?v=c2-74";
-import { buildCottage } from "./cottage.js?v=c2-74";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-74";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-74";
+import { BUILD, pickType } from "./trees.js?v=c2-75";
+import { buildTree } from "./forest.js?v=c2-75";
+import { cragGeo } from "./crag.js?v=c2-75";
+import { slabGeo } from "./ledge.js?v=c2-75";
+import { buildCottage } from "./cottage.js?v=c2-75";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-75";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-75";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-74";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-75";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -26,8 +26,10 @@ const COAST = LOOK === 4;
 const GARDEN = LOOK === 3 || COAST;          // the photo-texture landscape pipeline (garden or coast textures)
 const texL = new THREE.TextureLoader();
 const lookTex = (f) => { const t = texL.load(`assets/tex/${f}?v=${ASSET_V}`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
-const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTex("concrete.jpg") : null }, uWash: { value: LOOK === 2 ? lookTex("paint_wash.jpg") : null },
-  uPM: { value: 0 } };
+// ?bld=white|painted|real: the building's own look, whatever the landscape (default: follows ?look=, white on the coast/flat looks)
+const BLOOK = { white: 0, real: 1, painted: 2 }[Q.get("bld")] ?? (LOOK < 3 ? LOOK : 0);
+const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 || BLOOK === 1 ? lookTex("concrete.jpg") : null }, uWash: { value: LOOK === 2 || BLOOK === 2 ? lookTex("paint_wash.jpg") : null },
+  uPM: { value: 0 }, uBLook: { value: BLOOK }, uBPM: { value: 0 } };
 // Kyoto spring garden (Higgsfield z_image photo textures, assets/tex/g_*.jpg; made seamless in 3d/higgsfield/tex).
 // uGM eases 0 -> 1 as the world builds so the intro stays the white model.
 // lighthouse layout (Eric: her building on a big rock out in the water, a lighthouse beside it, a boulder causeway to
@@ -943,7 +945,7 @@ bMat.onBeforeCompile = (sh) => {
     .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvEdge = aEdge; vAcross = aAcross; vPanel = aPanel; vBp = (modelMatrix * vec4(transformed, 1.)).xyz; vBn = normalize(mat3(modelMatrix) * objectNormal);");
   sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
       varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn; uniform float uGlow, uBaseY; uniform vec3 uLampPos;
-      uniform float uLook, uPM; uniform sampler2D uConcrete, uWash;
+      uniform float uLook, uPM, uBLook, uBPM; uniform sampler2D uConcrete, uWash;
       ${PAINT_GLSL}
       vec3 tri(sampler2D t, vec3 p, vec3 n, float k){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z;
         return texture2D(t, p.zy * k).rgb * w.x + texture2D(t, p.xz * k).rgb * w.y + texture2D(t, p.xy * k).rgb * w.z; }
@@ -957,13 +959,13 @@ bMat.onBeforeCompile = (sh) => {
         diffuseColor.rgb = mix(foam, diffuseColor.rgb * vec3(.97, .95, .9), skin);
       }
       diffuseColor.rgb *= 1. - .06 * smoothstep(1.2, 0., vBp.y - uBaseY);   // a little grime at the foot
-      if (uLook > .5 && uLook < 1.5) {                                   // real: board-formed concrete everywhere
+      if (uBLook > .5 && uBLook < 1.5) {                                   // real: board-formed concrete everywhere
         vec3 cc = tri(uConcrete, vBp, normalize(vBn), 1. / 4.5);
         diffuseColor.rgb = cc * (.97 + .06 * vPanel) * 1.04;
         diffuseColor.rgb *= 1. - .1 * smoothstep(1.5, 0., vBp.y - uBaseY);                     // damp foot, like real concrete
-      } else if (uLook > 1.5 && uLook < 2.5) {                           // painted: warm cream plaster with a soft wash
+      } else if (uBLook > 1.5 && uBLook < 2.5) {                           // painted: warm cream plaster with a soft wash
         vec3 wsh = tri(uWash, vBp, normalize(vBn), 1. / 26.);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.97, .94, .88), wsh * vec3(1.02, .99, .95), .3) * (.985 + .03 * vPanel), uPM);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.97, .94, .88), wsh * vec3(1.02, .99, .95), .3) * (.985 + .03 * vPanel), uBPM);
       }`)
     .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
       // night: surfaces facing the lamp inside the building glow warm (light boxes behind vellum, as model makers do)
@@ -971,12 +973,12 @@ bMat.onBeforeCompile = (sh) => {
         totalEmissiveRadiance += vec3(1., .66, .36) * uGlow * facing * smoothstep(26., 4., d); }`);
 };
 bMat.onBeforeCompile = ((orig) => (sh) => { orig(sh);
-  if (LOOK === 1) bMat.roughness = 0.9;
-  if (LOOK === 2) sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", `
-      outgoingLight = mix(outgoingLight, paintShade(diffuseColor.rgb, outgoingLight, vBp, tri(uWash, vBp, normalize(vBn), 1. / 26.).r), uPM);
+  if (BLOOK === 1) bMat.roughness = 0.9;
+  if (BLOOK === 2) sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", `
+      outgoingLight = mix(outgoingLight, paintShade(diffuseColor.rgb, outgoingLight, vBp, tri(uWash, vBp, normalize(vBn), 1. / 26.).r), uBPM);
       #include <opaque_fragment>`);
 })(bMat.onBeforeCompile);
-bMat.customProgramCacheKey = () => "foamboard" + LOOK;
+bMat.customProgramCacheKey = () => "foamboard" + BLOOK;
 // ---- opening / closing: one progress value 0 (rest) .. 1 (open). All three hinges move together, eased in and out
 // (a hand moving the model); the outer wing (B, C) leads slightly, the facade (A) follows. Closing runs it
 // backwards. Clicking mid-way turns it round.
@@ -1989,7 +1991,7 @@ function stage(b) {
   UB.uBuild.value = b; placeRocks(b); placeProps(b);
   // Eric: the intro stays the white "photographed model"; as the world is generated it all turns to soft paint
   if (FX && FX.setPaint) FX.setPaint(PAINT ? sm(0.3, 0.75, b) : 0);
-  LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0;
+  LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0; LOOK_U.uBPM.value = BLOOK === 2 ? sm(0.3, 0.75, b) : 0;
   GU.uGM.value = GARDEN ? (FLAT ? sm(0.1, 0.6, b) : SMOOTH ? sm(0.14, 0.5, b) : sm(0.3, 0.75, b)) : 0;   // painted surfaces arrive with the world; the intro stays the white model
   const pe = sm(0, 0.06, b);
   plinth.visible = !DOWNCAM && pe > 0.001;
