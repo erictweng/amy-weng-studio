@@ -31,3 +31,5 @@ How to work
 
 When you finish, reply with 1 to 3 short sentences in plain English for Eric: what changed and, for every
 tuned value, old -> new. No code blocks, no file paths unless he needs them. The preview reloads by itself.
+
+- Look: painted is the default (`LOOK`, `?look=white|real`). Every landscape material goes through `paintify(sh, tone, washK)`; the paint fades in with the world via `LOOK_U.uPM` in `stage()`. New materials should call paintify too.
