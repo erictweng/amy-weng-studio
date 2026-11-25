@@ -1,0 +1,18 @@
+[
+  {
+    "created_at": "2026-11-25T02:40:10.519624Z",
+    "display_name": "Z Image",
+    "id": "3e6990bd-fca9-44d2-934f-f70f4426c09a",
+    "job_type": "z_image",
+    "min_result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3Ma15AmrhRG4R2CC637Qa0nqGxD/hf_20261125_024010_3e6990bd-fca9-44d2-934f-f70f4426c09a_min.webp",
+    "params": {
+      "aspect_ratio": "1:1",
+      "batch_size": 1,
+      "height": 2048,
+      "prompt": "Seamless tileable texture, flat scan of hand-painted gouache wooden planks, warm honey and soft brown, painterly brush strokes following the grain, soft edges, storybook illustration, paper grain, no shadows, no perspective",
+      "width": 2048
+    },
+    "result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3Ma15AmrhRG4R2CC637Qa0nqGxD/hf_20261125_024010_3e6990bd-fca9-44d2-934f-f70f4426c09a.png",
+    "status": "completed"
+  }
+]

@@ -1,0 +1,18 @@
+[
+  {
+    "created_at": "2026-11-25T02:42:16.303852Z",
+    "display_name": "Z Image",
+    "id": "1897ffbc-ec24-4b5d-affa-bc488727f3a9",
+    "job_type": "z_image",
+    "min_result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3Ma15AmrhRG4R2CC637Qa0nqGxD/hf_20261125_024216_1897ffbc-ec24-4b5d-affa-bc488727f3a9_min.webp",
+    "params": {
+      "aspect_ratio": "1:1",
+      "batch_size": 1,
+      "height": 2048,
+      "prompt": "Digital painting texture, Studio Ghibli background art style, a flat cream-white painted wall filling the entire square edge to edge, uniform coverage, soft visible gouache brush strokes everywhere, very subtle warm and cool colour variation, painterly, seamless repeating texture, no objects, no light spot, no vignette",
+      "width": 2048
+    },
+    "result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3Ma15AmrhRG4R2CC637Qa0nqGxD/hf_20261125_024216_1897ffbc-ec24-4b5d-affa-bc488727f3a9.png",
+    "status": "completed"
+  }
+]

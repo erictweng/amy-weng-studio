@@ -11,10 +11,31 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-17";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-18";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
-const PAINT = Q.get("paint") === "1";                                // off by default (Eric: looked ugly); ?paint=1 to see it
+const PAINT = Q.get("paint") === "1";
+// ?look=real | painted: surface-texture comparison for Eric (Higgsfield textures in assets/tex/). Default = the white model.
+const LOOK = { white: 0, real: 1, painted: 2 }[Q.get("look")] ?? 0;
+const texL = new THREE.TextureLoader();
+const lookTex = (f) => { const t = texL.load(`assets/tex/${f}?v=${ASSET_V}`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTex("concrete.jpg") : null }, uWash: { value: LOOK === 2 ? lookTex("paint_wash.jpg") : null } };
+// painted shading (per object, not a screen filter): light folded into 3 soft bands, shadows mauve/blue instead of
+// grey, a broken brushy band edge, a soft wash of colour, and no specular. Used by the building and the props.
+const PAINT_GLSL = `
+  float pH(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+  float pN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+    return mix(mix(mix(pH(i), pH(i + vec3(1,0,0)), f.x), mix(pH(i + vec3(0,1,0)), pH(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(pH(i + vec3(0,0,1)), pH(i + vec3(1,0,1)), f.x), mix(pH(i + vec3(0,1,1)), pH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  vec3 paintShade(vec3 base, vec3 lit, vec3 wp, float wash){
+    float l = dot(lit, vec3(.299, .587, .114)) / max(dot(base, vec3(.299, .587, .114)), .05);   // how lit, 0..~1.5
+    float brush = pN(wp * vec3(1.7, .35, 1.7)) * .5 + pN(wp * 4.1) * .3;                        // stroke-shaped jitter
+    float t = clamp(l * .62 + (brush - .4) * .18, 0., 1.);
+    float band = smoothstep(.18, .3, t) * .45 + smoothstep(.5, .62, t) * .4 + smoothstep(.8, .9, t) * .15;
+    vec3 shadow = base * vec3(.7, .67, .74), mid = base * vec3(.94, .92, .92), light = base * vec3(1.06, 1.03, .96) + vec3(.03, .025, .0);
+    vec3 c = band < .45 ? mix(shadow, mid, band / .45) : mix(mid, light, (band - .45) / .55);
+    return c * (.9 + .2 * wash);
+  }`;                                // off by default (Eric: looked ugly); ?paint=1 to see it
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
 const canvas = document.getElementById("c");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -438,11 +459,15 @@ for (const mesh of bldMeshes) {
 }
 const BU = { uGlow: { value: 0 }, uLampPos: { value: new THREE.Vector3() }, uBaseY: { value: 0 } };
 bMat.onBeforeCompile = (sh) => {
-  Object.assign(sh.uniforms, BU);
+  Object.assign(sh.uniforms, BU, LOOK_U);
   sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aEdge, aAcross, aPanel; varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn;")
     .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvEdge = aEdge; vAcross = aAcross; vPanel = aPanel; vBp = (modelMatrix * vec4(transformed, 1.)).xyz; vBn = normalize(mat3(modelMatrix) * objectNormal);");
   sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
       varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn; uniform float uGlow, uBaseY; uniform vec3 uLampPos;
+      uniform float uLook; uniform sampler2D uConcrete, uWash;
+      ${PAINT_GLSL}
+      vec3 tri(sampler2D t, vec3 p, vec3 n, float k){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z;
+        return texture2D(t, p.zy * k).rgb * w.x + texture2D(t, p.xz * k).rgb * w.y + texture2D(t, p.xy * k).rgb * w.z; }
       float bh(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`)
     .replace("#include <color_fragment>", `#include <color_fragment>
       diffuseColor.rgb *= .985 + .03 * vPanel;                           // each board a slightly different white
@@ -452,13 +477,27 @@ bMat.onBeforeCompile = (sh) => {
         vec3 foam = vec3(1.) * (.97 + .04 * bh(floor(vBp * 9.)));
         diffuseColor.rgb = mix(foam, diffuseColor.rgb * vec3(.97, .95, .9), skin);
       }
-      diffuseColor.rgb *= 1. - .06 * smoothstep(1.2, 0., vBp.y - uBaseY);   // a little grime at the foot`)
+      diffuseColor.rgb *= 1. - .06 * smoothstep(1.2, 0., vBp.y - uBaseY);   // a little grime at the foot
+      if (uLook > .5 && uLook < 1.5) {                                   // real: board-formed concrete everywhere
+        vec3 cc = tri(uConcrete, vBp, normalize(vBn), 1. / 4.5);
+        diffuseColor.rgb = cc * (.97 + .06 * vPanel) * 1.04;
+        diffuseColor.rgb *= 1. - .1 * smoothstep(1.5, 0., vBp.y - uBaseY);                     // damp foot, like real concrete
+      } else if (uLook > 1.5) {                                          // painted: warm cream plaster with a soft wash
+        vec3 wsh = tri(uWash, vBp, normalize(vBn), 1. / 26.);
+        diffuseColor.rgb = mix(vec3(.97, .94, .88), wsh * vec3(1.02, .99, .95), .3) * (.985 + .03 * vPanel);
+      }`)
     .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
       // night: surfaces facing the lamp inside the building glow warm (light boxes behind vellum, as model makers do)
       { vec3 L = uLampPos - vBp; float d = length(L); float facing = max(dot(normalize(vBn), L / d), 0.);
         totalEmissiveRadiance += vec3(1., .66, .36) * uGlow * facing * smoothstep(26., 4., d); }`);
 };
-bMat.customProgramCacheKey = () => "foamboard";
+bMat.onBeforeCompile = ((orig) => (sh) => { orig(sh);
+  if (LOOK === 1) bMat.roughness = 0.9;
+  if (LOOK === 2) sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", `
+      outgoingLight = paintShade(diffuseColor.rgb, outgoingLight, vBp, tri(uWash, vBp, normalize(vBn), 1. / 26.).r);
+      #include <opaque_fragment>`);
+})(bMat.onBeforeCompile);
+bMat.customProgramCacheKey = () => "foamboard" + LOOK;
 // ---- opening / closing: one progress value 0 (rest) .. 1 (open). All three hinges move together, eased in and out
 // (a hand moving the model); the outer wing (B, C) leads slightly, the facade (A) follows. Closing runs it
 // backwards. Clicking mid-way turns it round.
@@ -761,7 +800,28 @@ await Promise.all(PROPS.map(async ([file, x, z, size, face], i) => {
   const holder = new THREE.Group(), inner = new THREE.Group(); holder.add(inner); inner.add(g);
   g.position.set(-c.x, -box.min.y, -c.z); inner.scale.setScalar(k);
   inner.rotation.y = THREE.MathUtils.degToRad(face) - frontAng;
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.material) o.material.envMapIntensity = 0.6; } });
+  g.traverse((o) => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; const m = o.material; if (!m) return;
+    m.envMapIntensity = 0.6;
+    if (LOOK === 2) {                                                // painted: flatten the photo detail, painted shading
+      m.normalScale?.set(0.15, 0.15); m.metalness = 0; m.roughness = 1; m.roughnessMap = m.metalnessMap = null; m.envMapIntensity = 0.15;
+      m.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, LOOK_U);
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vPw;")
+          .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvPw = (modelMatrix * vec4(transformed, 1.)).xyz;");
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vPw; uniform sampler2D uWash;\n" + PAINT_GLSL)
+          .replace("#include <map_fragment>", `#ifdef USE_MAP
+              vec4 sc = texture2D(map, vMapUv, 3.5);                     // blurred: grain becomes flat colour
+              vec3 cc = sc.rgb; float lc = max(dot(cc, vec3(.33)), .02);
+              float lq = (floor(lc * 6. + .5 * pN(vPw * 30.)) + .5) / 6.;                     // a few flat paint values, same hue
+              cc = cc * (lq / lc);
+              diffuseColor *= vec4(mix(sc.rgb, cc, .7), sc.a);
+            #endif`)
+          .replace("#include <opaque_fragment>", `outgoingLight = paintShade(diffuseColor.rgb, outgoingLight, vPw * 6., texture2D(uWash, vPw.xz * .3).r);
+            #include <opaque_fragment>`);
+      };
+      m.customProgramCacheKey = () => "paintprop"; m.needsUpdate = true;
+    }
+  });
   holder.position.set(x, snap(hdr.bldY), z); holder.userData.y0 = holder.position.y;
   props.add(holder); propBorn[i] = 0.52 + 0.01 * i;
 }));
@@ -841,7 +901,7 @@ function tick() {
   lamp.intensity = lampNow;
   bMat.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0 : hoverB ? 0.03 : 0);
   BU.uGlow.value = NIGHT ? 0.9 * lampNow / LAMP_ON : 0;   // inner faces glow with the lamp
-  if (CAM_HOLD) { camera.position.copy(CAM_HOLD[0]); camera.lookAt(CAM_HOLD[1]); if (FX) FX.focusOn(CAM_HOLD[1], 0.3); }   // test hook
+  if (CAM_HOLD) { camera.position.copy(CAM_HOLD[0]); camera.lookAt(CAM_HOLD[1]); if (FX) FX.focusOn(CAM_HOLD[1], 0.6); }   // test hook
   if (FX) FX.render(U.uTime.value); else renderer.render(scene, camera);
   fr++; ft += dt; if (ft > 1) { fps = Math.round(fr / ft); fr = ft = 0; if (Q.has("hud")) hud.textContent = `${fps} fps · ${renderer.info.render.triangles} tris · ${renderer.info.render.calls} calls`; }
   requestAnimationFrame(tick);

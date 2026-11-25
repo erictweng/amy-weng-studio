@@ -1,0 +1,18 @@
+[
+  {
+    "created_at": "2026-11-25T02:39:09.414826Z",
+    "display_name": "Z Image",
+    "id": "492385a1-92f0-403c-b2d3-e935e8eecf83",
+    "job_type": "z_image",
+    "min_result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3Ma15AmrhRG4R2CC637Qa0nqGxD/hf_20261125_023909_492385a1-92f0-403c-b2d3-e935e8eecf83_min.webp",
+    "params": {
+      "aspect_ratio": "1:1",
+      "batch_size": 1,
+      "height": 2048,
+      "prompt": "Seamless tileable texture, flat orthographic photo of smooth board-formed architectural concrete wall, light warm grey, subtle horizontal formwork board lines and tie holes, fine pores, soft even daylight, no shadows, no perspective, high detail, PBR albedo",
+      "width": 2048
+    },
+    "result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3Ma15AmrhRG4R2CC637Qa0nqGxD/hf_20261125_023909_492385a1-92f0-403c-b2d3-e935e8eecf83.png",
+    "status": "completed"
+  }
+]
