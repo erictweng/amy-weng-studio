@@ -12,3 +12,5 @@ three.js examples (MIT): waternormals.jpg -> `tex/water_n.jpg`
 
 `backdrop_headland.jpg` (only loaded with `?backdrop=1`) is Eric's reference photo of Portland Head Light with the tower painted
 out. Its copyright has not been checked: clear it, or swap in a licensed / own photo, before the backdrop variant goes public.
+
+Artlist (Eric's AI Suite, Z-Image Turbo): painted grass `tex/grass_paint_{a,b}.jpg` (originals + prompt in `3d/artlist/grass_paint_*`, made tileable by `tools/grass_tex.py`).

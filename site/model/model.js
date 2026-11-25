@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-73";
-import { buildTree } from "./forest.js?v=c2-73";
-import { cragGeo } from "./crag.js?v=c2-73";
-import { slabGeo } from "./ledge.js?v=c2-73";
-import { buildCottage } from "./cottage.js?v=c2-73";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-73";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-73";
+import { BUILD, pickType } from "./trees.js?v=c2-74";
+import { buildTree } from "./forest.js?v=c2-74";
+import { cragGeo } from "./crag.js?v=c2-74";
+import { slabGeo } from "./ledge.js?v=c2-74";
+import { buildCottage } from "./cottage.js?v=c2-74";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-74";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-74";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-73";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-74";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -1841,7 +1841,88 @@ if (FLAT) {
         diffuseColor.rgb = mix(uBase, dc, uGM);`);
   };
   m.customProgramCacheKey = () => "dirt";
-  dirt = new THREE.Mesh(new THREE.CircleGeometry(30000, 96).rotateX(-Math.PI / 2), m);
+  // ---- grass (Eric: "a grass texture, similar to Bruno Simon but keeping Chloe Yan's aesthetic"): the ground is a hand-painted
+  // gouache meadow (Artlist Z-Image, assets/tex/grass_paint_{a,b}.jpg via tools/grass_tex.py), and over it stands a field of
+  // instanced blades the way Bruno Simon's folio does it: every blade takes the painted colour of the ground under its root
+  // (darker at the foot, lighter at the tip), so paint and blades read as one surface, and wind rolls through in waves.
+  // ?ground=dirt = the bare dirt plain; ?grass=b = the paler pastel painting; ?blades=<count> (0 = texture only); ?grasstone=
+  const GROUND = Q.get("ground") || "grass";
+  let gm = m;
+  if (GROUND === "grass") {
+    const gt = lookTex(`grass_paint_${Q.get("grass") === "b" ? "b" : "a"}.jpg`);
+    const GSC = (1 / +(Q.get("grassscale") ?? 11)).toFixed(4), GTONE = (+(Q.get("grasstone") ?? 1.05)).toFixed(3);
+    const GRASS_GLSL = (lod) => `
+      uniform sampler2D tG; uniform float uGM; uniform vec3 uBase;
+      float gdh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float gdn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(gdh(i), gdh(i + vec2(1, 0)), f.x), mix(gdh(i + vec2(0, 1)), gdh(i + 1.), f.x), f.y); }
+      #define GT(u) ${lod === null ? "texture2D(tG, u)" : `textureLod(tG, u, ${lod})`}
+      vec3 grassCol(vec2 p){                                           // the painted meadow at a ground point (metres)
+        vec2 uv = p * ${GSC}, uv2 = mat2(.8, -.6, .6, .8) * uv * .23 + .21;          // fine strokes underfoot + the same painting 4x larger: brush marks that still read from the hub
+        vec3 c = mix(GT(uv).rgb, GT(uv2).rgb, .6);
+        c = mix(c, vec3(.74, .84, .6), .22);                                           // lifted towards a pale sage: gouache, not lawn
+        float d1 = gdn(p * .011 + 9.) * .65 + gdn(p * .034 + 2.) * .35, d2 = gdn(p * .05 + 3.);
+        c *= mix(vec3(.9, .99, 1.06), vec3(1.1, 1.06, .88), smoothstep(.3, .7, d1));   // big soft washes: cool shade greens, warm sunny greens
+        return c * (.9 + .2 * d2) * ${GTONE}; }`;
+    const GUu = { tG: { value: gt }, uGM: GU.uGM, uBase: m.userData.base, uTimeG: GU.uTimeG };
+    gm = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }); gm.userData.base = m.userData.base;
+    gm.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, GUu);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGxz;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGxz = position.xz;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vGxz;" + GRASS_GLSL(null))
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(uBase, grassCol(vGxz), uGM);");
+    };
+    gm.customProgramCacheKey = () => "grassground";
+    const NB = +(Q.get("blades") ?? (PHONE ? 40000 : 150000));
+    if (NB > 0) {
+      // one tuft = 3 tapered blades (base, mid, tip), 1 m tall as modelled; instanced with (x, z, turn, height)
+      const pos = [], uv = [], idx = [];
+      for (let b = 0; b < 3; b++) {
+        const a = b * 2.2 + 0.4, lean = 0.16 + 0.1 * b, w = 0.11, c = Math.cos(a), s2 = Math.sin(a), o = pos.length / 3, ox = 0.07 * Math.cos(a * 1.7), oz = 0.07 * Math.sin(a * 1.7), hh = 1 - 0.18 * b;
+        const P2 = (t, side) => { const lx = side * w * (1 - 0.55 * t), lz = lean * t * t; pos.push(ox + lx * c - lz * s2, t * hh, oz + lx * s2 + lz * c); uv.push(side * 0.5 + 0.5, t); };
+        P2(0, -1); P2(0, 1); P2(0.55, -1); P2(0.55, 1); P2(1, 0);
+        idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2, o + 2, o + 3, o + 4);
+      }
+      const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute("normal", new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(idx);
+      const I = new Float32Array(NB * 4); let st = 4242; const r = () => (st = (st * 16807) % 2147483647) / 2147483647;
+      const RF = 150, rc = new THREE.Raycaster(), dn3 = new THREE.Vector3(0, -1, 0), o3 = new THREE.Vector3();
+      building.updateMatrixWorld(true);
+      const inLot = (x, z) => {                                        // no blades where the building stands on the ground (grass does grow under its raised wings)
+        if (x < bBox.min.x - 0.5 || x > bBox.max.x + 0.5 || z < bBox.min.z - 0.5 || z > bBox.max.z + 0.5) return false;
+        for (const [dx, dz] of [[0, 0], [0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45]]) { rc.set(o3.set(x + dx, bBox.min.y + 1.4, z + dz), dn3); rc.far = 1.6; if (rc.intersectObjects(bldMeshes, false).length) return true; }
+        return false; };
+      for (let i = 0; i < NB;) {
+        const rr = RF * Math.sqrt(r()), a = r() * 6.2832, x = bC.x + rr * Math.cos(a), z = bC.z + rr * Math.sin(a);
+        if (inLot(x, z) || r() > 1 - 0.85 * THREE.MathUtils.smoothstep(rr, 35, RF)) continue;                    // thick near her building, thinning outwards
+        I.set([x, z, r(), 0.55 + 0.75 * r() * r() + (r() < 0.04 ? 0.5 : 0)], i * 4); i++;
+      }
+      g.setAttribute("aI", new THREE.InstancedBufferAttribute(I, 4)); g.instanceCount = NB;
+      const bm = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide });
+      bm.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, GUu, { uBld: { value: new THREE.Vector2(bC.x, bC.z) } });
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aI; uniform float uTimeG; uniform vec2 uBld; varying vec3 vBc;" + GRASS_GLSL("2."))
+          .replace("#include <begin_vertex>", `
+            float dB = length(aI.xy - uBld);
+            float grow = smoothstep(0., 1., clamp(uGM * 1.5 - dB / ${RF.toFixed(1)} * .5, 0., 1.)) * (1. - smoothstep(${(RF * 0.8).toFixed(1)}, ${RF.toFixed(1)}, dB));   // sprouts outwards from her building as the world arrives
+            float ca = cos(aI.z * 6.2832), sa = sin(aI.z * 6.2832), hgt = aI.w * grow * BLADE_H;
+            vec3 transformed = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * vec3(hgt * 1.5, hgt, hgt * 1.5);
+            // wind: a slow swell plus gusts rolling across the field; blades bend more towards the tip
+            float gust = gdn(aI.xy * .035 + uTimeG * vec2(.22, .09)), swell = sin(uTimeG * 1.4 + aI.x * .11 + aI.y * .07 + aI.z * 3.);
+            float bend = uv.y * uv.y * hgt * (.1 * swell + .5 * (gust - .35)) * WIND;
+            transformed.xz += vec2(.9, .42) * bend; transformed.y -= abs(bend) * .25;
+            transformed.xz += aI.xy;
+            vBc = grassCol(aI.xy) * mix(.62, 1.22, uv.y) * mix(vec3(1.), vec3(1.1, 1.08, .86), uv.y * .6) * (.9 + .2 * fract(aI.z * 7.13)) * (1. + .22 * smoothstep(.55, .9, gust) * uv.y);`
+            .replace("BLADE_H", (+(Q.get("bladeh") ?? 1)).toFixed(3)).replace("WIND", (+(Q.get("wind") ?? 1)).toFixed(3)));
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vBc; uniform float uGM; uniform vec3 uBase;")
+          .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(uBase, vBc, uGM);")
+          .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mat3(viewMatrix) * vec3(0., 1., 0.));");   // lit like the ground it grows from (no dark backs)
+      };
+      bm.customProgramCacheKey = () => "blades";
+      const blades = new THREE.Mesh(g, bm); blades.frustumCulled = false; blades.receiveShadow = true; blades.castShadow = false;
+      blades.position.y = bBox.min.y - 0.03; scene.add(blades); AO_EXTRA.push(blades);
+    }
+  }
+  dirt = new THREE.Mesh(new THREE.CircleGeometry(30000, 96).rotateX(-Math.PI / 2), gm);
   dirt.position.y = bBox.min.y - 0.02; dirt.receiveShadow = true; dirt.frustumCulled = false; scene.add(dirt);
   FLAT_HIDE.push(...[tops, walls, trees, resin, rocks, props, flats, lh, hd, plinth, table, horizonSea, islands].filter(Boolean));
 }
