@@ -8,10 +8,11 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
 import { BUILD, pickType } from "./trees.js";
+import { buildTree } from "./forest.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-25";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-30";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -530,7 +531,68 @@ TREES.forEach((t, k) => {
   const key = type + ":" + v; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(t);
 });
 const STEM = GARDEN ? { dowel: PAL.trunk, twig: PAL.trunk, wire: PAL.trunk } : { dowel: PAL.trunk, twig: new THREE.Color(NIGHT ? 0x6d5a45 : 0x8a6f52), wire: new THREE.Color(NIGHT ? 0x7d6a4c : 0xa88a5a) };
-for (const [key, list] of groups) {
+// ---- Monterey forest (Eric: tall forest trees, similar style, different species): procedural trees (forest.js)
+// with Artlist foliage/bark photos. Species by place: wind-shaped Monterey cypress on the bluff near the sea, coast
+// live oaks among the broadleaf spots, Monterey pine / Douglas fir / coast redwood (tallest, furthest inland) in the
+// conifer stands. ?forest=0 for the old foam trees.
+const FOREST = COAST && Q.get("forest") !== "0";
+if (FOREST) {
+  const texF = (f, srgb = true) => { const t = new THREE.TextureLoader().load(`assets/tex/${f}?v=${ASSET_V}`); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const leafTex = {}, barkTex = { red: texF("bark_red.jpg"), grey: texF("bark_grey.jpg") };
+  for (const b of Object.values(barkTex)) { b.wrapS = b.wrapT = THREE.RepeatWrapping; }
+  const SP = { redwood: "red", fir: "grey", pine: "grey", cypress: "red", oak: "grey" };
+  const SEA = new THREE.Vector2(-0.45, 0.89).normalize();
+  const byKey = new Map();
+  TREES.forEach((t, k) => {
+    const h1 = ((Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453) % 1 + 1) % 1;
+    const s = (t.x - BLD.x) * SEA.x + (t.z - BLD.z) * SEA.y;           // seaward distance from her building (shore ~ +62 m)
+    let sp;
+    if (s > 15) sp = "cypress";
+    else if (t.kind !== "pine") sp = h1 < 0.7 ? "oak" : "cypress";
+    else sp = s < -110 && h1 < 0.55 ? "redwood" : h1 < 0.4 ? "pine" : h1 < 0.75 ? "fir" : "redwood";
+    const key = sp + ":" + (k % 3); if (!byKey.has(key)) byKey.set(key, []); byKey.get(key).push(t);
+  });
+  const TALL = { redwood: 1.65, fir: 1.35, pine: 1.15, cypress: 0.85, oak: 0.8 };
+  // per-tree tint over the foliage photo (white = the photo as is): small hue/brightness shifts so stands aren't clones
+  const tint = { redwood: [0xe8f0d8, 0xd6e4c8], fir: [0xe0ece6, 0xf0f6ee], pine: [0xf2f6dc, 0xe4eed0], cypress: [0xd8e6cc, 0xe6eed8], oak: [0xf0f4d8, 0xe2ecc8] };
+  // near trees (within ~170 m of her building) are full detail and cast shadows; far ones use the light version
+  const split = new Map();
+  for (const [key, list] of byKey) for (const t of list) {
+    const far = Math.hypot(t.x - BLD.x, t.z - BLD.z) > 170 ? 1 : 0, k2 = key + ":" + far;
+    if (!split.has(k2)) split.set(k2, []); split.get(k2).push(t);
+  }
+  for (const [key, list] of split) {
+    const [sp, v, far] = key.split(":"); const G = buildTree(sp, +v + 1, +far);
+    leafTex[sp] ??= texF(`leaf_${sp}.png`);
+    const sway = (m, depth = false) => {
+      m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, U);
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + TREE_VS).replace("#include <begin_vertex>", "#include <begin_vertex>\n" + TREE_MOVE); };
+      m.customProgramCacheKey = () => "forest" + (depth ? "d" : "") + (m.alphaTest > 0 ? "a" : ""); return m; };
+    const leafMat = sway(new THREE.MeshStandardMaterial({ map: leafTex[sp], alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.82, metalness: 0 }));
+    const woodMat = sway(new THREE.MeshStandardMaterial({ map: barkTex[SP[sp]], roughness: 0.95, metalness: 0 }));
+    const parts = [[G.leaves, leafMat, true], [G.wood, woodMat, false]];
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), hs = [], born = [], mats = [];
+    list.forEach((t) => {
+      const y = snap(t.g) - 0.15;
+      born.push(0.56 + 0.26 * Math.min(Math.hypot(t.x - BLD.x, t.z - BLD.z) / 180, 1) + 0.03 * rnd());
+      const near = Math.min(1, Math.hypot(t.x - EYE.x, t.z - EYE.z) / 140);
+      const h = Math.min(Math.max(t.h, 9) * TALL[sp], 34) * (0.7 + 0.3 * near) * (0.9 + 0.2 * rnd()) * t._shrink; hs.push(h);
+      t._h = h; t._w = h * 0.5; t._y = y; t._type = sp;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
+      m4.compose(new THREE.Vector3(t.x, y, t.z), q, t._out ? new THREE.Vector3(1e-4, 1e-4, 1e-4) : new THREE.Vector3(h * (0.92 + 0.16 * rnd()), h, h * (0.92 + 0.16 * rnd())));
+      mats.push(m4.clone());
+    });
+    for (const [geo, mat, isLeaf] of parts) {
+      const im = new THREE.InstancedMesh(geo.clone(), mat, list.length);
+      list.forEach((t, k) => { im.setMatrixAt(k, mats[k]); im.setColorAt(k, isLeaf ? c.set(tint[sp][k % 2]).multiplyScalar(1.05 + 0.2 * rnd()) : c.setRGB(1, 1, 1)); });
+      im.geometry.setAttribute("aH", new THREE.InstancedBufferAttribute(new Float32Array(hs), 1));
+      im.geometry.setAttribute("aBorn", new THREE.InstancedBufferAttribute(new Float32Array(born), 1));
+      const dm = sway(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: isLeaf ? leafTex[sp] : null, alphaTest: isLeaf ? 0.45 : 0 }), true);
+      im.customDepthMaterial = dm; im.frustumCulled = false; im.castShadow = far === "0"; im.receiveShadow = true; im.userData.treeType = sp; trees.add(im);
+    }
+  }
+}
+for (const [key, list] of FOREST ? [] : groups) {
   const [type, v] = key.split(":"); const G = BUILD[type](+v);
   const crownMat = swayMaterial(); if (G.doubleSide) crownMat.side = THREE.DoubleSide;
   const stemMat = swayMaterial(true); if (G.stemKind === "wire") { stemMat.roughness = 0.45; stemMat.metalness = 0.6; }
