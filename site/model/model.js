@@ -11,7 +11,7 @@ import { BUILD, pickType } from "./trees.js";
 import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-4";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-5";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PHONE = Math.min(screen.width, screen.height) < 600 || matchMedia("(pointer: coarse)").matches;
@@ -392,6 +392,10 @@ const HINGES = ["hinge_A", "hinge_B", "hinge_C"].map((n) => building.getObjectBy
 // hinge angles (deg, about the vertical, each relative to its parent). REST = the film's end pose, which the page
 // has always shown; OPENED = the facade swung out flat to the right (the photo's pose). Eric: click opens, click closes.
 const REST = [-90, 90, 35], OPENED = [0, 0, 0];
+// Eric: the outer wing moves inwards first, then everything extends outwards. TUCK = leaf B folded 25 deg in and
+// the end section C 35 deg in (its far edge comes in from 11.2 to 6.4 m right of the seam). Picked by a BVH
+// collision search over the whole path in Blender: no panel passes through another (115/55..85 all clean).
+const TUCK = [-90, 115, 70], TUCK_END = 0.3;
 const bMat = new THREE.MeshStandardMaterial({ color: 0xf3f0e9, roughness: 0.82, metalness: 0, emissive: 0x000000 });
 // foam board: 5 mm boards in the cousin's model (~0.63 m here). Per triangle: is it a cut edge (one side
 // about one board thick)? and where across the thickness is each vertex (0..1) -> paper skins on the edge.
@@ -441,16 +445,18 @@ bMat.onBeforeCompile = (sh) => {
         totalEmissiveRadiance += vec3(1., .66, .36) * uGlow * facing * smoothstep(26., 4., d); }`);
 };
 bMat.customProgramCacheKey = () => "foamboard";
-// ---- opening / closing: one progress value 0 (rest) .. 1 (open). The hinges unfold one after the other, A then B
-// then C, each eased in and out (a hand moving the model), so closing folds them back in the reverse order.
-// Clicking again mid-way turns it round from where it is.
-const OPEN = { t: 0, target: 0, dur: 2.4 };
+// ---- opening / closing: one progress value 0 (rest) .. 1 (open). 0..TUCK_END the outer wing tucks in; then the
+// hinges unfold one after the other, A then B then C, each eased in and out (a hand moving the model). Closing
+// runs the same path backwards: fold in, wing tucked, wing back out. Clicking mid-way turns it round.
+const OPEN = { t: 0, target: 0, dur: 3.2 };
 const HSPAN = [[0, 0.62], [0.2, 0.84], [0.38, 1]];
 const easeIO = (x) => x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
 function poseHinges(t) {
+  const q = (t - TUCK_END) / (1 - TUCK_END), kt = easeIO(THREE.MathUtils.clamp(t / TUCK_END, 0, 1));
   HINGES.forEach((h, i) => {
-    const [a, b] = HSPAN[i], k = easeIO(THREE.MathUtils.clamp((t - a) / (b - a), 0, 1));
-    h.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(THREE.MathUtils.lerp(REST[i], OPENED[i], k)));
+    const [a, b] = HSPAN[i], k = easeIO(THREE.MathUtils.clamp((q - a) / (b - a), 0, 1));
+    const deg = t <= TUCK_END ? THREE.MathUtils.lerp(REST[i], TUCK[i], kt) : THREE.MathUtils.lerp(TUCK[i], OPENED[i], k);
+    h.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(deg));
   });
   building.updateMatrixWorld(true);
 }
@@ -702,6 +708,11 @@ window.__model = { scene, camera, renderer, fps: () => fps, info: () => ({ ...re
   open: (v = true) => toggleOpen(v), openState: () => ({ t: OPEN.t, target: OPEN.target }),
   holdCam: (pos, at) => { CAM_HOLD = pos ? [new THREE.Vector3(...pos), new THREE.Vector3(...at)] : null; C.shift_x = 0; fit(); },
   setOpenT: (t) => { OPEN.t = OPEN.target = t; poseHinges(t); lamp.shadow.needsUpdate = true; },
+  sweptBox: () => {                                              // ground the moving panels pass over, whole path
+    const b = new THREE.Box3(), t0 = OPEN.t;
+    for (let i = 0; i <= 60; i++) { poseHinges(i / 60); b.expandByObject(HINGES[0]); }
+    poseHinges(t0); return [b.min.toArray(), b.max.toArray()];
+  },
   bldBox: () => { const b = new THREE.Box3().setFromObject(building); return [b.min.toArray(), b.max.toArray()]; },
   baseProbe() {   // building foot vs the card tops under its footprint
         return { bMin: bBox.min.toArray(), bMax: bBox.max.toArray(), plateTop: plate.position.y + 0.3, ground: snap(hdr.bldY), step: STEP };

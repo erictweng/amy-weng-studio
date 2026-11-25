@@ -1,1 +1,6 @@
-{ "rects": [] }
+{
+ "note": "No grass mats here: the ground the building's facade sweeps over when it opens (page __model.sweptBox(): x -0.3..19, z -9.6..8.9) plus 2 m. [x0, x1, z0, z1, feather m]",
+ "rects": [
+  [-0.3, 21, -11.6, 10.9, 2.5]
+ ]
+}
