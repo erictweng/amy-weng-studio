@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-77";
-import { buildTree } from "./forest.js?v=c2-77";
-import { cragGeo } from "./crag.js?v=c2-77";
-import { slabGeo } from "./ledge.js?v=c2-77";
-import { buildCottage } from "./cottage.js?v=c2-77";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-77";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-77";
+import { BUILD, pickType } from "./trees.js?v=c2-78";
+import { buildTree } from "./forest.js?v=c2-78";
+import { cragGeo } from "./crag.js?v=c2-78";
+import { slabGeo } from "./ledge.js?v=c2-78";
+import { buildCottage } from "./cottage.js?v=c2-78";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-78";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-78";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-77";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-78";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -36,7 +36,8 @@ const WOOD = +(Q.get("wood") ?? 1), WOOD_K = (1 / +(Q.get("woodscale") ?? 5)).to
 // pastel palette: walls are mostly cream, with some boards in blush, peach, butter, sage, powder blue and lavender; roofs and
 // floors a soft rose; cut edges stay white like painted trim. ?pastel=<0..1.5> strength of the colour (1), ?pastelmix=<0..1> share of coloured boards (0.55)
 const PASTEL_SEED = +(Q.get("pastelseed") ?? 4);   // ?pastelseed=<n> reshuffles which boards get which colour
-const PASTEL = +(Q.get("pastel") ?? 1), PASTEL_MIX = +(Q.get("pastelmix") ?? 0.55);
+const PASTEL = +(Q.get("pastel") ?? 0),   // Eric: "just cream all around the building" -> 0 by default; ?pastel=1 = the random pastel boards
+ PASTEL_MIX = +(Q.get("pastelmix") ?? 0.55);
 const lin3 = (hex) => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 const PASTEL_GLSL = `
   vec3 pastelWall(float id){
