@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-75";
-import { buildTree } from "./forest.js?v=c2-75";
-import { cragGeo } from "./crag.js?v=c2-75";
-import { slabGeo } from "./ledge.js?v=c2-75";
-import { buildCottage } from "./cottage.js?v=c2-75";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-75";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-75";
+import { BUILD, pickType } from "./trees.js?v=c2-76";
+import { buildTree } from "./forest.js?v=c2-76";
+import { cragGeo } from "./crag.js?v=c2-76";
+import { slabGeo } from "./ledge.js?v=c2-76";
+import { buildCottage } from "./cottage.js?v=c2-76";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-76";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-76";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-75";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-76";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -27,8 +27,26 @@ const GARDEN = LOOK === 3 || COAST;          // the photo-texture landscape pipe
 const texL = new THREE.TextureLoader();
 const lookTex = (f) => { const t = texL.load(`assets/tex/${f}?v=${ASSET_V}`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 // ?bld=white|painted|real: the building's own look, whatever the landscape (default: follows ?look=, white on the coast/flat looks)
-const BLOOK = { white: 0, real: 1, painted: 2 }[Q.get("bld")] ?? (LOOK < 3 ? LOOK : 0);
-const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 || BLOOK === 1 ? lookTex("concrete.jpg") : null }, uWash: { value: LOOK === 2 || BLOOK === 2 ? lookTex("paint_wash.jpg") : null },
+// pastel (Eric: "real pastel color on the building, with the warm cream plaster and soft wash + gentle shading") is the default on the flat layout.
+const BLOOK = { white: 0, real: 1, painted: 2, pastel: 3 }[Q.get("bld")] ?? (LOOK < 3 ? LOOK : (Q.get("layout") || "flat") === "flat" ? 3 : 0);
+// pastel palette: walls are mostly cream, with some boards in blush, peach, butter, sage, powder blue and lavender; roofs and
+// floors a soft rose; cut edges stay white like painted trim. ?pastel=<0..1.5> strength of the colour (1), ?pastelmix=<0..1> share of coloured boards (0.55)
+const PASTEL_SEED = +(Q.get("pastelseed") ?? 4);   // ?pastelseed=<n> reshuffles which boards get which colour
+const PASTEL = +(Q.get("pastel") ?? 1), PASTEL_MIX = +(Q.get("pastelmix") ?? 0.55);
+const lin3 = (hex) => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
+const PASTEL_GLSL = `
+  vec3 pastelWall(float id){
+    float k = fract(id * 7.31 + .13 + ${PASTEL_SEED.toFixed(3)} * .37), pick = fract(id * 3.77 + .41 + ${PASTEL_SEED.toFixed(3)} * .61);
+    vec3 cream = ${lin3(0xf6ecd9)};
+    if (k > ${PASTEL_MIX.toFixed(3)}) return cream;
+    return pick < .24 ? ${lin3(0xf2c9c0)} : pick < .44 ? ${lin3(0xf6d3b0)} : pick < .58 ? ${lin3(0xf3e6b8)} : pick < .74 ? ${lin3(0xc6dbbd)} : pick < .9 ? ${lin3(0xbfd6e8)} : ${lin3(0xd8cce8)}; }
+  vec3 pastelCol(float id, vec3 n, float edge){
+    vec3 cream = ${lin3(0xf6ecd9)};
+    vec3 c = mix(pastelWall(id), ${lin3(0xe9b3a6)}, smoothstep(.6, .85, n.y));        // tops: soft rose
+    c = mix(c, ${lin3(0xe6dccb)}, smoothstep(-.6, -.85, n.y));                         // undersides: shaded cream
+    c = mix(cream, c, ${PASTEL.toFixed(3)});
+    return mix(c, vec3(.97, .96, .93), edge); }`;
+const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 || BLOOK === 1 ? lookTex("concrete.jpg") : null }, uWash: { value: LOOK === 2 || BLOOK >= 2 ? lookTex("paint_wash.jpg") : null },
   uPM: { value: 0 }, uBLook: { value: BLOOK }, uBPM: { value: 0 } };
 // Kyoto spring garden (Higgsfield z_image photo textures, assets/tex/g_*.jpg; made seamless in 3d/higgsfield/tex).
 // uGM eases 0 -> 1 as the world builds so the intro stays the white model.
@@ -932,6 +950,9 @@ for (const mesh of bldMeshes) {
     const id = Math.abs(Math.sin(Math.round(nn.x * 4) * 12.9 + Math.round(nn.y * 4) * 78.2 + Math.round(nn.z * 4) * 37.7 + Math.round(nn.dot(a) / 2) * 3.1 + bldMeshes.indexOf(mesh) * 1.7) * 43758.5) % 1;
     for (let k = 0; k < 3; k++) { edge[t + k] = isEdge; across[t + k] = isEdge ? (verts[k].dot(dir) - base) / L[short] : 0; panel[t + k] = id; }
   }
+  // a long thin triangle inside a wall face also passes the "thin" test: only keep edges whose whole plane is edge strips
+  const wallIds = new Set(); for (let t = 0; t < n; t += 3) if (!edge[t]) wallIds.add(panel[t]);
+  for (let t = 0; t < n; t++) if (edge[t] && wallIds.has(panel[t])) { edge[t] = 0; across[t] = 0; }
   g.setAttribute("aEdge", new THREE.BufferAttribute(edge, 1));
   g.setAttribute("aAcross", new THREE.BufferAttribute(across, 1));
   g.setAttribute("aPanel", new THREE.BufferAttribute(panel, 1));
@@ -947,6 +968,7 @@ bMat.onBeforeCompile = (sh) => {
       varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn; uniform float uGlow, uBaseY; uniform vec3 uLampPos;
       uniform float uLook, uPM, uBLook, uBPM; uniform sampler2D uConcrete, uWash;
       ${PAINT_GLSL}
+      ${PASTEL_GLSL}
       vec3 tri(sampler2D t, vec3 p, vec3 n, float k){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z;
         return texture2D(t, p.zy * k).rgb * w.x + texture2D(t, p.xz * k).rgb * w.y + texture2D(t, p.xy * k).rgb * w.z; }
       float bh(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`)
@@ -966,6 +988,10 @@ bMat.onBeforeCompile = (sh) => {
       } else if (uBLook > 1.5 && uBLook < 2.5) {                           // painted: warm cream plaster with a soft wash
         vec3 wsh = tri(uWash, vBp, normalize(vBn), 1. / 26.);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.97, .94, .88), wsh * vec3(1.02, .99, .95), .3) * (.985 + .03 * vPanel), uBPM);
+      } else if (uBLook > 2.5) {                                         // pastel: coloured plaster boards under the same soft wash
+        vec3 wsh = tri(uWash, vBp, normalize(vBn), 1. / 26.);
+        vec3 pc = pastelCol(vPanel, normalize(vBn), step(.5, vEdge));
+        diffuseColor.rgb = mix(diffuseColor.rgb, pc * mix(vec3(1.), wsh * vec3(1.04, 1.01, .97) / .8, .28), uBPM);
       }`)
     .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
       // night: surfaces facing the lamp inside the building glow warm (light boxes behind vellum, as model makers do)
@@ -974,7 +1000,7 @@ bMat.onBeforeCompile = (sh) => {
 };
 bMat.onBeforeCompile = ((orig) => (sh) => { orig(sh);
   if (BLOOK === 1) bMat.roughness = 0.9;
-  if (BLOOK === 2) sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", `
+  if (BLOOK >= 2) sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", `
       outgoingLight = mix(outgoingLight, paintShade(diffuseColor.rgb, outgoingLight, vBp, tri(uWash, vBp, normalize(vBn), 1. / 26.).r), uBPM);
       #include <opaque_fragment>`);
 })(bMat.onBeforeCompile);
@@ -1991,7 +2017,7 @@ function stage(b) {
   UB.uBuild.value = b; placeRocks(b); placeProps(b);
   // Eric: the intro stays the white "photographed model"; as the world is generated it all turns to soft paint
   if (FX && FX.setPaint) FX.setPaint(PAINT ? sm(0.3, 0.75, b) : 0);
-  LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0; LOOK_U.uBPM.value = BLOOK === 2 ? sm(0.3, 0.75, b) : 0;
+  LOOK_U.uPM.value = LOOK === 2 ? sm(0.3, 0.75, b) : 0; LOOK_U.uBPM.value = BLOOK >= 2 ? sm(0.3, 0.75, b) : 0;
   GU.uGM.value = GARDEN ? (FLAT ? sm(0.1, 0.6, b) : SMOOTH ? sm(0.14, 0.5, b) : sm(0.3, 0.75, b)) : 0;   // painted surfaces arrive with the world; the intro stays the white model
   const pe = sm(0, 0.06, b);
   plinth.visible = !DOWNCAM && pe > 0.001;
