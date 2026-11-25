@@ -1,6 +1,6 @@
 # Plan: landscape redesign (Eric, 2026-11-24)
 
-**Theme changed: Monterey CA beach** (was golden hour California hills). Terrain shape done first (bcc40c8, `tools/terrain_beach.py`): sea front-left, sand beach, exponential rise to a coastal terrace, building on the terrace, hills behind; plinth removed, tall rock kept. Phase 1 landscape DONE as Monterey coast (ee6e766, `?look=coast`, 200 credits): coastal grass, ice plant, sand, granite, DG path. Next: phase 2 trees (Monterey cypress, coast live oak, Monterey pine, + shrubs), phase 3 water (seabed stripes show through the water now). Surfaces / trees / water below were written for golden hills; re-theme (sand, ice plant, granite outcrops, Monterey cypress) once Eric approves the shape.
+**Theme changed: Monterey CA beach** (was golden hour California hills). Terrain shape done first (bcc40c8, `tools/terrain_beach.py`): sea front-left, sand beach, exponential rise to a coastal terrace, building on the terrace, hills behind; plinth removed, tall rock kept. Phase 1 landscape DONE as Monterey coast (ee6e766, `?look=coast`, 200 credits): coastal grass, ice plant, sand, granite, DG path. Water DONE early at Eric's request (ocean waves, shore foam, depth colour). Next: phase 2 trees (Monterey cypress, coast live oak, Monterey pine, + shrubs), phase 3 water (seabed stripes show through the water now). Surfaces / trees / water below were written for golden hills; re-theme (sand, ice plant, granite outcrops, Monterey cypress) once Eric approves the shape.
 
 ## Original plan (golden hills)
 
