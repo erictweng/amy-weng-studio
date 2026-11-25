@@ -7,14 +7,14 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-55";
-import { buildTree } from "./forest.js?v=c2-55";
-import { cragGeo } from "./crag.js?v=c2-55";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-55";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-55";
+import { BUILD, pickType } from "./trees.js?v=c2-66";
+import { buildTree } from "./forest.js?v=c2-66";
+import { cragGeo } from "./crag.js?v=c2-66";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-66";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-66";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-55";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-66";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -31,10 +31,17 @@ const LOOK_U = { uLook: { value: LOOK }, uConcrete: { value: LOOK === 1 ? lookTe
 // lighthouse layout (Eric: her building on a big rock out in the water, a lighthouse beside it, a boulder causeway to
 // the beach, waves breaking on the rocks; inland kept open for a town later). assets/lighthouse.json from
 // tools/terrain_lighthouse.py. ?lh=0 ignores it (the terrain itself is the island either way).
+// headland layout (Eric's reference photo, Portland Head Light): her building where the lighthouse stands, layered
+// ledge rock down to a pebble cove, a sea stack, cottages + a white fence, low camera on the cove's near shore,
+// evening light. assets/headland.json from tools/terrain_headland.py. ?layout=lh = the lighthouse island version
+// (needs its terrain back: assets/height_lighthouse.bin etc).
+const HJ = COAST && Q.get("layout") !== "lh" ? await fetch("assets/headland.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 const TOWER = Q.get("tower") === "1";                 // Eric removed the lighthouse tower; ?tower=1 brings it back
-const LHJ = COAST && Q.get("lh") !== "0" ? await fetch("assets/lighthouse.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+const LHJ = COAST && !HJ && Q.get("lh") !== "0" ? await fetch("assets/lighthouse.json?v=" + ASSET_V).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 const BIGSAND = COAST && Q.get("sand") === "1", SAND_CUT = +(Q.get("sandcut") ?? -34);   // see coastGround()
-const GU = { uGM: { value: 0 }, uWaterY: { value: -1e4 }, uTimeG: { value: 0 }, tSeaD: { value: null }, uBldC: { value: new THREE.Vector2(-3, 1.5) },
+const zonesTex = HJ ? new THREE.TextureLoader().load("assets/zones.png?v=" + ASSET_V) : null;
+if (zonesTex) { zonesTex.flipY = false; zonesTex.colorSpace = THREE.NoColorSpace; zonesTex.wrapS = zonesTex.wrapT = THREE.ClampToEdgeWrapping; }
+const GU = { tZones: { value: zonesTex }, uGM: { value: 0 }, uWaterY: { value: -1e4 }, uTimeG: { value: 0 }, tSeaD: { value: null }, uBldC: { value: new THREE.Vector2(-3, 1.5) },
   // coast (Artlist Z-Image Turbo, 3d/artlist/coast_prompt.md): grass / granite / path / granite in the same slots + sand, ice plant
   uMoss: { value: GARDEN ? lookTex(COAST ? "c_grass.jpg" : "g_moss.jpg") : null }, uStone: { value: GARDEN ? lookTex(COAST ? "c_granite.jpg" : "g_stone.jpg") : null },
   uGravel: { value: GARDEN ? lookTex(COAST ? "c_path.jpg" : "g_gravel.jpg") : null }, uGranite: { value: GARDEN ? lookTex(COAST ? "c_granite.jpg" : "g_granite.jpg") : null },
@@ -43,6 +50,7 @@ const GARDEN_GLSL = `
   uniform float uGM, uWaterY, uTimeG; uniform vec2 uBldC; uniform sampler2D tSeaD;
   // continuous depth below the water line (m; negative on land), from the baked heightmap: the card tops are flat
   // 0.75 m steps, so the swash can't use the card height
+  uniform sampler2D tZones; const float HDM = ${HJ ? "1." : "0."};
   const float BIGSAND = ${BIGSAND ? "1." : "0."}, SAND_CUT = ${SAND_CUT.toFixed(1)}, LHM = ${LHJ ? "1." : "0."};
   const vec2 ISL_C = vec2(${LHJ ? LHJ.island.c.map((v) => v.toFixed(2)).join(", ") : "0., 0."}), ISL_H = vec2(${LHJ ? LHJ.island.h.map((v) => v.toFixed(2)).join(", ") : "1., 1."});
   const vec2 LH_PATH[5] = vec2[5](${LHJ && LHJ.path ? (TOWER ? LHJ.path : LHJ.path.slice(0, 3).concat([LHJ.path[2], LHJ.path[2]])).map((q) => `vec2(${q[0].toFixed(2)}, ${q[1].toFixed(2)})`).join(", ") : Array(5).fill("vec2(1e4)").join(", ")});
@@ -115,6 +123,29 @@ const GARDEN_GLSL = `
     sand = mix(sand, vec3(.95, .96, .94), lace * .8);
     gc = mix(gc, sand, sandK);
     vec3 granite = gTex(uGranite, q / 4.) * vec3(1.02, .98, .93);
+    if (HDM > .5) {
+      // the headland: zones baked by tools/terrain_headland.py (R ledge rock, G pebble cove, B dry grass top, A low shelf)
+      vec4 zn = texture2D(tZones, clamp((p + 400.) / 800., 0., 1.));
+      // layered ledge rock: grey-brown strata, rust and ochre streaks, darker wet lower down
+      float strata = smoothstep(.3, .7, gN(vec2(y * 1.3 + gN(p * .04) * 3., dot(p, vec2(.6, .8)) * .03)) * .7 + gN(p * .4) * .3);
+      vec3 slate = mix(vec3(.36, .34, .32), vec3(.55, .49, .41), strata) * (.75 + .5 * gTex(uGranite, q / 3.).r);
+      slate = mix(slate, vec3(.62, .45, .26), smoothstep(.62, .8, gN(p * .09 + 3.)) * .55);              // rust
+      slate *= mix(.55, 1., smoothstep(uWaterY + .2, uWaterY + 2.5, y));                                   // wet foot
+      // the headland top: dry golden grass with green scrub patches
+      float scrub = smoothstep(.5, .7, gN(p * .07) * .6 + gN(p * .3) * .4);
+      vec3 top = mix(grass * vec3(1.18, 1.0, .62), grass * vec3(.78, .9, .62), scrub);
+      top = mix(top, vec3(.58, .33, .2) * (.8 + .4 * gN(p * .9)), smoothstep(.7, .8, gN(p * .12 + 7.)) * .5);   // russet scrub
+      // pebbles: grey-brown cobbles
+      float pb = gN(p * .9) * .6 + gN(p * 2.1) * .4;                                                   // cobbles (photo gravel + colour patches, no fine noise: it streaks at a low angle)
+      vec3 peb = mix(vec3(dot(gTex(uGravel, q / 1.6), vec3(.33))), gTex(uGravel, q / 1.6), .35) * vec3(.5, .49, .5) * mix(.75, 1.15, pb) * mix(.6, 1., smoothstep(uWaterY + .1, uWaterY + 1.4, y));
+      vec3 g2 = top;
+      g2 = mix(g2, slate, zn.r);
+      g2 = mix(g2, mix(slate, peb, .45 * smoothstep(.4, .7, gN(p * .15))), zn.a);
+      g2 = mix(g2, peb, zn.g);
+      float under = 1. - smoothstep(uWaterY - .6, uWaterY + .3, y);                                       // seabed
+      g2 = mix(g2, mix(peb, slate, .5) * .8, under);
+      return g2;
+    }
     #define sd0(p) (y - uWaterY)
     if (LHM > .5) {
       // the island: granite, with turf and ice plant in the hollows of its top; the cliffs and the causeway bare rock
@@ -225,6 +256,7 @@ const PAL = NIGHT ? {
   top: col(BOARDS[BOARD][0]), wall: col(BOARDS[BOARD][1]), skin: col(BOARDS[BOARD][2]), resin: col(0x9cc7c9),
   leaf: [0xa8b993, 0x98ad86, 0xb8c3a2], lichen: [0xa3ad7e, 0xb8b385, 0x91a275], pine: [0x86997e, 0x7c9177], trunk: col(0xcfbd9f),
 };
+if (HJ && !NIGHT) Object.assign(PAL, { hor: col(0xe6d8d2), zen: col(0x77a5dc), fog: col(0xd2d0d8) });   // evening: peach-lavender horizon, clear blue above
 if (COAST) Object.assign(PAL, NIGHT ? {
   resin: col(0x24504a), leaf: [0x4b6040, 0x52664a], lichen: [0x4f6444, 0x5b6a48], pine: [0x2c4634, 0x34503a], trunk: col(0x4a3c30),
 } : {
@@ -243,7 +275,8 @@ if (COAST) Object.assign(PAL, NIGHT ? {
   trunk: col(0x5b4535),
 });
 scene.fog = new THREE.Fog(PAL.fog, 350, NIGHT ? 2200 : 3200);
-if (!Q.has("view")) { scene.fog.near = 170; scene.fog.far = NIGHT ? 700 : 900; }   // the world fades into haze beyond the frame
+if (!Q.has("view")) { scene.fog.near = 170; scene.fog.far = NIGHT ? 700 : 900; }
+if (HJ) { scene.fog.near = 260; scene.fog.far = NIGHT ? 1400 : 2600; }                   // a long hazy view out to sea   // the world fades into haze beyond the frame
 
 // ---- camera (same view as the film's final frame; lens shift; cover-fit)
 const C = S.camera;
@@ -272,13 +305,24 @@ const HUB_PITCH = Q.has("hubpitch") ? +Q.get("hubpitch") : 30;   // Eric: 30 deg
 const BC = new THREE.Vector3(-3.9, 14, 0.45), HUB_T = BC.clone().add(new THREE.Vector3(-0.8, -0.12, 0.6).multiplyScalar(HUB_SEA));
 const A_H = Math.atan2(EYE.z - BC.z, EYE.x - BC.x);  // look from the old hub side (across the lake)
 let DRIFT_T = 0;
+const HC = HJ ? (() => { const P = new THREE.Vector3(...HJ.camera.pos), T = new THREE.Vector3(...HJ.camera.target), o = P.clone().sub(T), r = o.length();
+  return { T, r, pitch: THREE.MathUtils.radToDeg(Math.asin(o.y / r)), az: Math.atan2(o.z, o.x) }; })() : null;
 function introPose(u, outPos, outQ) {
   const e = sm(0.3, 0.92, u);
-  const az = A_H - 0.42 * (1 - u) + 0.035 * Math.sin(DRIFT_T * 0.07);
-  const pitch = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(30, HUB_PITCH, e)), r = THREE.MathUtils.lerp(64, 128, e);
-  const tgt = BC.clone().lerp(HUB_T, e);
+  let az = A_H - 0.42 * (1 - u) + 0.035 * Math.sin(DRIFT_T * 0.07);
+  let pitch = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(30, HUB_PITCH, e)), r = THREE.MathUtils.lerp(64, 128, e);
+  let tgt = BC.clone().lerp(HUB_T, e);
+  if (HC) {                                                          // land on the photo's view: low on the cove's near shore
+    let a0 = A_H - 0.42 * (1 - u), d = HC.az - a0; d = Math.atan2(Math.sin(d), Math.cos(d));
+    az = a0 + d * e + 0.006 * Math.sin(DRIFT_T * 0.07) * e;
+    pitch = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(30, HC.pitch, e)); r = THREE.MathUtils.lerp(64, HC.r, e);
+    tgt = BC.clone().lerp(HC.T, e);
+  }
   outPos.set(Math.cos(az) * Math.cos(pitch), Math.sin(pitch), Math.sin(az) * Math.cos(pitch)).multiplyScalar(r).add(tgt);
-  outQ.setFromRotationMatrix(new THREE.Matrix4().lookAt(outPos, tgt, new THREE.Vector3(0, 1, 0)));
+  const lookAtP = tgt.clone();
+  if (HC) { const k = e * THREE.MathUtils.clamp((1.25 - camera.aspect) / 0.6, 0, 1);   // portrait phones: turn to keep her building in frame
+    lookAtP.lerp(new THREE.Vector3(BC.x, tgt.y + 4, BC.z), k); }
+  outQ.setFromRotationMatrix(new THREE.Matrix4().lookAt(outPos, lookAtP, new THREE.Vector3(0, 1, 0)));
   return tgt;
 }
 function fit() {
@@ -299,11 +343,23 @@ addEventListener("resize", fit); fit();
 // ---- sky: soft studio gradient (+ a few stars at night)
 const sky = new THREE.Mesh(new THREE.SphereGeometry(40000, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { hor: { value: PAL.hor }, zen: { value: PAL.zen }, night: { value: NIGHT ? 1 : 0 } },
+  uniforms: { hor: { value: PAL.hor.clone() }, zen: { value: PAL.zen.clone() }, night: { value: NIGHT ? 1 : 0 }, clouds: { value: 0 } },   // clones: stage() lerps these from the studio grey (it used to overwrite PAL itself, so the sky stayed grey)
   vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position.z = gl_Position.w; }`,
-  fragmentShader: `uniform vec3 hor, zen; uniform float night; varying vec3 vD;
+  fragmentShader: `uniform vec3 hor, zen; uniform float night, clouds; varying vec3 vD;
     float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719))) * 43758.5453); }
-    void main(){ float y = max(vD.y, 0.); vec3 c = mix(hor, zen, smoothstep(0., .55, y));
+    float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+      return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + 1.), f.x), f.y); }
+    float fb(vec2 p){ float a = 0., s = .5; for (int i = 0; i < 5; i++) { a += s * n2(p); p = p * 2.03 + 7.1; s *= .5; } return a; }
+    void main(){ float y = max(vD.y, 0.); vec3 c = mix(hor, zen, smoothstep(clouds > .001 ? -.02 : 0., clouds > .001 ? .2 : .55, y));
+      if (clouds > .001) {                                         // wispy evening cirrus, streaked along the wind, warm-lit
+        vec2 cp = vD.xz / max(vD.y + .08, .02);
+        vec2 sp = vec2(cp.x * .9 + cp.y * .45, -cp.x * .45 + cp.y * .9) * vec2(.35, 1.6);
+        float w = smoothstep(.6, .82, fb(sp * .55)) * smoothstep(.02, .12, vD.y);
+        float band = smoothstep(.0, .06, vD.y) * (1. - smoothstep(.06, .25, vD.y));
+        vec3 cc = mix(vec3(1., .93, .88), vec3(.98, .96, .99), smoothstep(.05, .3, vD.y));
+        c = mix(c, cc, clamp(w * .8 + band * .2 * fb(sp * .2), 0., 1.) * clouds);
+      }
       if (night > .5) { vec3 g = floor(vD * 520.); float s = step(.9975, h(g)) * smoothstep(.05, .3, y); c += vec3(s) * .8; }
       gl_FragColor = vec4(c, 1.);
       #include <tonemapping_fragment>
@@ -316,8 +372,10 @@ sky.renderOrder = -1; sky.frustumCulled = false; scene.add(sky);
 // key light: from the camera's front-left, ~38 deg up, so the cliff's cards and the building face it
 // (the film's 13:15 sun sat behind the cliff and left the whole model in shade)
 const fwdFlat = new THREE.Vector3(FWD_.x, 0, FWD_.z).normalize();
-const SUN = fwdFlat.clone().negate().applyAxisAngle(new THREE.Vector3(0, 1, 0), -0.75).multiplyScalar(Math.cos(0.66)).setY(Math.sin(0.66)).normalize();
-const sunL = new THREE.DirectionalLight(NIGHT ? 0x9fb4e0 : 0xfff4e6, NIGHT ? 0.35 : 3.4);
+const SUN = HJ ? (() => { const B = new THREE.Vector3(HJ.B[0], 0, HJ.B[1]), Rr = new THREE.Vector3(HJ.R[0], 0, HJ.R[1]);
+  return B.multiplyScalar(0.55).addScaledVector(Rr, -0.75).normalize().multiplyScalar(Math.cos(0.24)).setY(Math.sin(0.24)).normalize(); })()   // low evening sun from behind-left of the camera
+  : fwdFlat.clone().negate().applyAxisAngle(new THREE.Vector3(0, 1, 0), -0.75).multiplyScalar(Math.cos(0.66)).setY(Math.sin(0.66)).normalize();
+const sunL = new THREE.DirectionalLight(NIGHT ? 0x9fb4e0 : HJ ? 0xffd6a8 : 0xfff4e6, NIGHT ? 0.35 : 3.4);
 sunL.castShadow = true; sunL.shadow.mapSize.setScalar(PHONE ? 2048 : 4096);
 sunL.shadow.bias = -0.0003; sunL.shadow.normalBias = 0.4; sunL.shadow.radius = 4;
 scene.add(sunL, sunL.target);
@@ -921,6 +979,7 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
         #include <fog_vertex>
       }`,
     fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, night, uPM, uGM; uniform vec3 tint, uSun; varying vec4 vUv; varying vec3 vW;
+      const float HDM_W = ${HJ ? "1." : "0."};
       uniform float uOcean; uniform sampler2D tDepth; uniform vec4 uSeaBox; uniform vec2 uIn;
       float depthAt(vec2 p){ vec2 t = (p - uSeaBox.xy) * uSeaBox.zw; if (any(lessThan(t, vec2(0.))) || any(greaterThan(t, vec2(1.)))) return 12.;
         return texture2D(tDepth, t).r * 14. - 2.; }
@@ -959,18 +1018,19 @@ const resin = new Reflector(new THREE.PlaneGeometry(BOX[1] - BOX[0], BOX[3] - BO
           float D = depthAt(p);
           vec3 sw = swell(p, uTime) * smoothstep(.2, 5., D);
           // fine chop on top of the swell
-          vec2 ch = g * .6 + vec2(on(p * .7 + uTime * .4) - .5, on(p * .7 - uTime * .37 + 9.) - .5) * .35;
+          vec2 ch = g * .6 + vec2(on(p * .7 + uTime * .4) - .5, on(p * .7 - uTime * .37 + 9.) - .5) * (HDM_W > .5 ? .9 : .35);
           vec3 Nw = normalize(vec3(-sw.y - ch.x * .4, 1., -sw.z - ch.y * .4));
           vec4 uv2 = vUv; uv2.xy += (Nw.xz) * uv2.w * .05;
           vec3 rf = texture2DProj(tDiffuse, uv2).rgb;
           float Fw = .02 + .98 * pow(1. - max(dot(Nw, V), 0.), 5.);
           // colour by depth: clear turquoise over the sand -> teal -> deep Monterey blue
           vec3 shallow = vec3(.32, .68, .64), mid = vec3(.07, .4, .47), deep = vec3(.03, .18, .29);   // Monterey: cold teal, not Caribbean
+          if (HDM_W > .5) { shallow = vec3(.2, .3, .33); mid = vec3(.12, .21, .27); deep = vec3(.09, .16, .23); }   // headland: grey-blue evening sea
           vec3 wc = mix(shallow, mid, smoothstep(.2, 1.6 + 1.6 * on(p * .05), D));
           wc = mix(wc, deep, smoothstep(3., 11., D));
           wc *= .9 + .25 * max(sw.x, 0.);                                   // light through the crests
           wc = mix(wc, wc * vec3(.16, .2, .3), night);                       // night: dark sea
-          vec3 oc = mix(wc, rf * vec3(.92, .97, 1.), clamp(Fw * 1.2, 0., .6));
+          vec3 oc = mix(wc, rf * vec3(.92, .97, 1.), clamp(Fw * 1.2, 0., HDM_W > .5 ? .38 : .6));
           // sun glint
           vec3 Rv = reflect(-V, Nw); oc += vec3(1., .95, .85) * pow(max(dot(Rv, normalize(uSun)), 0.), 220.) * 2.2 * (1. - night);
           // shore waves: crests follow the depth contours and roll in; they steepen, turn white and break in the shallows
@@ -1017,6 +1077,20 @@ resin.position.set((BOX[0] + BOX[1]) / 2, RESIN_Y, (BOX[2] + BOX[3]) / 2);
 GU.uWaterY.value = RESIN_Y;   // the resin pour fills the board up to just under the waterline card
 scene.add(resin);
 
+// the open sea beyond the board, out to the horizon, and a few low islands far off (Eric's photo); fog hazes them
+const horizonSea = new THREE.Mesh(new THREE.RingGeometry(560, 30000, 96, 1), new THREE.MeshBasicMaterial({ color: 0x4f6f86, fog: true }));
+horizonSea.rotation.x = -Math.PI / 2; horizonSea.position.set(bC.x, RESIN_Y - 0.05, bC.z); horizonSea.visible = false; horizonSea.renderOrder = -0.5;
+const islands = new THREE.Group(); islands.visible = false;
+if (HJ) {
+  scene.add(horizonSea, islands);
+  const im = new THREE.MeshBasicMaterial({ color: 0x5c6a72, fog: true });
+  const Fv = new THREE.Vector3(-HJ.B[0], 0, -HJ.B[1]), Rr = new THREE.Vector3(HJ.R[0], 0, HJ.R[1]);
+  for (const [f, r, len, ht] of [[2600, 1500, 900, 18], [3400, 2300, 1400, 22], [2900, 2900, 500, 12], [4200, 600, 1700, 26]]) {
+    const g = new THREE.SphereGeometry(1, 24, 8); g.scale(len / 2, ht, 60);
+    const m = new THREE.Mesh(g, im); const c = bC.clone().addScaledVector(Fv, f).addScaledVector(Rr, r); c.y = RESIN_Y - ht * 0.3;
+    m.position.copy(c); m.lookAt(c.clone().add(Rr)); m.rotateY(Math.PI / 2); islands.add(m);
+  }
+}
 // shadows around the building / near ground
 const R = 320;
 Object.assign(sunL.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 3000 });
@@ -1126,6 +1200,21 @@ const ROCKG = COAST && Q.get("artrocks") !== "0" ? await Promise.all(["tall", "s
     geo.computeBoundingSphere();
     return { name: n, geo, src: mesh.material };
   }))).catch((e) => { console.warn("rocks", e); return null; }) : null;
+if (ROCKG && HJ) {                                                   // Artlist layered ledge rocks for the headland, if made
+  ROCKG.ledges = await Promise.all(["ledge_long", "ledge_block", "ledge_stack", "ledge_low"].map((n) => loader.loadAsync(`assets/rocks/${n}.glb?v=${ASSET_V}`).then((g) => {
+    g.scene.updateMatrixWorld(true); let mesh = null; g.scene.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
+    const geo = mesh.geometry.clone();
+    for (const [nm, at] of Object.entries(geo.attributes)) if (!(at.array instanceof Float32Array)) {
+      const f = new Float32Array(at.count * at.itemSize), get = ["getX", "getY", "getZ", "getW"];
+      for (let i2 = 0; i2 < at.count; i2++) for (let c = 0; c < at.itemSize; c++) f[i2 * at.itemSize + c] = at[get[c]](i2);
+      geo.setAttribute(nm, new THREE.BufferAttribute(f, at.itemSize));
+    }
+    geo.applyMatrix4(mesh.matrixWorld); geo.computeBoundingBox();
+    const b = geo.boundingBox, sz = b.getSize(new THREE.Vector3());
+    geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); geo.scale(1 / sz.x, 1 / sz.y, 1 / sz.z); geo.computeBoundingSphere();
+    return { name: n, geo, src: mesh.material };
+  }))).catch(() => null);
+}
 const rockGlbMats = new Map();
 function rockGlbMat(r, instanced) {                                  // the model's own photo maps + coast weathering
   const key = r.name + (instanced ? "i" : ""); if (rockGlbMats.has(key)) return rockGlbMats.get(key);
@@ -1146,6 +1235,10 @@ function rockGlbMat(r, instanced) {                                  // the mode
           vec3 n_ = normalize(cross(dFdx(vGp), dFdy(vGp)));
           vec3 rc = diffuseColor.rgb;
           rc = mix(vec3(dot(rc, vec3(.33))), rc, .55);                                  // Monterey granite: grey
+          ${r.name.startsWith("ledge") ? `{ float lum = dot(rc, vec3(.33)); rc *= mix(1., .5 / max(lum, .05), smoothstep(.55, .85, lum));   // seam texels / blown-out maps
+            rc *= ${["ledge_long", "ledge_low"].includes(r.name) ? "vec3(.62, .58, .54)" : "vec3(1.75, 1.55, 1.25)"};
+            rc = mix(rc, rc * vec3(1.12, .98, .82), smoothstep(.55, .75, gN(vGp.xz * .2 + vGp.y * .4)));   // ochre staining
+          }` : ""}
           float lich = smoothstep(.64, .8, gN(vGp.xz * .9 + vGp.y * .3) * .6 + gN(vGp.xz * 3.1) * .4) * smoothstep(.5, .9, n_.y) * smoothstep(uWaterY + 2.5, uWaterY + 5., vGp.y);
           rc = mix(rc, mix(vec3(.78, .48, .18), vec3(.16, .15, .14), step(.5, gN(vGp.xz * 1.7 + 4.))), lich * .7);
           float wetB = 1. - smoothstep(uWaterY + .1, uWaterY + 1.1 + .5 * gN(vGp.xz * .5), vGp.y);
@@ -1153,14 +1246,14 @@ function rockGlbMat(r, instanced) {                                  // the mode
           diffuseColor.rgb = mix(vec3(.66, .64, .6), rc, uGM);
         }`);
   };
-  m.customProgramCacheKey = () => "artrock" + (instanced ? "i" : "");
+  m.customProgramCacheKey = () => "artrock" + r.name + (instanced ? "i" : "");
   rockGlbMats.set(key, m); return m;
 }
 // ---- rocks on the mound right of her building (Eric): faceted stones, model-maker style (carved foam, matte),
 // set on the card top in two loose groups clear of the ground the facade sweeps when it opens
 // (__model.sweptBox(): x up to 19.4 m; nothing here is closer than x 24). [x, z, width, height, depth, turn deg]
 // World metres (same frame as sweptBox; the mound top is flat at the -0.75 m card here); ?rocks=0 hides them.
-const ROCKS = Q.get("rocks") === "0" ? [] : [
+const ROCKS = Q.get("rocks") === "0" || HJ ? [] : [
   [31.0, -3.0, 9.0, 5.6, 7.2, 20], [26.8, 1.8, 4.6, 3.0, 3.8, 70], [34.6, 2.8, 3.6, 2.2, 3.0, 140],   // the main group
   [27.6, -7.8, 1.8, 1.0, 1.5, 10], [25.6, -2.4, 1.3, 0.8, 1.1, 95], [35.6, -6.4, 1.5, 0.9, 1.3, 210], [30.0, 4.6, 1.0, 0.6, 0.9, 30],
   [32.6, -13.6, 6.0, 3.8, 5.0, 300], [28.6, -16.2, 3.0, 1.8, 2.6, 40], [35.4, -10.6, 1.4, 0.8, 1.2, 160],  // a second group behind
@@ -1220,7 +1313,7 @@ ROCKS.forEach(([x, z, w, h, d, turn], i) => {
 // the tall granite outcrop beside her building (Eric: keep the tall rock, but it read as a box of terrain cards; the
 // cards are flattened now, tools/terrain_edit.py remove-rock, backup assets/height_boxrock.bin). A cluster of crags
 // [x, z, width, height, depth, turn deg, seed]; keep x + width/2 < -19.5 (her building's west wall). ?crag=0 hides it.
-const CRAGS = Q.get("crag") === "0" ? [] : [   // + [.., y offset m, boxiness, roughness]: a tor is a stack of rounded blocks
+const CRAGS = Q.get("crag") === "0" || HJ ? [] : [   // + [.., y offset m, boxiness, roughness]: a tor is a stack of rounded blocks
   [-27.5, 6.0, 13.0, 7.0, 11.0, 15, 3, 0, .4, .55], [-27.2, 5.8, 9.6, 7.2, 8.8, 38, 4, 4.0, .4, .5], [-27.8, 6.4, 7.2, 6.4, 6.8, 8, 5, 8.8, .4, .5],
   [-27.5, 6.1, 4.8, 5.6, 4.6, 62, 6, 13.2, .44, .55],
   [-33.6, 11.2, 8.0, 6.2, 7.0, 140, 7, 0, .4, .6], [-33.3, 11.5, 5.2, 5.0, 4.8, 172, 8, 3.8, .42, .55],
@@ -1274,7 +1367,86 @@ if (LHJ) {
   if (Q.get("spray") !== "0") { spray = buildSpray(LHJ.spray, W.water_y - 0.1, GU, { phone: PHONE }); spray.material.uniforms.uNight.value = NIGHT ? 1 : 0; scene.add(spray); }
   lh.userData.y0 = 0;
 }
-function placeLH(b) {                                                // rocks come up with the world, the tower right after
+// ---- headland (Eric's photo): ledge rocks, keeper-style cottages, white fence, surf spray
+const hd = new THREE.Group(); scene.add(hd);
+let hdSpray = null;
+if (HJ) {
+  const LEDGES = ROCKG && ROCKG.ledges;
+  const byM = new Map(); for (const r of HJ.rocks) { if (!byM.has(r[7])) byM.set(r[7], []); byM.get(r[7]).push(r); }
+  const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  for (const [k, list] of byM) {
+    const art = LEDGES ? LEDGES[k] : ROCKG ? ROCKG[[1, 2, 0, 3][k]] : null;
+    const geo = art ? art.geo : cragGeo(k + 50, { detail: 6, boxy: 0.3, rough: 0.6 });
+    const im = new THREE.InstancedMesh(geo, art ? rockGlbMat(art, true) : bMatShared(), list.length);
+    list.forEach(([x, y, z, w, h, d, yaw], i) => {
+      qq.setFromAxisAngle(up, THREE.MathUtils.degToRad(-yaw)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(k === 2 ? 0 : 0.26 + 0.08 * Math.sin(i * 2.3), 0, 0.1 * Math.sin(i * 1.7))));
+      im.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, z), qq, new THREE.Vector3(w, h, d)));
+      const v = 0.8 + 0.3 * Math.abs(Math.sin(i * 12.9898 + k * 4.1)); im.setColorAt(i, new THREE.Color(v * 1.03, v, v * 0.95));
+    });
+    im.castShadow = true; im.receiveShadow = true; hd.add(im);
+  }
+  // cottages: white clapboard walls, dark red roofs, chimneys, windows; [x, y, z, w, d, eaves, pitch deg, yaw deg, kind]
+  const wallM = new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.8 }), brickM = new THREE.MeshStandardMaterial({ color: 0x9a4a35, roughness: 0.9 });
+  const roofM = new THREE.MeshStandardMaterial({ color: 0x6e2420, roughness: 0.75 }), winM = new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.3, metalness: 0.2 });
+  const trimM = new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.7 });
+  for (const [x, y, z, w, d, e, pitch, yaw, kind] of HJ.cottages) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, e, d), kind === 2 ? brickM : wallM); body.position.y = e / 2; g.add(body);
+    const rh = Math.tan(THREE.MathUtils.degToRad(pitch)) * (d / 2 + 0.5);
+    const shape = new THREE.Shape([new THREE.Vector2(-d / 2 - 0.6, 0), new THREE.Vector2(d / 2 + 0.6, 0), new THREE.Vector2(0, rh)]);
+    const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: w + 0.8, bevelEnabled: false }), roofM);
+    roof.rotation.y = Math.PI / 2; roof.position.set(-(w + 0.8) / 2, e, 0); g.add(roof);
+    const gable = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-d / 2, 0), new THREE.Vector2(d / 2, 0), new THREE.Vector2(0, rh - 0.3)]), { depth: w - 0.02, bevelEnabled: false }), kind === 2 ? brickM : wallM);
+    gable.rotation.y = Math.PI / 2; gable.position.set(-(w - 0.02) / 2, e, 0); g.add(gable);
+    if (kind === 0) {                                                  // keeper's house: chimneys, a front gable, porch trim
+      for (const cx of [-w * 0.32, w * 0.05, w * 0.36]) { const ch = new THREE.Mesh(new THREE.BoxGeometry(0.9, 3.2, 0.9), brickM); ch.position.set(cx, e + rh * 0.7 + 1.0, -d * 0.12); g.add(ch); }
+      const fg = new THREE.Mesh(new THREE.BoxGeometry(6, e * 0.9, 1.2), wallM); fg.position.set(w * 0.18, e * 0.45, d / 2 + 0.5); g.add(fg);
+      const fr = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-3.4, 0), new THREE.Vector2(3.4, 0), new THREE.Vector2(0, 3.6)]), { depth: 2.2, bevelEnabled: false }), roofM);
+      fr.position.set(w * 0.18, e * 0.9, d / 2 - 1.0); g.add(fr);
+      const porch = new THREE.Mesh(new THREE.BoxGeometry(w * 0.45, 0.5, 2.2), trimM); porch.position.set(-w * 0.18, 2.6, d / 2 + 1.1); g.add(porch);
+    }
+    const nWin = Math.max(1, Math.round(w / 3.2)), rows = e > 6 ? 2 : 1;
+    for (let r = 0; r < rows; r++) for (let i = 0; i < nWin; i++) for (const side of [1, -1]) {
+      const wn = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.4, 0.12), winM);
+      wn.position.set(-w / 2 + (i + 0.5) * (w / nWin), 1.9 + r * 3.1, side * (d / 2 + 0.03)); g.add(wn);
+    }
+    g.position.set(x, snap(y) - 0.05, z); g.rotation.y = THREE.MathUtils.degToRad(yaw);
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } }); hd.add(g);
+  }
+  // white post-and-rail fence along the headland edge
+  const F = HJ.fence, fM = new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.7 });
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 1.2, 0.16), fM, F.length);
+  const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.1, 0.06), fM, Math.max(0, F.length - 1) * 2);
+  const m5 = new THREE.Matrix4(); let ri = 0;
+  F.forEach(([x, y, z], i) => {
+    posts.setMatrixAt(i, m5.makeTranslation(x, snap(y) + 0.55, z));
+    if (i + 1 < F.length) { const [x2, y2, z2] = F[i + 1], L = Math.hypot(x2 - x, z2 - z); if (L > 8) return;
+      for (const hh of [0.55, 1.05]) { const q2 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.atan2(z2 - z, x2 - x));
+        rails.setMatrixAt(ri++, m5.compose(new THREE.Vector3((x + x2) / 2, (snap(y) + snap(y2)) / 2 + hh, (z + z2) / 2), q2, new THREE.Vector3(L, 1, 1))); } }
+  });
+  rails.count = ri; posts.castShadow = rails.castShadow = true; hd.add(posts, rails);
+  if (HJ.pebbles && HJ.pebbles.length) {                               // cobbles on the storm beach in front of the camera
+    const pg = cragGeo(77, { detail: 1, boxy: 0.6, rough: 0.5 });
+    const pm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, vertexColors: true });
+    const pi = new THREE.InstancedMesh(pg, pm, HJ.pebbles.length), m6 = new THREE.Matrix4(), q6 = new THREE.Quaternion(), c6 = new THREE.Color();
+    HJ.pebbles.forEach(([x, y, z, sz], i) => {
+      q6.setFromEuler(new THREE.Euler(Math.sin(i) * 0.4, i * 2.4, Math.cos(i * 1.3) * 0.4));
+      pi.setMatrixAt(i, m6.compose(new THREE.Vector3(x, snap(y) - sz * 0.25, z), q6, new THREE.Vector3(sz * 1.3, sz * 0.7, sz)));
+      const v = 0.16 + 0.24 * Math.abs(Math.sin(i * 7.77)); pi.setColorAt(i, c6.setRGB(v * 1.05, v, v * (0.92 + 0.1 * Math.sin(i))));
+    });
+    pi.receiveShadow = true; hd.add(pi);
+  }
+  if (Q.get("spray") !== "0" && HJ.spray.length) { hdSpray = buildSpray(HJ.spray, W.water_y - 0.1, GU, { phone: PHONE }); hdSpray.material.uniforms.uNight.value = NIGHT ? 1 : 0; scene.add(hdSpray); }
+}
+function bMatShared() { return new THREE.MeshStandardMaterial({ color: 0x8a8278, roughness: 0.9, flatShading: true }); }
+function placeHD(b) {
+  if (!HJ) return;
+  const e = THREE.MathUtils.smoothstep(b, 0.38, 0.52);
+  hd.visible = e > 0.001; hd.position.y = -(1 - e) * 4;
+  if (hdSpray) { hdSpray.visible = b > 0.5; hdSpray.material.uniforms.uPx.value = renderer.getPixelRatio(); }
+}
+function placeLH(b) {
+  placeHD(b);                                                // rocks come up with the world, the tower right after
   if (!LHJ) return;
   const e = THREE.MathUtils.smoothstep(b, 0.38, 0.5);
   lh.visible = e > 0.001; lh.position.y = -(1 - e) * 6;
@@ -1368,7 +1540,8 @@ function stage(b) {
   sky.material.uniforms.hor.value.copy(STUDIO.hor).lerp(PAL.hor, k); sky.material.uniforms.zen.value.copy(STUDIO.zen).lerp(PAL.zen, k);
   sky.material.uniforms.night.value = NIGHT ? k : 0;
   table.material.color.copy(sky.material.uniforms.hor.value); scene.fog.color.copy(STUDIO.hor).lerp(PAL.fog, k);
-  sunL.intensity = THREE.MathUtils.lerp(NIGHT ? 0.6 : 2.2, NIGHT ? 0.35 : 3.4, k);
+  sunL.intensity = THREE.MathUtils.lerp(NIGHT ? 0.6 : 2.2, NIGHT ? 0.35 : HJ ? 3.0 : 3.4, k);
+  if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NIGHT ? 0 : k; }
   // the AO pass can't see the build animation: leave the unfinished world out of it
   aoSkip.length = 2; if (b < 0.999) aoSkip.push(tops, walls, trees);
 }
@@ -1387,7 +1560,7 @@ function tick() {
     const tgt = introPose(u, camera.position, BASE_Q);
     hubE = sm(0.9, 1, u); SHIFT_E = 0; applyProj();
     stage(THREE.MathUtils.clamp((u - 0.32) / 0.52, 0, 1));
-    if (FX) FX.focusOn(tgt, 0.2);
+    if (FX) FX.focusOn(HJ ? bC : tgt, HJ ? 4 : 0.2);
     document.body.style.setProperty("--p", pS.toFixed(4));
     texts(pS, hubE);
   }
@@ -1406,7 +1579,7 @@ function tick() {
   }
   if (needPick && hubE > 0.98 && FOC.f <= 0) { needPick = false; pick(); } else if (hubE <= 0.98 && hoverB) { hoverB = false; tip.classList.remove("on"); canvas.style.cursor = ""; }
   if (!SCROLL) stage(1);
-  if (!SCROLL && DOWNCAM) { DRIFT_T += dt; const tgt = introPose(1, camera.position, BASE_Q); SHIFT_E = 0; applyProj(); if (FX) FX.focusOn(tgt, 0.2); }
+  if (!SCROLL && DOWNCAM) { DRIFT_T += dt; const tgt = introPose(1, camera.position, BASE_Q); SHIFT_E = 0; applyProj(); if (FX) FX.focusOn(HJ ? bC : tgt, HJ ? 4 : 0.2); }   // headland: everything sharp, like the photo
   const fe = applyFocus(dt);                                       // click: fly round to the front and zoom in
   if (FX && fe > 0) FX.focusOn(FOC_T, 0.35);
   // building: lit from inside after dark, brighter while hovered; a faint warm glow on the foam

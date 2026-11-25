@@ -303,7 +303,12 @@ else {
     const e = Math.pow(Math.pow(Math.abs(x - cx) / hx, 4) + Math.pow(Math.abs(z - cz) / hz, 4), 0.25);
     const r = Math.hypot(x - cx, z - cz) || 1, side = ((x - cx) * 0.451 + (z - cz) * -0.892) / r;
     return 1 - sst(e, 0.86, 0.94) * sst(side, -0.4, -0.1) * (1 - sst(e, 1.8, 2)); };
-  const bareAt = (x, z) => rampFree(x, z) * BARE.reduce((m, [x0, x1, z0, z1, f]) => {
+  // headland layout: grass mats only on the dry headland top (assets/zones.bin from tools/terrain_headland.py)
+  const ZB = fs.existsSync(path.join(DIR, "zones.bin")) && !fs.existsSync(path.join(DIR, "lighthouse_active")) ? fs.readFileSync(path.join(DIR, "zones.bin")) : null;
+  const ZH = ZB ? JSON.parse(ZB.subarray(0, 64).toString().trim()) : null;
+  const zoneTop = (x, z) => { if (!ZB) return 1; const i = Math.round((x - ZH.box[0]) / (ZH.box[1] - ZH.box[0]) * (ZH.n - 1)), j = Math.round((z - ZH.box[2]) / (ZH.box[3] - ZH.box[2]) * (ZH.n - 1));
+    return i < 0 || j < 0 || i >= ZH.n || j >= ZH.n ? 1 : ZB[64 + j * ZH.n + i] / 255; };
+  const bareAt = (x, z) => zoneTop(x, z) * rampFree(x, z) * BARE.reduce((m, [x0, x1, z0, z1, f]) => {
     const d = Math.max(x0 - x, x - x1, z0 - z, z - z1);          // < 0 inside the rectangle
     return m * sst(d, 0, f || 3);
   }, 1) * SANDF(x, z) * PATHS.reduce((m, [pts, hw]) => { let d = 1e9; for (let k = 0; k + 1 < pts.length; k++) d = Math.min(d, segD(x, z, pts[k], pts[k + 1])); return m * sst(d, hw, hw + 2); }, 1);
