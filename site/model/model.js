@@ -7,17 +7,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-96";
-import { buildTree } from "./forest.js?v=c2-96";
-import { cragGeo } from "./crag.js?v=c2-96";
-import { slabGeo } from "./ledge.js?v=c2-96";
-import { buildCottage } from "./cottage.js?v=c2-96";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-96";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-96";
-import { Sky } from "./lib/Sky.js?v=c2-96";
+import { BUILD, pickType } from "./trees.js?v=c2-97";
+import { buildTree } from "./forest.js?v=c2-97";
+import { cragGeo } from "./crag.js?v=c2-97";
+import { slabGeo } from "./ledge.js?v=c2-97";
+import { buildCottage } from "./cottage.js?v=c2-97";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-97";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-97";
+import { Sky } from "./lib/Sky.js?v=c2-97";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-96";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-97";                                     // bump when an asset file changes (the local server sends no cache headers)
 // ---- Live Monterey, CA (Eric: "Sync the weather and time of day with Monterey CA"). Time of day needs no service: the sun's height over
 // Monterey is computed from the clock and drives the physical sky (see SKYP). Weather comes from the US National Weather Service's
 // station at Monterey airport (see WX). ?live=0 = the fixed daytime look; ?time=<0..24, Monterey clock> previews a time; ?night forces night;
@@ -2337,8 +2337,8 @@ function wxCaption() {
 }
 // ---- Eric: "Add a slider to control the time and the weather so I can see it". A small panel (bottom-left, with the world): a time slider
 // over Monterey's 24 hours, a button that plays the day fast, and sliders for clouds, fog, rain and wind. "Live" hands each back to the real
-// clock / the real station. ?controls=0 hides it.
-const PANEL = WX_ON && Q.get("controls") !== "0" ? (() => {
+// clock / the real station. Only with ?controls=1 (the Studio's views).
+const PANEL = WX_ON && Q.get("controls") === "1" ? (() => {   // Eric: a testing tool, only in the Studio (which adds ?controls=1); never on the public page
   const el = document.createElement("div"); el.id = "wx-panel";
   const st = document.createElement("style"); st.textContent = `
     #wx-panel { position: fixed; z-index: 3; left: max(14px, 3vw); bottom: max(34px, 4vh); width: 252px; padding: 10px 12px 12px; border-radius: 12px; background: #14161cd9; color: #fff;

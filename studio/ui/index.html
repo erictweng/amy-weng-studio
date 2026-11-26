@@ -188,7 +188,7 @@ let seq = 0, view = "live", hasPending = false, busy = false, waitEl = null;
 
 function frameUrl(base, extra) {
   const q = $("#q").value.trim().replace(/^\?/, "");
-  const parts = [q, "_=" + Date.now(), extra].filter(Boolean).join("&");
+  const parts = [q, /(^|&)controls=/.test(q) ? "" : "controls=1", "_=" + Date.now(), extra].filter(Boolean).join("&");   // the Time & weather test panel only shows here
   return base + "?" + parts;
 }
 function loadLive() { $("#f-live").src = frameUrl(LIVE); }
