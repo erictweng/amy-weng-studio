@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-84";
-import { buildTree } from "./forest.js?v=c2-84";
-import { cragGeo } from "./crag.js?v=c2-84";
-import { slabGeo } from "./ledge.js?v=c2-84";
-import { buildCottage } from "./cottage.js?v=c2-84";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-84";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-84";
+import { BUILD, pickType } from "./trees.js?v=c2-85";
+import { buildTree } from "./forest.js?v=c2-85";
+import { cragGeo } from "./crag.js?v=c2-85";
+import { slabGeo } from "./ledge.js?v=c2-85";
+import { buildCottage } from "./cottage.js?v=c2-85";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-85";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-85";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-84";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-85";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -2075,7 +2075,13 @@ const CLOUDS = +(Q.get("clouds") ?? 1), GRADE = +(Q.get("grade") ?? 1);   // ?gr
 const ROOM_ENV = scene.environment, ROOM_ENV_I = scene.environmentIntensity;
 const SKY_ENV = SKY_ENV_DATA && ROOM_ENV ? new THREE.PMREMGenerator(renderer).fromEquirectangular(SKY_ENV_DATA).texture : null;
 const ENV_I = +(Q.get("envi") ?? 0.45), HEMI0 = hemi.intensity, HEMI_SKY = +(Q.get("hemi") ?? 0.35);
-const STUDIO = NIGHT ? { hor: col(0x2a2d33), zen: col(0x1b1d22) } : { hor: col(0xeeedea), zen: col(0xdcdbd7) };
+// Eric: at night the name and About screens were dark too. The intro is now always the bright white studio; night (sky, moonlight,
+// lamp, ground lights) arrives while you scroll from About into the world. ?nightintro=dark = the old dark studio.
+const NIGHT_IN = NIGHT && Q.get("nightintro") !== "dark";
+const STUDIO = NIGHT && !NIGHT_IN ? { hor: col(0x2a2d33), zen: col(0x1b1d22) } : { hor: col(0xeeedea), zen: col(0xdcdbd7) };
+const DAYLIGHT = { sun: col(0xfff4e6), sky: col(0xe6eef6), gnd: col(0xc8bba3) }, NIGHTLIGHT = { sun: col(0x9fb4e0), sky: col(0x2a3a5c), gnd: col(0x141820) };
+const MOON_DIR = new THREE.Vector3(-0.4, 0.8, 0.45).normalize(), _sd = new THREE.Vector3();
+let nightK = NIGHT ? 1 : 0;
 const tableY = hdr.lvl0 - PL.h;
 let lastB = -1;
 function stage(b) {
@@ -2094,12 +2100,22 @@ function stage(b) {
   resin.visible = we > 0.001; resin.position.y = THREE.MathUtils.lerp(SMOOTH ? RESIN_Y - 4.5 : hdr.lvl0, RESIN_Y, we);
   const fe = sm(0.86, 1, b); flats.scale.y = Math.max(fe, 1e-3); flats.visible = !DOWNCAM && fe > 0.01;
   const k = sm(0.05, 0.7, b);
-  sky.material.uniforms.hor.value.copy(STUDIO.hor).lerp(PAL.hor, k); sky.material.uniforms.zen.value.copy(STUDIO.zen).lerp(PAL.zen, k);
-  sky.material.uniforms.night.value = NIGHT ? k : 0;
-  table.material.color.copy(sky.material.uniforms.hor.value); scene.fog.color.copy(STUDIO.hor).lerp(PAL.fog, k);
-  sunL.intensity = THREE.MathUtils.lerp(NIGHT ? 0.6 : 2.2, NIGHT ? (FLAT ? MOON : 0.35) : HJ ? 3.0 : 3.4, k);
-  for (const l of upLights) l.intensity = 40 * UPL * k;
-  BU.uBounce.value = k * (NIGHT ? 0.1 : 1);
+  const kk = NIGHT_IN ? sm(0.3, 0.8, b) : k;                         // how far the sky and light have turned (night: only after the About screen)
+  nightK = NIGHT_IN ? kk : NIGHT ? 1 : 0;
+  sky.material.uniforms.hor.value.copy(STUDIO.hor).lerp(PAL.hor, kk); sky.material.uniforms.zen.value.copy(STUDIO.zen).lerp(PAL.zen, kk);
+  sky.material.uniforms.night.value = NIGHT ? kk : 0;
+  table.material.color.copy(sky.material.uniforms.hor.value); scene.fog.color.copy(STUDIO.hor).lerp(PAL.fog, kk);
+  sunL.intensity = THREE.MathUtils.lerp(NIGHT && !NIGHT_IN ? 0.6 : 2.2, NIGHT ? (FLAT ? MOON : 0.35) : HJ ? 3.0 : 3.4, kk);
+  if (NIGHT_IN) {                                                   // studio daylight hands over to moonlight
+    sunL.color.copy(DAYLIGHT.sun).lerp(NIGHTLIGHT.sun, kk); hemi.color.copy(DAYLIGHT.sky).lerp(NIGHTLIGHT.sky, kk); hemi.groundColor.copy(DAYLIGHT.gnd).lerp(NIGHTLIGHT.gnd, kk);
+    hemi.intensity = THREE.MathUtils.lerp(REAL ? 0.8 : 1.15, 0.55, kk);
+    sunL.position.copy(bC).addScaledVector(_sd.copy(SUN).lerp(MOON_DIR, kk).normalize(), 1500);
+    scene.environmentIntensity = THREE.MathUtils.lerp(0.16, 0.04, kk);
+    if (!Q.get("exp")) renderer.toneMappingExposure = THREE.MathUtils.lerp(REAL ? 0.86 : 1, 1, kk);
+    if (FX) { FX.ao.blendIntensity = THREE.MathUtils.lerp(0.75, 0.5, kk); FX.paint.uniforms.uNight.value = kk; }
+  }
+  for (const l of upLights) l.intensity = 40 * UPL * sm(0.6, 1, kk);   // the ground lights come on last
+  BU.uBounce.value = k * (NIGHT ? THREE.MathUtils.lerp(1, 0.1, kk) : 1);
   if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NIGHT ? 0 : k * (SKY_MODE === "photo" ? 1 : CLOUDS); }
   if (FLAT) {                                                       // nothing but the dirt and her building
     for (const o of FLAT_HIDE) o.visible = false;
@@ -2152,7 +2168,7 @@ function tick() {
   const fe = applyFocus(dt);                                       // click: fly round to the front and zoom in
   if (FX && fe > 0) FX.focusOn(FOC_T, 0.35);
   // building: lit from inside after dark, brighter while hovered; a faint warm glow on the foam
-  const target = NIGHT ? (hoverB ? LAMP_ON * 1.6 : LAMP_ON * 0.12) : (hoverB ? 25 : 0);   // dark until you point at it
+  const target = NIGHT ? (hoverB ? LAMP_ON * 1.6 : LAMP_ON * 0.12) * sm(0.5, 1, nightK) : (hoverB ? 25 : 0);   // dark until you point at it
   lampNow += (target - lampNow) * (1 - Math.exp(-dt * 4));
   lamp.intensity = lampNow;
   bMat.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0 : hoverB ? 0.03 : 0);
