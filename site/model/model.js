@@ -7,18 +7,36 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-90";
-import { buildTree } from "./forest.js?v=c2-90";
-import { cragGeo } from "./crag.js?v=c2-90";
-import { slabGeo } from "./ledge.js?v=c2-90";
-import { buildCottage } from "./cottage.js?v=c2-90";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-90";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-90";
-import { Sky } from "./lib/Sky.js?v=c2-90";
+import { BUILD, pickType } from "./trees.js?v=c2-91";
+import { buildTree } from "./forest.js?v=c2-91";
+import { cragGeo } from "./crag.js?v=c2-91";
+import { slabGeo } from "./ledge.js?v=c2-91";
+import { buildCottage } from "./cottage.js?v=c2-91";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-91";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-91";
+import { Sky } from "./lib/Sky.js?v=c2-91";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-90";                                     // bump when an asset file changes (the local server sends no cache headers)
-const NIGHT = Q.has("night");
+const ASSET_V = "c2-91";                                     // bump when an asset file changes (the local server sends no cache headers)
+// ---- Live Monterey, CA (Eric: "Sync the weather and time of day with Monterey CA"). Time of day needs no service: the sun's height over
+// Monterey is computed from the clock and drives the physical sky (see SKYP). Weather comes from the US National Weather Service's
+// station at Monterey airport (see WX). ?live=0 = the fixed daytime look; ?time=<0..24, Monterey clock> previews a time; ?night forces night;
+// ?wx=clear|cloudy|overcast|fog|rain|windy previews a weather; ?wxlabel=0 hides the caption.
+const MRY = { lat: 36.6002, lon: -121.8947, tz: "America/Los_Angeles", station: "KMRY", name: "Monterey, CA" };
+function sunElevation(date, lat, lon) {                               // degrees above the horizon (low-precision almanac formulae, good to ~0.1 deg)
+  const d = date.getTime() / 86400000 + 2440587.5 - 2451545.0, r = Math.PI / 180;
+  const g = (357.529 + 0.98560028 * d) * r, q = 280.459 + 0.98564736 * d, L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * r, e = (23.439 - 0.00000036 * d) * r;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const gmst = (18.697374558 + 24.06570982441908 * d) % 24, ha = (gmst * 15 + lon) * r - ra;
+  return Math.asin(Math.sin(lat * r) * Math.sin(dec) + Math.cos(lat * r) * Math.cos(dec) * Math.cos(ha)) / r;
+}
+const mryParts = (date) => Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: MRY.tz, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(date).map((p) => [p.type, p.value]));
+const mryHour = (date) => +mryParts(date).hour + +mryParts(date).minute / 60;
+const liveDate = () => Q.get("time") != null ? new Date(Date.now() + (+Q.get("time") - mryHour(new Date())) * 3600e3) : new Date();
+const LIVE = Q.get("live") !== "0" && (Q.get("layout") || "flat") === "flat" && (Q.get("sky") || "phys") === "phys" && !Q.has("look");
+const LIVE_T = LIVE && !Q.has("night") && Q.get("sunel") == null;      // the clock sets the sun
+const liveEl = () => sunElevation(liveDate(), MRY.lat, MRY.lon);
+const NIGHT = Q.has("night") || (LIVE_T && liveEl() < -1);
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
 // ?look=real | painted: surface-texture comparison for Eric (Higgsfield textures in assets/tex/). Default = the white model.
@@ -1918,6 +1936,7 @@ function placeProps(b) {
 // ---- flat layout: one dirt plain to the horizon (Poly Haven dry_ground_rocks, CC0: assets/tex/dirt.jpg + dirt_n.jpg), level with
 // the foot of her building. It starts as the white studio table and turns to dirt as you scroll.
 let dirt = null; const FLAT_HIDE = [];
+const WINDU = { value: 1 };                                          // how hard the wind blows the grass (weather)
 const GSUN = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color(1, 1, 1) } };   // the sun as the grass sees it (set in stage())
 if (FLAT) {
   const dt = lookTex("dirt.jpg"), dn = lookTex("dirt_n.jpg"); dn.colorSpace = THREE.NoColorSpace;
@@ -2034,8 +2053,8 @@ if (FLAT) {
       g.setAttribute("aI", new THREE.InstancedBufferAttribute(I, 4)); g.instanceCount = NB;
       const bm = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide });
       bm.onBeforeCompile = (sh) => {
-        Object.assign(sh.uniforms, GUu, { uBld: { value: new THREE.Vector2(bC.x, bC.z) }, uSunD: GSUN.dir, uSunC: GSUN.col });
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aI; uniform float uTimeG; uniform vec2 uBld; uniform vec3 uSunD; varying vec3 vBc; varying vec3 vTr;" + GRASS_GLSL("2."))
+        Object.assign(sh.uniforms, GUu, { uBld: { value: new THREE.Vector2(bC.x, bC.z) }, uSunD: GSUN.dir, uSunC: GSUN.col, uWind: WINDU });
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aI; uniform float uTimeG; uniform vec2 uBld; uniform vec3 uSunD; uniform float uWind; varying vec3 vBc; varying vec3 vTr;" + GRASS_GLSL("2."))
           .replace("#include <begin_vertex>", `
             float dB = length(aI.xy - uBld);
             float grow = smoothstep(0., 1., clamp(uGM * 1.5 - dB / ${RF.toFixed(1)} * .5, 0., 1.)) * (1. - smoothstep(${(RF * 0.8).toFixed(1)}, ${RF.toFixed(1)}, dB));   // sprouts outwards from her building as the world arrives
@@ -2043,7 +2062,7 @@ if (FLAT) {
             float ca = cos(aI.z * 6.2832), sa = sin(aI.z * 6.2832), hgt = aI.w * grow * BLADE_H;
             vec3 transformed = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * vec3(hgt * 1.5, hgt, hgt * 1.5);
             // wind: a slow swell plus gusts rolling across the field; blades bend more towards the tip
-            float gust = gdn(aI.xy * .035 + uTimeG * vec2(.22, .09)), swell = sin(uTimeG * 1.4 + aI.x * .11 + aI.y * .07 + aI.z * 3.);
+            float gust = gdn(aI.xy * .035 + uTimeG * vec2(.22, .09) * (.5 + .5 * uWind)), swell = sin(uTimeG * 1.4 + aI.x * .11 + aI.y * .07 + aI.z * 3.);
             float bend = uv.y * uv.y * hgt * (.1 * swell + .5 * (gust - .35)) * WIND;
             transformed.xz += vec2(.9, .42) * bend; transformed.y -= abs(bend) * .25;
             transformed.xz += aI.xy;
@@ -2053,7 +2072,7 @@ if (FLAT) {
             float back = pow(max(dot(-tV, uSunD) * .5 + .5, 0.), 3.), tipw = uv.y * uv.y;
             float sheen = pow(max(dot(normalize(tV + uSunD), normalize(vec3(.9 * bend, 1., .42 * bend))), 0.), 24.);
             vTr = vBc * vec3(1.25, 1.2, .55) * back * tipw * ${(1.1 * GTR).toFixed(3)} + vec3(1., .98, .9) * sheen * tipw * ${(0.1 * GTR).toFixed(3)};`
-            .replace("BLADE_H", (+(Q.get("bladeh") ?? 1.6)).toFixed(3)).replace("WIND", (+(Q.get("wind") ?? 1)).toFixed(3)));
+            .replace("BLADE_H", (+(Q.get("bladeh") ?? 1.6)).toFixed(3)).replace("WIND", "uWind"));
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vBc; varying vec3 vTr; uniform float uGM; uniform vec3 uBase, uSunC;")
           .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(uBase, vBc, uGM);")
           .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vTr * uSunC * uGM;")
@@ -2130,11 +2149,13 @@ const STUDIO = NIGHT && !NIGHT_IN ? { hor: col(0x2a2d33), zen: col(0x1b1d22) } :
 const DAYLIGHT = { sun: col(0xfff4e6), sky: col(0xe6eef6), gnd: col(0xc8bba3) }, NIGHTLIGHT = { sun: col(0x9fb4e0), sky: col(0x2a3a5c), gnd: col(0x141820) };
 const MOON_DIR = new THREE.Vector3(-0.4, 0.8, 0.45).normalize(), _sd = new THREE.Vector3();
 // ---- physical sky (Preetham model, three's Sky): see SKYP
-const SUN_AZ = Math.atan2(SUN.z, SUN.x), DAY_EL = +(Q.get("sunel") ?? THREE.MathUtils.radToDeg(Math.asin(SUN.y))), DUSK_EL = -14;
+const SUN_AZ = Math.atan2(SUN.z, SUN.x);
+let DAY_EL = Q.get("sunel") != null ? +Q.get("sunel") : LIVE_T && !NIGHT ? Math.max(liveEl(), -1) : THREE.MathUtils.radToDeg(Math.asin(SUN.y));
+let DUSK_EL = LIVE_T && NIGHT ? THREE.MathUtils.clamp(liveEl(), -14, -5) : -14;   // (just after sunset the page lands in twilight, not full night)
 const sunDir = (elDeg, out) => { const e = THREE.MathUtils.degToRad(elDeg); return out.set(Math.cos(e) * Math.cos(SUN_AZ), Math.sin(e), Math.cos(e) * Math.sin(SUN_AZ)); };
 // light by sun height: [deg, sun colour, sun strength, fill-from-sky colour, fill-from-ground colour, fill strength]
-const LKEYS = [[-12, 0x9fb4e0, 0, 0x2a3a5c, 0x141820, 0.55], [-4, 0xff8a5a, 0, 0x6a5f8c, 0x3a3038, 0.6], [1, 0xff7a3c, 1.5, 0xb48aa0, 0x7a5c4c, 0.42],
-  [8, 0xffb070, 2.6, 0xe0c8c4, 0xb89c80, 0.36], [30, 0xfff4e6, 3.4, 0xe6eef6, 0xc8bba3, 0.35]].map(([e, a, i, b, c, h]) => ({ e, sun: col(a), I: i, sky: col(b), gnd: col(c), hI: h }));
+const LKEYS = [[-12, 0x9fb4e0, 0, 0x2a3a5c, 0x141820, 0.55], [-4, 0xff8a5a, 0, 0x6a5f8c, 0x3a3038, 0.6], [1, 0xff8a50, 1.4, 0xb48aa0, 0x7a5c4c, 0.42],
+  [6, 0xffc08a, 2.4, 0xe0c8c4, 0xb89c80, 0.36], [14, 0xffe6c8, 3.0, 0xe4e6ea, 0xc4b49c, 0.35], [30, 0xfff4e6, 3.4, 0xe6eef6, 0xc8bba3, 0.35]].map(([e, a, i, b, c, h]) => ({ e, sun: col(a), I: i, sky: col(b), gnd: col(c), hI: h }));
 const LNOW = { sun: col(0xffffff), I: 0, sky: col(0xffffff), gnd: col(0xffffff), hI: 0 };
 function lightAt(el) {
   let i = 0; while (i < LKEYS.length - 2 && el > LKEYS[i + 1].e) i++;
@@ -2147,8 +2168,22 @@ const PS = SKYP ? (() => {
   psky = new Sky(); psky.scale.setScalar(30000); psky.renderOrder = -5; psky.frustumCulled = false;
   const m = psky.material, u = m.uniforms;
   u.turbidity.value = +(Q.get("turb") ?? 3.2); u.rayleigh.value = +(Q.get("rayleigh") ?? 1.3); u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.82;
-  u.uK = { value: +(Q.get("skyk") ?? 0.55) }; u.uA = { value: 0 };
-  m.fragmentShader = "uniform float uK, uA;\n" + m.fragmentShader.replace("gl_FragColor = vec4( retColor, 1.0 );", "gl_FragColor = vec4( retColor * uK, uA );");
+  u.uK = { value: +(Q.get("skyk") ?? 0.55) }; u.uA = { value: 0 }; u.uCov = { value: 0 }; u.uCT = { value: new THREE.Vector2() };
+  m.fragmentShader = `uniform float uK, uA, uCov; uniform vec2 uCT;
+    float ch(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float cn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(ch(i), ch(i + vec2(1, 0)), f.x), mix(ch(i + vec2(0, 1)), ch(i + 1.), f.x), f.y); }
+    float cfbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * cn(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= .5; } return s; }
+    ` + m.fragmentShader.replace("gl_FragColor = vec4( retColor, 1.0 );", `
+    { // weather: cloud cover from the Monterey station. 0 = clear .. 1 = overcast (a flat grey lid)
+      vec3 dC = normalize( vWorldPosition - cameraPosition ); float lum = dot( retColor, vec3( .3, .5, .2 ) ), day = clamp( vSunDirection.y * 5. + .25, .12, 1. );
+      retColor = mix( retColor, vec3( lum ) * vec3( .97, 1., 1.04 ), uCov * uCov * .7 );
+      if ( uCov > .003 && dC.y > -.03 ) {
+        vec2 cu = dC.xz / ( max( dC.y, 0. ) + .17 ) * 1.15 + uCT; float n = cfbm( cu ) * .75 + cfbm( cu * 2.7 + 9. ) * .25;
+        float th = mix( .68, .16, uCov ), c = smoothstep( th, th + .2, n ), dens = smoothstep( th, th + .45, n );
+        vec3 lit = mix( vec3( 1., .66, .5 ) * ( .3 + lum ), vec3( 1. ), vSunfade ) * ( .3 + .85 * day );
+        lit *= mix( 1., .58, dens * ( .4 + .6 * uCov ) );                               // thicker cloud: grey underside
+        retColor = mix( retColor, lit, c * smoothstep( -.03, .12, dC.y ) * .96 ); } }
+    gl_FragColor = vec4( retColor * uK, uA );`);
   m.transparent = true; m.depthWrite = false; m.fog = false; m.needsUpdate = true;
   scene.add(psky);
   // the same sky on its own: lights the scene (reflections and soft fill) and is sampled at the horizon for the haze colour
@@ -2167,6 +2202,67 @@ const PS = SKYP ? (() => {
   } };
 })() : null;
 let nightK = NIGHT ? 1 : 0; const _fc = new THREE.Color();
+// ---- WX: Monterey's weather now. cloud 0..1, fog 0..1, rain 0..1, wind = how hard the grass moves (1 = a light breeze)
+const WX = { cloud: 0, fog: 0, rain: 0, wind: 1, tempF: null, text: "" }, WXN = { cloud: 0, fog: 0, rain: 0, wind: 1 };
+const WX_PRESET = { clear: { text: "Clear" }, cloudy: { cloud: 0.5, text: "Partly cloudy" }, overcast: { cloud: 1, text: "Overcast" }, fog: { cloud: 1, fog: 1, wind: 0.5, text: "Fog" },
+  rain: { cloud: 1, rain: 1, wind: 1.7, text: "Rain" }, windy: { cloud: 0.3, wind: 2.5, text: "Windy" } };
+const WX_ON = LIVE && SKYP;
+function readStation(p) {                                              // one NWS observation -> WX
+  const v = (k) => (p[k] && p[k].value != null ? p[k].value : null), txt = p.textDescription || "";
+  const amt = { CLR: 0, SKC: 0, FEW: 0.2, SCT: 0.45, BKN: 0.75, OVC: 1, VV: 1 };
+  let cloud = Math.max(0, ...(p.cloudLayers || []).map((l) => amt[l.amount] ?? 0));
+  if (!(p.cloudLayers || []).length) cloud = /overcast/i.test(txt) ? 1 : /mostly cloudy/i.test(txt) ? 0.75 : /partly/i.test(txt) ? 0.45 : /cloud/i.test(txt) ? 0.6 : 0;
+  const vis = v("visibility"), wet = (p.presentWeather || []).map((w) => `${w.intensity || ""} ${w.weather || ""}`).join(" ") + " " + txt;
+  const fog = /fog/i.test(wet) || (vis != null && vis < 1000) ? 1 : /mist|haze/i.test(wet) || (vis != null && vis < 5000) ? 0.5 : 0;
+  const rain = /rain|drizzle|shower|thunder/i.test(wet) ? (/heavy/i.test(wet) ? 1 : /light|drizzle/i.test(wet) ? 0.45 : 0.7) : 0;
+  const kmh = v("windSpeed"), tc = v("temperature");
+  Object.assign(WX, { cloud: Math.max(cloud, fog, rain ? 0.9 : 0), fog, rain, wind: kmh == null ? 0.7 : THREE.MathUtils.clamp(kmh / 12, 0.35, 2.6), tempF: tc == null ? null : Math.round(tc * 9 / 5 + 32), text: txt });
+}
+async function fetchWeather() {
+  if (!WX_ON) return;
+  if (WX_PRESET[Q.get("wx")]) { Object.assign(WX, { cloud: 0, fog: 0, rain: 0, wind: 1 }, WX_PRESET[Q.get("wx")]); return; }
+  try {
+    const r = await fetch(`https://api.weather.gov/stations/${MRY.station}/observations/latest`, { headers: { Accept: "application/geo+json" } });
+    if (r.ok) readStation((await r.json()).properties);
+  } catch (e) { /* offline: keep the last weather (clear at first) */ }
+  if (Q.get("cloud") != null) WX.cloud = +Q.get("cloud") / 100;
+}
+const T_WX = WX_ON && Q.get("wxlabel") !== "0" ? (() => { const el = document.createElement("div"); el.id = "t-wx";
+  el.style.cssText = "position:fixed;z-index:2;left:max(18px,3vw);top:max(16px,3vh);font:500 11px/1.4 'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#fff;text-shadow:0 1px 8px #0007;pointer-events:none;opacity:0;visibility:hidden";
+  document.body.appendChild(el); return el; })() : null;
+function wxCaption() {
+  if (!T_WX) return;
+  const t = new Intl.DateTimeFormat("en-US", { timeZone: MRY.tz, hour: "numeric", minute: "2-digit" }).format(liveDate());
+  T_WX.textContent = [MRY.name, LIVE_T ? t : null, WX.tempF != null ? `${WX.tempF}\u00b0F` : null, WX.text || null].filter(Boolean).join(" \u00b7 ");
+}
+// rain: streaks falling through a box round her building
+let rainM = null;
+if (WX_ON) {
+  const N = PHONE ? 900 : 2600, pos = new Float32Array(N * 6), sd = new Float32Array(N * 2); let st = 77; const r = () => (st = (st * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < N; i++) { const x = (r() - 0.5) * 120, z = (r() - 0.5) * 120, y = r(), l = 0.5 + r() * 0.5; pos.set([x, y, z, x, y, z], i * 6); sd.set([0, l], i * 2); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("aL", new THREE.BufferAttribute(sd, 1));
+  rainM = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uT: { value: 0 }, uA: { value: 0 }, uW: { value: 1 }, uC: { value: new THREE.Vector3() } },
+    vertexShader: `attribute float aL; uniform float uT, uW; uniform vec3 uC; varying float vF;
+      void main(){ float h = 42.; float y = mod(position.y * h - uT * (26. + 9. * fract(position.x * 7.3)), h); vec3 p = vec3(position.x, y + aL * 1.5, position.z);
+        p.xz += vec2(.9, .42) * (h - p.y) * -.06 * uW; p += uC; vF = aL; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
+    fragmentShader: `uniform float uA; varying float vF; void main(){ gl_FragColor = vec4(vec3(.82, .86, .92), uA * (.25 + .75 * vF)); }` }));
+  rainM.frustumCulled = false; rainM.visible = false; rainM.renderOrder = 5; scene.add(rainM);
+}
+function wxTick(dt) {                                                  // ease towards the station's weather; drift the clouds; fall the rain
+  if (!WX_ON) return;
+  const e = 1 - Math.exp(-dt * 0.9); let moved = 0;
+  for (const k of ["cloud", "fog", "rain", "wind"]) { const d = (WX[k] - WXN[k]) * e; WXN[k] += d; moved += Math.abs(d); }
+  WINDU.value = +(Q.get("wind") ?? 1) * WXN.wind;
+  if (psky) { psky.material.uniforms.uCT.value.x += dt * 0.006 * WXN.wind; psky.material.uniforms.uCT.value.y += dt * 0.0028 * WXN.wind; }
+  if (moved > 2e-4) { lastB = -1; if (Math.abs(WXN.cloud - wxEnvAt) > 0.06 || Math.abs(WXN.fog - wxFogAt) > 0.06) { wxEnvAt = WXN.cloud; wxFogAt = WXN.fog; pskyLastEl = 1e9; } }
+  if (rainM) { const a = WXN.rain * GU.uGM.value; rainM.visible = a > 0.01; rainM.material.uniforms.uA.value = 0.36 * a; rainM.material.uniforms.uT.value += dt; rainM.material.uniforms.uW.value = WXN.wind;
+    rainM.material.uniforms.uC.value.set(bC.x, bBox.min.y, bC.z); }
+}
+let wxEnvAt = 0, wxFogAt = 0; const _fc2 = new THREE.Color();
+if (WX_ON) { fetchWeather().then(wxCaption); wxCaption(); setInterval(() => fetchWeather().then(wxCaption), 10 * 60e3);
+  setInterval(() => {                                                 // the sun keeps moving while the page is open
+    if (LIVE_T) { const el = liveEl(); if (NIGHT) DUSK_EL = THREE.MathUtils.clamp(el, -14, -5); else DAY_EL = Math.max(el, -1); lastB = -1; }
+    wxCaption(); }, 60e3); }
 const tableY = hdr.lvl0 - PL.h;
 let lastB = -1;
 function stage(b) {
@@ -2207,12 +2303,16 @@ function stage(b) {
     if (up) { _sd.y = Math.max(_sd.y, 0.26); _sd.normalize(); } else _sd.copy(MOON_DIR);       // (a very low sun would throw shadows off the shadow map)
     sunL.position.copy(bC).addScaledVector(_sd, 1500);
     sunL.color.copy(DAYLIGHT.sun).lerp(up ? L.sun : NIGHTLIGHT.sun, k);
-    sunL.intensity = THREE.MathUtils.lerp(2.2, up ? L.I : MOON * sm(-1, -9, el), k);
-    hemi.color.copy(DAYLIGHT.sky).lerp(L.sky, k); hemi.groundColor.copy(DAYLIGHT.gnd).lerp(L.gnd, k); hemi.intensity = THREE.MathUtils.lerp(HEMI0, L.hI, k);
+    const cv = WXN.cloud, fg = WXN.fog, dim = (1 - 0.8 * Math.pow(cv, 1.5)) * (1 - 0.6 * fg);     // cloud and fog take the sun away and spread it into the sky's fill
+    sunL.intensity = THREE.MathUtils.lerp(2.2, (up ? L.I : MOON * sm(-1, -9, el)) * dim, k);
+    if (up) sunL.color.lerp(_fc.setScalar(0.9), 0.5 * cv * k);
+    hemi.color.copy(DAYLIGHT.sky).lerp(L.sky, k); hemi.groundColor.copy(DAYLIGHT.gnd).lerp(L.gnd, k); hemi.intensity = THREE.MathUtils.lerp(HEMI0, L.hI * (1 + 1.3 * cv + 0.5 * fg), k);
+    psky.material.uniforms.uCov.value = Math.max(cv, fg);
+    scene.fog.near = THREE.MathUtils.lerp(170, 25, fg * k); scene.fog.far = THREE.MathUtils.lerp(NIGHT ? 700 : 900, 430, fg * k) * (1 - 0.15 * cv * k);
     const dark = sm(-5, -12, el);                                   // the painted night sky (stars) takes over once the sun is well down
     psky.material.uniforms.uA.value = (NIGHT_IN ? sm(0.02, 0.2, kk) : k) * (1 - dark); psky.visible = psky.material.uniforms.uA.value > 0.003;
     if (k > 0.01) PS.update(el);
-    scene.fog.color.copy(STUDIO.hor).lerp(_fc.copy(pskyFog).lerp(PAL.fog, NIGHT ? dark : 0), NIGHT_IN ? sm(0.02, 0.2, kk) : k);
+    scene.fog.color.copy(STUDIO.hor).lerp(_fc.copy(pskyFog).lerp(PAL.fog, NIGHT ? dark : 0).lerp(_fc2.copy(hemi.color).multiplyScalar(NIGHT ? 0.5 + 0.5 * (1 - dark) : 0.92), 0.85 * fg), NIGHT_IN ? sm(0.02, 0.2, kk) : k);
     const on = k > 0.5 && pskyEnv; scene.environment = on ? pskyEnv : ROOM_ENV;
     scene.environmentIntensity = on ? ENV_I * (2 * k - 1) * THREE.MathUtils.lerp(1, 0.5, dark) : ROOM_ENV_I * (1 - 2 * Math.min(k, 0.5));
   }
@@ -2237,7 +2337,7 @@ function tick() {
   const dt = Math.min(clock.getDelta(), 0.1);
   adaptPR(dt);
   if (FOC.hubPos) { camera.position.copy(FOC.hubPos); FOC.hubPos = null; }   // the focus move is drawn on top of the hub pose
-  U.uTime.value += dt; resin.material.uniforms.uTime.value = U.uTime.value; GU.uTimeG.value = U.uTime.value;
+  U.uTime.value += dt; resin.material.uniforms.uTime.value = U.uTime.value; GU.uTimeG.value = U.uTime.value; wxTick(dt);
   look.lerp(lookT, 1 - Math.exp(-dt * 2.5));
   let hubE = 1;
   if (SCROLL) {
@@ -2254,6 +2354,7 @@ function tick() {
   }
   right.set(1, 0, 0).applyQuaternion(BASE_Q);
   const pe = hubE * (1 - 0.8 * easeF(FOC.f));
+  if (T_WX) { const o = (hubE * 0.85).toFixed(2); if (T_WX.style.opacity !== o) { T_WX.style.opacity = o; T_WX.style.visibility = +o > 0.01 ? "visible" : "hidden"; } }   // the Monterey caption arrives with the world
   qa.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -look.x * 0.021 * pe); qb.setFromAxisAngle(right, look.y * 0.01 * pe);
   camera.quaternion.copy(BASE_Q).premultiply(qb).premultiply(qa);
   HUB_E = hubE;
