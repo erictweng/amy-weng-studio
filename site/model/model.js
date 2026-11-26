@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-87";
-import { buildTree } from "./forest.js?v=c2-87";
-import { cragGeo } from "./crag.js?v=c2-87";
-import { slabGeo } from "./ledge.js?v=c2-87";
-import { buildCottage } from "./cottage.js?v=c2-87";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-87";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-87";
+import { BUILD, pickType } from "./trees.js?v=c2-88";
+import { buildTree } from "./forest.js?v=c2-88";
+import { cragGeo } from "./crag.js?v=c2-88";
+import { slabGeo } from "./ledge.js?v=c2-88";
+import { buildCottage } from "./cottage.js?v=c2-88";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-88";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-88";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-87";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-88";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -1311,8 +1311,32 @@ if (HJ) {
   }
 }
 // shadows around the building / near ground
-const R = 320;
-Object.assign(sunL.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 3000 });
+// Flat layout: only her building casts a shadow, so the map covers 150 m instead of 640 m (4 cm texels instead of 16 cm), and
+// the sun's shadow is PCSS (percentage-closer soft shadows): crisp where a wall meets the ground, wider and softer the further the
+// shadow falls from what casts it. ?shadows=pcf = the old even blur; ?sunsize=<deg> (2.6) = how soft.
+const R = FLAT ? 75 : 320, SH_NEAR = FLAT ? 1300 : 1, SH_FAR = FLAT ? 1700 : 3000;
+const PCSS = FLAT && Q.get("shadows") !== "pcf";
+Object.assign(sunL.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: SH_NEAR, far: SH_FAR });
+if (PCSS) {
+  const K = ((SH_FAR - SH_NEAR) * Math.tan(THREE.MathUtils.degToRad(+(Q.get("sunsize") ?? 2.6))) / (2 * R)).toFixed(5);
+  const NB = PHONE ? 8 : 12, NF = PHONE ? 12 : 20;
+  const chunk = THREE.ShaderChunk.shadowmap_pars_fragment, at = "float getShadow(", br = "#elif defined( SHADOWMAP_TYPE_PCF_SOFT )";
+  if (chunk.includes(at) && chunk.includes(br)) THREE.ShaderChunk.shadowmap_pars_fragment = chunk.replace(at, `
+	vec2 pcssDisk( float i, float n, float a ) { float r = sqrt( ( i + .5 ) / n ), t = i * 2.39996 + a; return r * vec2( cos( t ), sin( t ) ); }
+	float pcssShadow( sampler2D shadowMap, vec2 mapSize, vec3 c ) {
+		float a = 6.2832 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) );   // interleaved gradient noise turns the sample disk per pixel
+		float sum = 0., cnt = 0.;
+		for ( int i = 0; i < ${NB}; i ++ ) {                               // 1) how far away is whatever blocks the sun here?
+			float d = unpackRGBAToDepth( texture2D( shadowMap, c.xy + pcssDisk( float( i ), ${NB}., a ) * .012 ) );
+			if ( d < c.z ) { sum += d; cnt += 1.; } }
+		if ( cnt < .5 ) return 1.;
+		float pen = clamp( ( c.z - sum / cnt ) * ${K}, 1.2 / mapSize.x, .02 );                                     // 2) penumbra grows with that distance
+		float lit = 0.;
+		for ( int i = 0; i < ${NF}; i ++ ) lit += step( c.z, unpackRGBAToDepth( texture2D( shadowMap, c.xy + pcssDisk( float( i ), ${NF}., a ) * pen ) ) );
+		return lit / ${NF}.; }
+	` + at).replace(br, "#elif defined( SHADOWMAP_TYPE_PCF_SOFT )\n\t\t\tshadow = pcssShadow( shadowMap, shadowMapSize, shadowCoord.xyz );\n\t\t#elif defined( SHADOWMAP_NEVER )");
+  else console.warn("PCSS: shadow chunk changed, keeping PCF");
+}
 sunL.shadow.camera.updateProjectionMatrix();
 sunL.target.position.copy(bC); sunL.position.copy(bC).addScaledVector(NIGHT ? new THREE.Vector3(-0.4, 0.8, 0.45).normalize() : SUN, 1500);
 
@@ -1877,6 +1901,7 @@ function placeProps(b) {
 // ---- flat layout: one dirt plain to the horizon (Poly Haven dry_ground_rocks, CC0: assets/tex/dirt.jpg + dirt_n.jpg), level with
 // the foot of her building. It starts as the white studio table and turns to dirt as you scroll.
 let dirt = null; const FLAT_HIDE = [];
+const GSUN = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color(1, 1, 1) } };   // the sun as the grass sees it (set in stage())
 if (FLAT) {
   const dt = lookTex("dirt.jpg"), dn = lookTex("dirt_n.jpg"); dn.colorSpace = THREE.NoColorSpace;
   const m = new THREE.MeshStandardMaterial({ map: dt, normalMap: dn, roughness: 1, metalness: 0 });
@@ -1965,7 +1990,7 @@ if (FLAT) {
           diffuseColor.rgb = mix(uBase, mix(ycol, gcol * .9, ${CLR > 0 ? (SLAB ? "smoothstep(-.03, .05, yd)" : "smoothstep(-.6, .9, yd)") : "1."}), uGM);`);
     };
     gm.customProgramCacheKey = () => "grassground" + CLR + YARD;
-    const NB = +(Q.get("blades") ?? (PHONE ? 40000 : 150000));
+    const NB = +(Q.get("blades") ?? (PHONE ? 40000 : 150000)), GTR = +(Q.get("grasslight") ?? 1);   // ?grasslight=<0..2>: light through the blades
     if (NB > 0) {
       // one tuft = 3 tapered blades (base, mid, tip), 1 m tall as modelled; instanced with (x, z, turn, height)
       const pos = [], uv = [], idx = [];
@@ -1992,8 +2017,8 @@ if (FLAT) {
       g.setAttribute("aI", new THREE.InstancedBufferAttribute(I, 4)); g.instanceCount = NB;
       const bm = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide });
       bm.onBeforeCompile = (sh) => {
-        Object.assign(sh.uniforms, GUu, { uBld: { value: new THREE.Vector2(bC.x, bC.z) } });
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aI; uniform float uTimeG; uniform vec2 uBld; varying vec3 vBc;" + GRASS_GLSL("2."))
+        Object.assign(sh.uniforms, GUu, { uBld: { value: new THREE.Vector2(bC.x, bC.z) }, uSunD: GSUN.dir, uSunC: GSUN.col });
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aI; uniform float uTimeG; uniform vec2 uBld; uniform vec3 uSunD; varying vec3 vBc; varying vec3 vTr;" + GRASS_GLSL("2."))
           .replace("#include <begin_vertex>", `
             float dB = length(aI.xy - uBld);
             float grow = smoothstep(0., 1., clamp(uGM * 1.5 - dB / ${RF.toFixed(1)} * .5, 0., 1.)) * (1. - smoothstep(${(RF * 0.8).toFixed(1)}, ${RF.toFixed(1)}, dB));   // sprouts outwards from her building as the world arrives
@@ -2005,10 +2030,16 @@ if (FLAT) {
             float bend = uv.y * uv.y * hgt * (.1 * swell + .5 * (gust - .35)) * WIND;
             transformed.xz += vec2(.9, .42) * bend; transformed.y -= abs(bend) * .25;
             transformed.xz += aI.xy;
-            vBc = grassCol(aI.xy) * mix(.62, 1.22, uv.y) * mix(vec3(1.), vec3(1.1, 1.08, .86), uv.y * .6) * (.9 + .2 * fract(aI.z * 7.13)) * (1. + .22 * smoothstep(.55, .9, gust) * uv.y);`
+            vBc = grassCol(aI.xy) * mix(.62, 1.22, uv.y) * mix(vec3(1.), vec3(1.1, 1.08, .86), uv.y * .6) * (.9 + .2 * fract(aI.z * 7.13)) * (1. + .22 * smoothstep(.55, .9, gust) * uv.y);
+            // light through the blades (Eric #10): looking towards the sun the thin tips glow a warm yellow-green; looking away, tips facing the sun catch a little sheen
+            vec3 wP = vec3(transformed.x, transformed.y + ${(0).toFixed(1)}, transformed.z), tV = normalize(cameraPosition - wP);
+            float back = pow(max(dot(-tV, uSunD) * .5 + .5, 0.), 3.), tipw = uv.y * uv.y;
+            float sheen = pow(max(dot(normalize(tV + uSunD), normalize(vec3(.9 * bend, 1., .42 * bend))), 0.), 24.);
+            vTr = vBc * vec3(1.25, 1.2, .55) * back * tipw * ${(1.1 * GTR).toFixed(3)} + vec3(1., .98, .9) * sheen * tipw * ${(0.1 * GTR).toFixed(3)};`
             .replace("BLADE_H", (+(Q.get("bladeh") ?? 1.6)).toFixed(3)).replace("WIND", (+(Q.get("wind") ?? 1)).toFixed(3)));
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vBc; uniform float uGM; uniform vec3 uBase;")
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vBc; varying vec3 vTr; uniform float uGM; uniform vec3 uBase, uSunC;")
           .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(uBase, vBc, uGM);")
+          .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vTr * uSunC * uGM;")
           .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mat3(viewMatrix) * vec3(0., 1., 0.));");   // lit like the ground it grows from (no dark backs)
       };
       bm.customProgramCacheKey = () => "blades" + CLR + YARD;
@@ -2114,6 +2145,7 @@ function stage(b) {
     if (!Q.get("exp")) renderer.toneMappingExposure = THREE.MathUtils.lerp(REAL ? 0.86 : 1, 1, kk);
     if (FX) { FX.ao.blendIntensity = THREE.MathUtils.lerp(0.75, 0.5, kk); FX.paint.uniforms.uNight.value = kk; }
   }
+  GSUN.dir.value.copy(sunL.position).sub(sunL.target.position).normalize(); GSUN.col.value.copy(sunL.color).multiplyScalar(sunL.intensity / 3.4);
   for (const l of upLights) l.intensity = 40 * UPL * sm(0.6, 1, kk);   // the ground lights come on last
   BU.uBounce.value = k * (NIGHT ? THREE.MathUtils.lerp(1, 0.1, kk) : 1);
   if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NIGHT ? 0 : k * (SKY_MODE === "photo" ? 1 : CLOUDS); }
