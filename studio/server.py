@@ -27,6 +27,8 @@ STAGE = Path(os.path.expanduser(CFG["stage_dir"]))
 SCOPE = CFG.get("scope", "site/model/")
 ALLOWED = set(CFG.get("allowed_logins", []))
 CLAUDE = shutil.which("claude") or "/opt/homebrew/bin/claude"
+MODEL = CFG.get("model", "")                       # Claude Code model alias for the agent (e.g. "opus"); "" = Claude Code's default
+PUBLISH = CFG.get("publish", False)                # after Keep / Revert, publish the page to Vercel (studio/publish.sh)
 STATE_F = HERE / ".state.json"
 TOKEN_F = HERE / ".token"
 if not TOKEN_F.exists():
@@ -188,6 +190,7 @@ def run_agent(prompt, images=()):
                 "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep", "MultiEdit",
                 "--disallowedTools", "Bash", "WebFetch", "WebSearch", "Task", "NotebookEdit",
                 "--append-system-prompt", SYSTEM]
+        if MODEL: args += ["--model", MODEL]
         args += ["--add-dir", str(UPLOADS)]
         if S["session"]: args += ["--resume", S["session"]]
         cwd = STAGE / SCOPE
@@ -270,6 +273,26 @@ def keep(message):
         S["history"].append({"sha": sha, "title": title, "t": time.time(), "files": [f["path"] for f in pend["files"]]})
         S["session"] = None
     emit("kept", sha=sha, title=title)
+    publish()
+
+
+PUB_LOCK = threading.Lock()
+def publish():
+    """Push the live page to the public Vercel site (in the background; a failure never blocks the studio)."""
+    if not PUBLISH: return
+    def run():
+        with PUB_LOCK:
+            try:
+                r = subprocess.run(["/bin/bash", str(HERE / "publish.sh")], capture_output=True, text=True, timeout=600)
+                out = (r.stdout or "").strip().splitlines()
+                url = next((l.split(" ", 1)[1] for l in out if l.startswith("PUBLISHED ")), None)
+                if url: emit("status", text="Published to the public site: " + CFG.get("public_url", url))
+                elif r.returncode == 3: emit("warn", text="Saved, but not published: Vercel isn't logged in on the Mac mini yet (ask Eric).")
+                else: emit("warn", text="Saved, but publishing to the public site failed (ask Eric): " + " ".join(out[-2:])[:200])
+            except Exception as e:
+                emit("warn", text="Saved, but publishing to the public site failed (ask Eric): " + str(e)[:200])
+    emit("status", text="Publishing to the public site…")
+    threading.Thread(target=run, daemon=True).start()
 
 
 def undo():
@@ -291,6 +314,7 @@ def revert(sha):
         for h in S["history"]:
             if h["sha"] == sha: h["reverted_by"] = new
     emit("reverted", sha=sha, by=new)
+    publish()
 
 
 # ------------------------------------------------------------------ HTTP
@@ -326,7 +350,7 @@ class Studio(Static):
 
     def deny(self):
         self.send_response(403); self.send_header("Content-Type", "text/plain"); self.end_headers()
-        self.wfile.write(b"Not allowed. The studio only opens for Eric's tailnet login.\n")
+        self.wfile.write(b"Not allowed. The studio only opens for the Tailscale logins Eric has allowed.\n")
 
     def json(self, obj, code=200):
         b = json.dumps(obj).encode()
