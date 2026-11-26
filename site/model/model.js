@@ -7,17 +7,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-92";
-import { buildTree } from "./forest.js?v=c2-92";
-import { cragGeo } from "./crag.js?v=c2-92";
-import { slabGeo } from "./ledge.js?v=c2-92";
-import { buildCottage } from "./cottage.js?v=c2-92";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-92";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-92";
-import { Sky } from "./lib/Sky.js?v=c2-92";
+import { BUILD, pickType } from "./trees.js?v=c2-93";
+import { buildTree } from "./forest.js?v=c2-93";
+import { cragGeo } from "./crag.js?v=c2-93";
+import { slabGeo } from "./ledge.js?v=c2-93";
+import { buildCottage } from "./cottage.js?v=c2-93";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-93";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-93";
+import { Sky } from "./lib/Sky.js?v=c2-93";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-92";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-93";                                     // bump when an asset file changes (the local server sends no cache headers)
 // ---- Live Monterey, CA (Eric: "Sync the weather and time of day with Monterey CA"). Time of day needs no service: the sun's height over
 // Monterey is computed from the clock and drives the physical sky (see SKYP). Weather comes from the US National Weather Service's
 // station at Monterey airport (see WX). ?live=0 = the fixed daytime look; ?time=<0..24, Monterey clock> previews a time; ?night forces night;
@@ -35,7 +35,7 @@ function sunElevation(date, lat, lon) {                               // degrees
 const mryParts = (date) => Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: MRY.tz, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(date).map((p) => [p.type, p.value]));
 const mryHour = (date) => +mryParts(date).hour + +mryParts(date).minute / 60;
 // ?timelapse=<hours per second> runs the clock fast (to watch the shadows swing and the lamps come on)
-const TLAPSE = +(Q.get("timelapse") ?? 0), T_LOAD = Date.now(), T_OFF = Q.get("time") != null ? (+Q.get("time") - mryHour(new Date())) * 3600e3 : 0;
+let TLAPSE = +(Q.get("timelapse") ?? 0), T_LOAD = Date.now(), T_OFF = Q.get("time") != null ? (+Q.get("time") - mryHour(new Date())) * 3600e3 : 0;
 const liveDate = () => new Date(Date.now() + T_OFF + (Date.now() - T_LOAD) * TLAPSE * 3600);
 const LIVE = Q.get("live") !== "0" && (Q.get("layout") || "flat") === "flat" && (Q.get("sky") || "phys") === "phys" && !Q.has("look");
 const LIVE_T = LIVE && !Q.has("night") && Q.get("sunel") == null;      // the clock sets the sun
@@ -2251,8 +2251,9 @@ function readStation(p) {                                              // one NW
   const kmh = v("windSpeed"), tc = v("temperature");
   Object.assign(WX, { cloud: Math.max(cloud, fog, rain ? 0.9 : 0), fog, rain, wind: kmh == null ? 0.7 : THREE.MathUtils.clamp(kmh / 12, 0.35, 2.6), tempF: tc == null ? null : Math.round(tc * 9 / 5 + 32), text: txt });
 }
+let WXM = false;                                                      // the weather sliders are in charge (not the station)
 async function fetchWeather() {
-  if (!WX_ON) return;
+  if (!WX_ON || WXM) return;
   if (WX_PRESET[Q.get("wx")]) { Object.assign(WX, { cloud: 0, fog: 0, rain: 0, wind: 1 }, WX_PRESET[Q.get("wx")]); return; }
   try {
     const r = await fetch(`https://api.weather.gov/stations/${MRY.station}/observations/latest`, { headers: { Accept: "application/geo+json" } });
@@ -2266,8 +2267,62 @@ const T_WX = WX_ON && Q.get("wxlabel") !== "0" ? (() => { const el = document.cr
 function wxCaption() {
   if (!T_WX) return;
   const t = new Intl.DateTimeFormat("en-US", { timeZone: MRY.tz, hour: "numeric", minute: "2-digit" }).format(liveDate());
-  T_WX.textContent = [MRY.name, LIVE_T ? t : null, WX.tempF != null ? `${WX.tempF}\u00b0F` : null, WX.text || null].filter(Boolean).join(" \u00b7 ");
+  T_WX.textContent = [MRY.name, LIVE_T ? t : null, WX.tempF != null && !WXM ? `${WX.tempF}\u00b0F` : null, WX.text || null].filter(Boolean).join(" \u00b7 ");
 }
+// ---- Eric: "Add a slider to control the time and the weather so I can see it". A small panel (bottom-left, with the world): a time slider
+// over Monterey's 24 hours, a button that plays the day fast, and sliders for clouds, fog, rain and wind. "Live" hands each back to the real
+// clock / the real station. ?controls=0 hides it.
+const PANEL = WX_ON && Q.get("controls") !== "0" ? (() => {
+  const el = document.createElement("div"); el.id = "wx-panel";
+  const st = document.createElement("style"); st.textContent = `
+    #wx-panel { position: fixed; z-index: 3; left: max(14px, 3vw); bottom: max(34px, 4vh); width: 252px; padding: 10px 12px 12px; border-radius: 12px; background: #14161ccc; color: #fff;
+      font: 500 11px/1.3 'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 6px 24px #0005; opacity: 0; visibility: hidden; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+    #wx-panel.min .body { display: none; } #wx-panel.min { width: auto; padding: 7px 10px; }
+    #wx-panel .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; letter-spacing: .16em; text-transform: uppercase; cursor: pointer; }
+    #wx-panel .body { margin-top: 8px; } #wx-panel .row { display: grid; grid-template-columns: 46px 1fr 58px; align-items: center; gap: 8px; height: 26px; }
+    #wx-panel .row span:last-child { text-align: right; font-variant-numeric: tabular-nums; opacity: .85; }
+    #wx-panel input[type=range] { width: 100%; margin: 0; accent-color: #f2c078; height: 22px; }
+    #wx-panel .bar { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 6px; }
+    #wx-panel button { font: inherit; color: #fff; background: #ffffff1f; border: 0; border-radius: 999px; padding: 4px 9px; cursor: pointer; }
+    #wx-panel button.on { background: #f2c078; color: #1b1b1b; } #wx-panel hr { border: 0; border-top: 1px solid #ffffff26; margin: 7px 0 5px; }
+    #wx-panel .off { opacity: .4; pointer-events: none; }
+    @media (max-width: 520px) { #wx-panel { left: 10px; right: 10px; width: auto; bottom: 30px; } }`;
+  document.head.appendChild(st);
+  el.innerHTML = `<div class="head"><span>Time &amp; weather</span><span class="tog">\u2013</span></div><div class="body">
+    <div class="row${LIVE_T ? "" : " off"}"><span>Time</span><input type="range" data-k="time" min="0" max="24" step="0.05"><span data-v="time"></span></div>
+    <div class="bar${LIVE_T ? "" : " off"}"><button data-a="tlive" class="on">Live</button><button data-a="play">\u25b6 Play day</button></div><hr>
+    <div class="row"><span>Clouds</span><input type="range" data-k="cloud" min="0" max="1" step="0.01"><span data-v="cloud"></span></div>
+    <div class="row"><span>Fog</span><input type="range" data-k="fog" min="0" max="1" step="0.01"><span data-v="fog"></span></div>
+    <div class="row"><span>Rain</span><input type="range" data-k="rain" min="0" max="1" step="0.01"><span data-v="rain"></span></div>
+    <div class="row"><span>Wind</span><input type="range" data-k="wind" min="0.35" max="2.6" step="0.01"><span data-v="wind"></span></div>
+    <div class="bar"><button data-a="wlive" class="on">Live</button>${Object.keys(WX_PRESET).map((k) => `<button data-p="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join("")}</div></div>`;
+  document.body.appendChild(el);
+  const q = (x) => el.querySelector(x), inp = (k) => q(`input[data-k=${k}]`), out = (k) => q(`[data-v=${k}]`);
+  const hourNow = () => mryHour(liveDate()), fmtT = () => new Intl.DateTimeFormat("en-US", { timeZone: MRY.tz, hour: "numeric", minute: "2-digit" }).format(liveDate());
+  const setLapse = (v) => { T_OFF += (Date.now() - T_LOAD) * TLAPSE * 3600; T_LOAD = Date.now(); TLAPSE = v; q("[data-a=play]").classList.toggle("on", v > 0); q("[data-a=play]").textContent = v > 0 ? "\u275a\u275a Pause" : "\u25b6 Play day"; };
+  const wxText = () => (WX.rain > 0.05 ? (WX.rain > 0.75 ? "Heavy rain" : WX.rain < 0.5 ? "Light rain" : "Rain") : WX.fog > 0.6 ? "Fog" : WX.fog > 0.2 ? "Mist" : WX.cloud > 0.85 ? "Overcast" : WX.cloud > 0.6 ? "Mostly cloudy" : WX.cloud > 0.3 ? "Partly cloudy" : WX.cloud > 0.1 ? "Mostly clear" : "Clear") + (WX.wind > 1.9 ? ", windy" : "");
+  const sync = () => {                                               // show what the scene is using
+    if (document.activeElement !== inp("time")) inp("time").value = hourNow(); out("time").textContent = fmtT();
+    for (const k of ["cloud", "fog", "rain"]) { if (document.activeElement !== inp(k)) inp(k).value = WX[k]; out(k).textContent = Math.round(WX[k] * 100) + "%"; }
+    if (document.activeElement !== inp("wind")) inp("wind").value = WX.wind; out("wind").textContent = Math.round(WX.wind * 12 / 1.609) + " mph";
+    q("[data-a=wlive]").classList.toggle("on", !WXM); q("[data-a=tlive]").classList.toggle("on", T_OFF === 0 && !TLAPSE);
+  };
+  el.addEventListener("input", (e) => { const k = e.target.dataset.k, v = +e.target.value; if (!k) return;
+    if (k === "time") { if (TLAPSE) setLapse(0); T_OFF = (v - mryHour(new Date())) * 3600e3; T_LOAD = Date.now(); liveSun(); }
+    else { WXM = true; WX[k] = v; if (k === "rain" && v > 0.05) WX.cloud = Math.max(WX.cloud, 0.9); WX.text = wxText(); }
+    sync(); wxCaption(); });
+  el.addEventListener("click", (e) => { const d = e.target.dataset || {};
+    if (e.target.closest(".head")) { el.classList.toggle("min"); q(".tog").textContent = el.classList.contains("min") ? "+" : "\u2013"; return; }
+    if (d.a === "tlive") { setLapse(0); T_OFF = 0; liveSun(); }
+    else if (d.a === "play") { setLapse(TLAPSE ? 0 : +(Q.get("playspeed") ?? 1.5)); }
+    else if (d.a === "wlive") { WXM = false; fetchWeather().then(() => { sync(); wxCaption(); }); }
+    else if (d.p) { WXM = true; Object.assign(WX, { cloud: 0, fog: 0, rain: 0, wind: 1 }, WX_PRESET[d.p]); }
+    else return;
+    sync(); wxCaption(); });
+  for (const t of ["pointerdown", "pointerup", "wheel", "touchstart"]) el.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+  if (PHONE) { el.classList.add("min"); q(".tog").textContent = "+"; }
+  return { el, sync };
+})() : null;
 // rain: streaks falling through a box round her building
 let rainM = null;
 if (WX_ON) {
@@ -2284,8 +2339,8 @@ if (WX_ON) {
 let tlCap = 0;
 function wxTick(dt) {                                                  // ease towards the station's weather; drift the clouds; fall the rain
   if (!WX_ON) return;
-  if (TLAPSE) { liveSun(); if ((tlCap += dt) > 0.25) { tlCap = 0; wxCaption(); } }
-  const e = 1 - Math.exp(-dt * 0.9); let moved = 0;
+  if (TLAPSE) { liveSun(); if ((tlCap += dt) > 0.25) { tlCap = 0; wxCaption(); if (PANEL) PANEL.sync(); } }
+  const e = 1 - Math.exp(-dt * (WXM ? 3.5 : 0.9)); let moved = 0;
   for (const k of ["cloud", "fog", "rain", "wind"]) { const d = (WX[k] - WXN[k]) * e; WXN[k] += d; moved += Math.abs(d); }
   WINDU.value = +(Q.get("wind") ?? 1) * WXN.wind; WETU.value = sm(0, 0.35, WXN.rain);
   if (psky) { psky.material.uniforms.uCT.value.x += dt * 0.006 * WXN.wind; psky.material.uniforms.uCT.value.y += dt * 0.0028 * WXN.wind; }
@@ -2294,9 +2349,10 @@ function wxTick(dt) {                                                  // ease t
     rainM.material.uniforms.uC.value.set(bC.x, bBox.min.y, bC.z); }
 }
 let wxEnvAt = 0, wxFogAt = 0; const _fc2 = new THREE.Color();
-if (WX_ON) { fetchWeather().then(wxCaption); wxCaption(); setInterval(() => fetchWeather().then(wxCaption), 10 * 60e3);
+const wxShow = () => { wxCaption(); if (PANEL) PANEL.sync(); };
+if (WX_ON) { fetchWeather().then(wxShow); wxShow(); setInterval(() => fetchWeather().then(wxShow), 10 * 60e3);
   setInterval(() => {                                                 // the sun keeps moving while the page is open
-    liveSun(); wxCaption(); }, 60e3); }
+    liveSun(); wxShow(); }, 60e3); }
 const tableY = hdr.lvl0 - PL.h;
 let lastB = -1;
 function stage(b) {
@@ -2391,6 +2447,7 @@ function tick() {
   right.set(1, 0, 0).applyQuaternion(BASE_Q);
   const pe = hubE * (1 - 0.8 * easeF(FOC.f));
   if (T_WX) { const o = (hubE * 0.85).toFixed(2); if (T_WX.style.opacity !== o) { T_WX.style.opacity = o; T_WX.style.visibility = +o > 0.01 ? "visible" : "hidden"; } }   // the Monterey caption arrives with the world
+  if (PANEL) { const o = hubE.toFixed(2); if (PANEL.el.style.opacity !== o) { PANEL.el.style.opacity = o; PANEL.el.style.visibility = +o > 0.5 ? "visible" : "hidden"; } }
   qa.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -look.x * 0.021 * pe); qb.setFromAxisAngle(right, look.y * 0.01 * pe);
   camera.quaternion.copy(BASE_Q).premultiply(qb).premultiply(qa);
   HUB_E = hubE;
