@@ -7,17 +7,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-93";
-import { buildTree } from "./forest.js?v=c2-93";
-import { cragGeo } from "./crag.js?v=c2-93";
-import { slabGeo } from "./ledge.js?v=c2-93";
-import { buildCottage } from "./cottage.js?v=c2-93";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-93";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-93";
-import { Sky } from "./lib/Sky.js?v=c2-93";
+import { BUILD, pickType } from "./trees.js?v=c2-94";
+import { buildTree } from "./forest.js?v=c2-94";
+import { cragGeo } from "./crag.js?v=c2-94";
+import { slabGeo } from "./ledge.js?v=c2-94";
+import { buildCottage } from "./cottage.js?v=c2-94";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-94";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-94";
+import { Sky } from "./lib/Sky.js?v=c2-94";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-93";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-94";                                     // bump when an asset file changes (the local server sends no cache headers)
 // ---- Live Monterey, CA (Eric: "Sync the weather and time of day with Monterey CA"). Time of day needs no service: the sun's height over
 // Monterey is computed from the clock and drives the physical sky (see SKYP). Weather comes from the US National Weather Service's
 // station at Monterey airport (see WX). ?live=0 = the fixed daytime look; ?time=<0..24, Monterey clock> previews a time; ?night forces night;
@@ -1941,7 +1941,7 @@ function placeProps(b) {
 // ---- flat layout: one dirt plain to the horizon (Poly Haven dry_ground_rocks, CC0: assets/tex/dirt.jpg + dirt_n.jpg), level with
 // the foot of her building. It starts as the white studio table and turns to dirt as you scroll.
 let dirt = null; const FLAT_HIDE = [];
-const WINDU = { value: 1 }, WETU = { value: 0 };                     // weather: wind in the grass; how wet the ground is (rain)                                          // how hard the wind blows the grass (weather)
+const WINDU = { value: 1 }, WETU = { value: 0 }, WINDT = { value: 0 };                     // weather: wind in the grass; how wet the ground is (rain)                                          // how hard the wind blows the grass (weather)
 const GSUN = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color(1, 1, 1) } };   // the sun as the grass sees it (set in stage())
 if (FLAT) {
   const dt = lookTex("dirt.jpg"), dn = lookTex("dirt_n.jpg"); dn.colorSpace = THREE.NoColorSpace;
@@ -2066,8 +2066,8 @@ if (FLAT) {
       g.setAttribute("aI", new THREE.InstancedBufferAttribute(I, 4)); g.instanceCount = NB;
       const bm = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide });
       bm.onBeforeCompile = (sh) => {
-        Object.assign(sh.uniforms, GUu, { uBld: { value: new THREE.Vector2(bC.x, bC.z) }, uSunD: GSUN.dir, uSunC: GSUN.col, uWind: WINDU, uWet: WETU });
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aI; uniform float uTimeG; uniform vec2 uBld; uniform vec3 uSunD; uniform float uWind; varying vec3 vBc; varying vec3 vTr;" + GRASS_GLSL("2."))
+        Object.assign(sh.uniforms, GUu, { uBld: { value: new THREE.Vector2(bC.x, bC.z) }, uSunD: GSUN.dir, uSunC: GSUN.col, uWind: WINDU, uWet: WETU, uWindT: WINDT });
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aI; uniform float uTimeG; uniform vec2 uBld; uniform vec3 uSunD; uniform float uWind, uWindT; varying vec3 vBc; varying vec3 vTr;" + GRASS_GLSL("2."))
           .replace("#include <begin_vertex>", `
             float dB = length(aI.xy - uBld);
             float grow = smoothstep(0., 1., clamp(uGM * 1.5 - dB / ${RF.toFixed(1)} * .5, 0., 1.)) * (1. - smoothstep(${(RF * 0.8).toFixed(1)}, ${RF.toFixed(1)}, dB));   // sprouts outwards from her building as the world arrives
@@ -2075,11 +2075,12 @@ if (FLAT) {
             float ca = cos(aI.z * 6.2832), sa = sin(aI.z * 6.2832), hgt = aI.w * grow * BLADE_H;
             vec3 transformed = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * vec3(hgt * 1.5, hgt, hgt * 1.5);
             // wind: a slow swell plus gusts rolling across the field; blades bend more towards the tip
-            float gust = gdn(aI.xy * .035 + uTimeG * vec2(.22, .09) * (.5 + .5 * uWind)), swell = sin(uTimeG * 1.4 + aI.x * .11 + aI.y * .07 + aI.z * 3.);
-            float bend = uv.y * uv.y * hgt * (.1 * swell + .5 * (gust - .35)) * WIND;
+            float gust = gdn(aI.xy * .035 - uWindT * vec2(.22, .1)), swell = sin(uTimeG * 1.4 + aI.x * .11 + aI.y * .07 + aI.z * 3.);   // gust bands roll downwind
+            float hard = smoothstep(1., 2.2, uWind), flut = sin(uTimeG * (7. + 5. * fract(aI.z * 3.3)) + aI.z * 40.) * .1 * hard;   // strong wind: the blades flutter
+            float bend = uv.y * uv.y * hgt * (.1 * swell + .5 * (gust - .35) + .16 * hard + flut) * WIND;
             transformed.xz += vec2(.9, .42) * bend; transformed.y -= abs(bend) * .25;
             transformed.xz += aI.xy;
-            vBc = grassCol(aI.xy) * mix(.62, 1.22, uv.y) * mix(vec3(1.), vec3(1.1, 1.08, .86), uv.y * .6) * (.9 + .2 * fract(aI.z * 7.13)) * (1. + .22 * smoothstep(.55, .9, gust) * uv.y);
+            vBc = grassCol(aI.xy) * mix(.62, 1.22, uv.y) * mix(vec3(1.), vec3(1.1, 1.08, .86), uv.y * .6) * (.9 + .2 * fract(aI.z * 7.13)) * (1. + min(.2 + .12 * uWind, .5) * smoothstep(.5, .85, gust) * uv.y);
             // light through the blades (Eric #10): looking towards the sun the thin tips glow a warm yellow-green; looking away, tips facing the sun catch a little sheen
             vec3 wP = vec3(transformed.x, transformed.y + ${(0).toFixed(1)}, transformed.z), tV = normalize(cameraPosition - wP);
             float back = pow(max(dot(-tV, uSunD) * .5 + .5, 0.), 3.), tipw = uv.y * uv.y;
@@ -2324,29 +2325,78 @@ const PANEL = WX_ON && Q.get("controls") !== "0" ? (() => {
   return { el, sync };
 })() : null;
 // rain: streaks falling through a box round her building
-let rainM = null;
-if (WX_ON) {
-  const N = PHONE ? 1200 : 4200, pos = new Float32Array(N * 6), sd = new Float32Array(N * 2); let st = 77; const r = () => (st = (st * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < N; i++) { const x = (r() - 0.5) * 120, z = (r() - 0.5) * 120, y = r(), l = 0.5 + r() * 0.5; pos.set([x, y, z, x, y, z], i * 6); sd.set([0, l], i * 2); }
-  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("aL", new THREE.BufferAttribute(sd, 1));
-  rainM = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uT: { value: 0 }, uA: { value: 0 }, uW: { value: 1 }, uL: { value: 1 }, uC: { value: new THREE.Vector3() } },
-    vertexShader: `attribute float aL; uniform float uT, uW; uniform vec3 uC; varying float vF;
-      void main(){ float h = 42.; float y = mod(position.y * h - uT * (26. + 9. * fract(position.x * 7.3)), h); vec3 p = vec3(position.x, y + aL * 2.6, position.z);
-        p.xz += vec2(.9, .42) * (h - p.y) * -.06 * uW; p += uC; vF = aL; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
-    fragmentShader: `uniform float uA, uL; varying float vF; void main(){ gl_FragColor = vec4(vec3(.82, .86, .92) * uL, uA * (.25 + .75 * vF)); }` }));
-  rainM.frustumCulled = false; rainM.visible = false; rainM.renderOrder = 5; scene.add(rainM);
+// Eric: "There's no rain animation, add the rain animation and wind animation". The first rain was 1-pixel GL lines in a box round the
+// building: next to nothing on a Retina screen. Now: real streak quads (always at least ~1.3 px wide) in two volumes, one that travels with
+// the camera (close, big, fast drops across the whole picture) and one round her building (depth). The wind slants them and gusts sweep
+// through. Wind itself shows as the grass rolling downwind and, when it blows hard, pale wind streaks curling across the field (?windlines=0).
+const WDIR = new THREE.Vector2(0.9, 0.42).normalize();
+let rainM = null, rainF = null, windM = null;
+function rainMesh(N, box, seed) {
+  const pos = new Float32Array(N * 12), cr = new Float32Array(N * 8), rnd = new Float32Array(N * 8), idx = new Uint32Array(N * 6); let st = seed; const r = () => (st = (st * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < N; i++) { const x = r(), y = r(), z = r(), a = r(), c = r();
+    for (let k = 0; k < 4; k++) { pos.set([x, y, z], i * 12 + k * 3); cr.set([k & 1 ? 1 : -1, k >> 1], i * 8 + k * 2); rnd.set([a, c], i * 8 + k * 2); }
+    idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3], i * 6); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("aC", new THREE.BufferAttribute(cr, 2)); g.setAttribute("aR", new THREE.BufferAttribute(rnd, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    uniforms: { uT: { value: 0 }, uA: { value: 0 }, uI: { value: 0 }, uL: { value: 1 }, uWv: { value: new THREE.Vector2() }, uC: { value: new THREE.Vector3() }, uB: { value: box }, uPx: { value: 0.001 }, uGy: { value: 0 } },
+    vertexShader: `attribute vec2 aC, aR; uniform float uT, uI, uPx, uGy; uniform vec2 uWv; uniform vec3 uC, uB; varying float vA;
+      void main(){ float sp = 19. + 9. * aR.x;
+        float gs = .75 + .5 * sin(uT * .7 + position.x * 9. + position.z * 7.) * sin(uT * .31 + position.z * 5.);          // gusts: the slant comes and goes
+        vec3 vel = vec3(uWv.x * gs, -sp, uWv.y * gs), w = position * uB + vel * uT, p = mod(w - uC, uB) - uB * .5 + uC, e = (p - uC) / uB;
+        vec3 dir = normalize(vel); p -= dir * aC.y * (.7 + 1.1 * aR.y);                                                   // the streak trails behind the drop
+        float dist = length(p - cameraPosition), wid = max(.011, dist * uPx * .65);
+        p += normalize(cross(dir, p - cameraPosition)) * aC.x * wid;
+        vA = step(fract(aR.x * 7.7 + aR.y * 3.1), uI) * smoothstep(.5, .36, abs(e.x)) * smoothstep(.5, .36, abs(e.z)) * smoothstep(2.5, 9., dist) * step(uGy, p.y)
+          * clamp(.011 / (dist * uPx * .65), .45, 1.) * (.55 + .45 * aR.y);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
+    fragmentShader: `uniform float uA, uL; varying float vA; void main(){ if (vA * uA < .004) discard; gl_FragColor = vec4(vec3(.8, .85, .92) * uL, vA * uA); }` }));
+  m.frustumCulled = false; m.visible = false; m.renderOrder = 5; scene.add(m); return m;
 }
+if (WX_ON && Q.get("rainfx") !== "0") {
+  rainM = rainMesh(PHONE ? 2200 : 5200, new THREE.Vector3(64, 44, 64), 77);          // travels with the camera
+  rainF = rainMesh(PHONE ? 3000 : 9000, new THREE.Vector3(110, 46, 110), 1234);      // round her building
+}
+if (WX_ON && Q.get("windlines") !== "0") {                                            // wind streaks: thin pale ribbons that curl downwind and fade
+  const R = PHONE ? 9 : 16, S = 28, pos = new Float32Array(R * (S + 1) * 6), sd = new Float32Array(R * (S + 1) * 4), idx = []; let st = 99; const r = () => (st = (st * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < R; i++) { const a = r(), b2 = r(), c = r();
+    for (let j = 0; j <= S; j++) for (let k = 0; k < 2; k++) { const v = i * (S + 1) * 2 + j * 2 + k; pos.set([a, b2, c], v * 3); sd.set([j / S, k ? 1 : -1], v * 2); }
+    for (let j = 0; j < S; j++) { const v = i * (S + 1) * 2 + j * 2; idx.push(v, v + 1, v + 2, v + 2, v + 1, v + 3); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("aS", new THREE.BufferAttribute(sd, 2)); g.setIndex(idx);
+  windM = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    uniforms: { uWT: { value: 0 }, uA: { value: 0 }, uL: { value: 1 }, uC: { value: new THREE.Vector3() }, uD: { value: WDIR }, uPx: { value: 0.001 } },
+    vertexShader: `attribute vec2 aS; uniform float uWT, uPx; uniform vec2 uD; uniform vec3 uC; varying float vA;
+      vec3 path(float u, float sd){ vec2 pd = vec2(-uD.y, uD.x); float loop = smoothstep(.35, .5, u) * (1. - smoothstep(.5, .65, u)), an = (u - .35) / .3 * 6.2832;   // a curl half way
+        vec2 xz = uD * (u - .5) * 120. + pd * (sin(u * 5. + sd * 20.) * 5. + sin(an) * 4. * loop);
+        return vec3(xz.x, sin(u * 7. + sd * 9.) * 1.6 + (1. - cos(an)) * 2.4 * loop, xz.y); }
+      void main(){ float sd = position.x, ph = fract(uWT * (.05 + .035 * position.z) + position.y), len = .13 + .07 * position.z, u = ph * (1. + len) - len + aS.x * len;
+        vec3 org = uC + vec3((position.x - .5) * 150. * -uD.y, 4. + 16. * position.z, (position.x - .5) * 150. * uD.x) + vec3(uD.x, 0., uD.y) * (position.y - .5) * 60.;
+        vec3 p = org + path(u, sd), t = normalize(path(u + .004, sd) - path(u - .004, sd));
+        float dist = length(p - cameraPosition), wid = max(.2, dist * uPx * 1.5) * sin(aS.x * 3.1416);
+        p += normalize(cross(t, p - cameraPosition)) * aS.y * wid;
+        vA = sin(aS.x * 3.1416) * smoothstep(0., .12, ph) * smoothstep(1., .8, ph) * step(0., u) * step(u, 1.) * smoothstep(10., 30., dist);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
+    fragmentShader: `uniform float uA, uL; varying float vA; void main(){ gl_FragColor = vec4(vec3(1.) * uL, vA * uA); }` }));
+  windM.frustumCulled = false; windM.visible = false; windM.renderOrder = 4; scene.add(windM);
+}
+const _rf = new THREE.Vector3();
 let tlCap = 0;
 function wxTick(dt) {                                                  // ease towards the station's weather; drift the clouds; fall the rain
   if (!WX_ON) return;
   if (TLAPSE) { liveSun(); if ((tlCap += dt) > 0.25) { tlCap = 0; wxCaption(); if (PANEL) PANEL.sync(); } }
   const e = 1 - Math.exp(-dt * (WXM ? 3.5 : 0.9)); let moved = 0;
   for (const k of ["cloud", "fog", "rain", "wind"]) { const d = (WX[k] - WXN[k]) * e; WXN[k] += d; moved += Math.abs(d); }
-  WINDU.value = +(Q.get("wind") ?? 1) * WXN.wind; WETU.value = sm(0, 0.35, WXN.rain);
+  WINDU.value = +(Q.get("wind") ?? 1) * WXN.wind; WETU.value = sm(0, 0.35, WXN.rain); WINDT.value += dt * (0.35 + 1.1 * WXN.wind);
   if (psky) { psky.material.uniforms.uCT.value.x += dt * 0.006 * WXN.wind; psky.material.uniforms.uCT.value.y += dt * 0.0028 * WXN.wind; }
   if (moved > 2e-4) { lastB = -1; if (Math.abs(WXN.cloud - wxEnvAt) > 0.06 || Math.abs(WXN.fog - wxFogAt) > 0.06) { wxEnvAt = WXN.cloud; wxFogAt = WXN.fog; pskyLastEl = 1e9; } }
-  if (rainM) { const a = WXN.rain * GU.uGM.value; rainM.visible = a > 0.01; const day = SKYP ? sm(-7, 3, EL_NOW) : 1; rainM.material.uniforms.uA.value = 0.55 * a * (0.55 + 0.45 * day); rainM.material.uniforms.uL.value = 0.42 + 0.58 * day;   // after dark the rain only catches a little light rainM.material.uniforms.uT.value += dt; rainM.material.uniforms.uW.value = WXN.wind;
-    rainM.material.uniforms.uC.value.set(bC.x, bBox.min.y, bC.z); }
+  const day = SKYP ? sm(-7, 3, EL_NOW) : 1, px = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / innerHeight;
+  if (rainM) { const a = WXN.rain * GU.uGM.value; camera.getWorldDirection(_rf);
+    for (const m of [rainM, rainF]) { const u = m.material.uniforms; m.visible = a > 0.01; if (!m.visible) continue;
+      u.uT.value = (u.uT.value + dt) % 3600; u.uI.value = 0.25 + 0.75 * a; u.uA.value = (m === rainM ? 0.5 : 0.62) * sm(0, 0.12, a) * (0.6 + 0.4 * day); u.uL.value = 0.45 + 0.55 * day;   // after dark the rain only catches a little light
+      u.uWv.value.copy(WDIR).multiplyScalar(5.5 * WXN.wind); u.uPx.value = px; u.uGy.value = bBox.min.y; }
+    rainM.material.uniforms.uC.value.copy(camera.position).addScaledVector(_rf, 26);
+    rainF.material.uniforms.uC.value.set(bC.x, bBox.min.y + 22, bC.z); }
+  if (windM) { const a = sm(0.9, 2.1, WXN.wind) * GU.uGM.value, u = windM.material.uniforms; windM.visible = a > 0.01;
+    u.uWT.value += dt * (0.5 + 0.8 * WXN.wind); u.uA.value = 0.5 * a * (0.5 + 0.5 * day); u.uL.value = 0.5 + 0.5 * day; u.uPx.value = px; u.uC.value.set(bC.x, bBox.min.y, bC.z); }
 }
 let wxEnvAt = 0, wxFogAt = 0; const _fc2 = new THREE.Color();
 const wxShow = () => { wxCaption(); if (PANEL) PANEL.sync(); };
