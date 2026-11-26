@@ -7,17 +7,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-91";
-import { buildTree } from "./forest.js?v=c2-91";
-import { cragGeo } from "./crag.js?v=c2-91";
-import { slabGeo } from "./ledge.js?v=c2-91";
-import { buildCottage } from "./cottage.js?v=c2-91";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-91";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-91";
-import { Sky } from "./lib/Sky.js?v=c2-91";
+import { BUILD, pickType } from "./trees.js?v=c2-92";
+import { buildTree } from "./forest.js?v=c2-92";
+import { cragGeo } from "./crag.js?v=c2-92";
+import { slabGeo } from "./ledge.js?v=c2-92";
+import { buildCottage } from "./cottage.js?v=c2-92";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-92";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-92";
+import { Sky } from "./lib/Sky.js?v=c2-92";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-91";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-92";                                     // bump when an asset file changes (the local server sends no cache headers)
 // ---- Live Monterey, CA (Eric: "Sync the weather and time of day with Monterey CA"). Time of day needs no service: the sun's height over
 // Monterey is computed from the clock and drives the physical sky (see SKYP). Weather comes from the US National Weather Service's
 // station at Monterey airport (see WX). ?live=0 = the fixed daytime look; ?time=<0..24, Monterey clock> previews a time; ?night forces night;
@@ -28,14 +28,19 @@ function sunElevation(date, lat, lon) {                               // degrees
   const g = (357.529 + 0.98560028 * d) * r, q = 280.459 + 0.98564736 * d, L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * r, e = (23.439 - 0.00000036 * d) * r;
   const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L));
   const gmst = (18.697374558 + 24.06570982441908 * d) % 24, ha = (gmst * 15 + lon) * r - ra;
-  return Math.asin(Math.sin(lat * r) * Math.sin(dec) + Math.cos(lat * r) * Math.cos(dec) * Math.cos(ha)) / r;
+  const el = Math.asin(Math.sin(lat * r) * Math.sin(dec) + Math.cos(lat * r) * Math.cos(dec) * Math.cos(ha)) / r;
+  sunElevation.az = (Math.atan2(Math.sin(ha), Math.cos(ha) * Math.sin(lat * r) - Math.tan(dec) * Math.cos(lat * r)) / r + 180 + 360) % 360;   // compass bearing of the sun, clockwise from north
+  return el;
 }
 const mryParts = (date) => Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: MRY.tz, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(date).map((p) => [p.type, p.value]));
 const mryHour = (date) => +mryParts(date).hour + +mryParts(date).minute / 60;
-const liveDate = () => Q.get("time") != null ? new Date(Date.now() + (+Q.get("time") - mryHour(new Date())) * 3600e3) : new Date();
+// ?timelapse=<hours per second> runs the clock fast (to watch the shadows swing and the lamps come on)
+const TLAPSE = +(Q.get("timelapse") ?? 0), T_LOAD = Date.now(), T_OFF = Q.get("time") != null ? (+Q.get("time") - mryHour(new Date())) * 3600e3 : 0;
+const liveDate = () => new Date(Date.now() + T_OFF + (Date.now() - T_LOAD) * TLAPSE * 3600);
 const LIVE = Q.get("live") !== "0" && (Q.get("layout") || "flat") === "flat" && (Q.get("sky") || "phys") === "phys" && !Q.has("look");
 const LIVE_T = LIVE && !Q.has("night") && Q.get("sunel") == null;      // the clock sets the sun
 const liveEl = () => sunElevation(liveDate(), MRY.lat, MRY.lon);
+const liveAz = () => (liveEl(), sunElevation.az);
 const NIGHT = Q.has("night") || (LIVE_T && liveEl() < -1);
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -1164,10 +1169,10 @@ plate.position.set(bC.x, bBox.min.y - 0.3, bC.z); plate.castShadow = plate.recei
 const lamp = new THREE.PointLight(0xffb36b, 0, 38, 1.6);
 lamp.castShadow = true; lamp.shadow.autoUpdate = false; lamp.shadow.needsUpdate = true; lamp.shadow.mapSize.setScalar(512); lamp.shadow.bias = -0.002; lamp.shadow.camera.near = 0.3;   // light leaves only through the openings
 lamp.position.copy(bC); lamp.position.y = bBox.min.y + (bBox.max.y - bBox.min.y) * 0.35; scene.add(lamp);
-const LAMP_ON = NIGHT ? 160 : 0;
+const LAMP_ON = NIGHT || LIVE_T ? 160 : 0;
 // Eric 4a: after dark the building was a black silhouette. Soft moonlight (?moon=) and warm ground lights washing up the walls (?uplights=).
 const MOON = +(Q.get("moon") ?? 1.1), UPL = +(Q.get("uplights") ?? 1), upLights = [];
-if (NIGHT && FLAT && UPL > 0) for (const [dx, dz] of [[-9, 13], [7, 13], [-2, -13], [17, 1], [-22, 1]]) {
+if ((NIGHT || LIVE_T) && FLAT && UPL > 0) for (const [dx, dz] of [[-9, 13], [7, 13], [-2, -13], [17, 1], [-22, 1]]) {
   const l = new THREE.PointLight(0xffd3a8, 0, 34, 1.5); l.position.set(bC.x + dx, bBox.min.y + 0.5, bC.z + dz); scene.add(l); upLights.push(l); }
 BU.uLampPos.value.copy(lamp.position); BU.uBaseY.value = bBox.min.y;
 
@@ -1936,7 +1941,7 @@ function placeProps(b) {
 // ---- flat layout: one dirt plain to the horizon (Poly Haven dry_ground_rocks, CC0: assets/tex/dirt.jpg + dirt_n.jpg), level with
 // the foot of her building. It starts as the white studio table and turns to dirt as you scroll.
 let dirt = null; const FLAT_HIDE = [];
-const WINDU = { value: 1 };                                          // how hard the wind blows the grass (weather)
+const WINDU = { value: 1 }, WETU = { value: 0 };                     // weather: wind in the grass; how wet the ground is (rain)                                          // how hard the wind blows the grass (weather)
 const GSUN = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color(1, 1, 1) } };   // the sun as the grass sees it (set in stage())
 if (FLAT) {
   const dt = lookTex("dirt.jpg"), dn = lookTex("dirt_n.jpg"); dn.colorSpace = THREE.NoColorSpace;
@@ -2013,17 +2018,25 @@ if (FLAT) {
         vec2 uv = p * ${DSC}, uv2 = mat2(.8, -.6, .6, .8) * uv * .37 + .21;
         vec3 c = mix(texture2D(tD, uv).rgb, texture2D(tD, uv2).rgb, .45) * (.85 + .3 * gdn(p * .06 + 5.));
         return mix(c, vec3(.74, .53, .33), .5) * ${(+(Q.get("yardtone") ?? 1.4)).toFixed(3)}; }`}`;
-    const GUu = { tG: { value: gt }, tD: { value: SLAB ? lookTex("concrete.jpg") : dt }, uGM: GU.uGM, uBase: m.userData.base, uTimeG: GU.uTimeG };
+    const GUu = { tG: { value: gt }, tD: { value: SLAB ? lookTex("concrete.jpg") : dt }, uGM: GU.uGM, uBase: m.userData.base, uTimeG: GU.uTimeG, uWet: WETU };
     gm = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }); gm.userData.base = m.userData.base;
     gm.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, GUu);
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGxz;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGxz = position.xz;");
-      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vGxz;" + GRASS_GLSL(null))
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vGxz; uniform float uWet, uTimeG;" + GRASS_GLSL(null))
         .replace("#include <color_fragment>", `#include <color_fragment>
           float yd = yardD(vGxz); vec3 gcol = grassCol(vGxz);
           gcol = mix(gcol, gcol * vec3(.86, .84, .7), smoothstep(5., 0., yd));               // grass at the rim: trodden, a little dry
           vec3 ycol = yardCol(vGxz) * mix(1., .72, smoothstep(-1.6, -.1, yd));                 // the taller grass shades the dirt at its foot: reads as a step up
-          diffuseColor.rgb = mix(uBase, mix(ycol, gcol * .9, ${CLR > 0 ? (SLAB ? "smoothstep(-.03, .05, yd)" : "smoothstep(-.6, .9, yd)") : "1."}), uGM);`);
+          diffuseColor.rgb = mix(uBase, mix(ycol, gcol * .9, ${CLR > 0 ? (SLAB ? "smoothstep(-.03, .05, yd)" : "smoothstep(-.6, .9, yd)") : "1."}), uGM);
+          // rain (Eric: "ground should look wet"): darker, glossy, puddles on the floor that mirror the sky, and drops landing in rings
+          float wetK = uWet * uGM, onYard = ${CLR > 0 ? "1. - smoothstep(-.05, .1, yd)" : "0."};
+          float pud = smoothstep(.42, .6, gdn(vGxz * .19 + 3.) * .6 + gdn(vGxz * .57) * .4);
+          vec2 rq = vGxz * 1.6, ri = floor(rq), rp = ri + .22 + .56 * vec2(gdh(ri), gdh(ri + 7.3)); float rph = fract(uTimeG * (.8 + .7 * gdh(ri + 3.1)) + gdh(ri + 1.7));
+          float ring = smoothstep(.05, 0., abs(length(rq - rp) - rph * .4)) * (1. - rph) * onYard;
+          diffuseColor.rgb *= mix(1., mix(.8, mix(.6, .45, pud), onYard), wetK);
+          diffuseColor.rgb += vec3(.5, .56, .64) * ring * wetK * .25;`)
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, mix(.6, mix(.3, .05, pud) + .25 * ring, onYard), wetK);");
     };
     gm.customProgramCacheKey = () => "grassground" + CLR + YARD;
     const NB = +(Q.get("blades") ?? (PHONE ? 40000 : 150000)), GTR = +(Q.get("grasslight") ?? 1);   // ?grasslight=<0..2>: light through the blades
@@ -2053,7 +2066,7 @@ if (FLAT) {
       g.setAttribute("aI", new THREE.InstancedBufferAttribute(I, 4)); g.instanceCount = NB;
       const bm = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide });
       bm.onBeforeCompile = (sh) => {
-        Object.assign(sh.uniforms, GUu, { uBld: { value: new THREE.Vector2(bC.x, bC.z) }, uSunD: GSUN.dir, uSunC: GSUN.col, uWind: WINDU });
+        Object.assign(sh.uniforms, GUu, { uBld: { value: new THREE.Vector2(bC.x, bC.z) }, uSunD: GSUN.dir, uSunC: GSUN.col, uWind: WINDU, uWet: WETU });
         sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aI; uniform float uTimeG; uniform vec2 uBld; uniform vec3 uSunD; uniform float uWind; varying vec3 vBc; varying vec3 vTr;" + GRASS_GLSL("2."))
           .replace("#include <begin_vertex>", `
             float dB = length(aI.xy - uBld);
@@ -2073,8 +2086,9 @@ if (FLAT) {
             float sheen = pow(max(dot(normalize(tV + uSunD), normalize(vec3(.9 * bend, 1., .42 * bend))), 0.), 24.);
             vTr = vBc * vec3(1.25, 1.2, .55) * back * tipw * ${(1.1 * GTR).toFixed(3)} + vec3(1., .98, .9) * sheen * tipw * ${(0.1 * GTR).toFixed(3)};`
             .replace("BLADE_H", (+(Q.get("bladeh") ?? 1.6)).toFixed(3)).replace("WIND", "uWind"));
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vBc; varying vec3 vTr; uniform float uGM; uniform vec3 uBase, uSunC;")
-          .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(uBase, vBc, uGM);")
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vBc; varying vec3 vTr; uniform float uGM, uWet; uniform vec3 uBase, uSunC;")
+          .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(uBase, vBc * mix(1., .8, uWet), uGM);")
+          .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .55, uWet * uGM);")
           .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vTr * uSunC * uGM;")
           .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mat3(viewMatrix) * vec3(0., 1., 0.));");   // lit like the ground it grows from (no dark backs)
       };
@@ -2150,9 +2164,27 @@ const DAYLIGHT = { sun: col(0xfff4e6), sky: col(0xe6eef6), gnd: col(0xc8bba3) },
 const MOON_DIR = new THREE.Vector3(-0.4, 0.8, 0.45).normalize(), _sd = new THREE.Vector3();
 // ---- physical sky (Preetham model, three's Sky): see SKYP
 const SUN_AZ = Math.atan2(SUN.z, SUN.x);
-let DAY_EL = Q.get("sunel") != null ? +Q.get("sunel") : LIVE_T && !NIGHT ? Math.max(liveEl(), -1) : THREE.MathUtils.radToDeg(Math.asin(SUN.y));
-let DUSK_EL = LIVE_T && NIGHT ? THREE.MathUtils.clamp(liveEl(), -14, -5) : -14;   // (just after sunset the page lands in twilight, not full night)
-const sunDir = (elDeg, out) => { const e = THREE.MathUtils.degToRad(elDeg); return out.set(Math.cos(e) * Math.cos(SUN_AZ), Math.sin(e), Math.cos(e) * Math.sin(SUN_AZ)); };
+// Eric: "its compass direction shouldn't be fixed, shadows should swing through the day". The sun's real bearing turns the light round her
+// building: due south (solar noon) is the direction the scene was composed for, so morning light comes from one side and evening light
+// from the other. ?north=<deg> turns the whole compass.
+const NORTH = THREE.MathUtils.degToRad(+(Q.get("north") ?? 0)), azScene = (azDeg) => SUN_AZ + THREE.MathUtils.degToRad(azDeg - 180) + NORTH;
+let AZ_NOW = LIVE_T ? azScene(liveAz()) : SUN_AZ, EL_NOW = 90;
+const DEF_EL = THREE.MathUtils.radToDeg(Math.asin(SUN.y));
+let DAY_EL = Q.get("sunel") != null ? +Q.get("sunel") : LIVE_T && !NIGHT ? Math.max(liveEl(), -1) : DEF_EL;
+let DUSK_EL = LIVE_T && NIGHT ? THREE.MathUtils.clamp(liveEl(), -14, -1.01) : -14;   // (just after sunset the page lands in twilight, not full night)
+// Eric: "it's important that the building's lamps come on if it gets dark". Day or night is no longer fixed when the page loads: NN follows
+// the sun while the page is open, and the lamps, ground lights, stars and moonlight fade in as the sun goes down (and out again at dawn).
+let NN = NIGHT, NNIN = NIGHT_IN;
+const PALD = { hor: col(0xf1efe9), zen: col(0xc4d4e2), fog: col(0xeeede8) }, PALN = { hor: col(0x1d2a44), zen: col(0x0b1222), fog: col(0x1a253c) };
+const PX = () => (LIVE_T ? (NN ? PALN : PALD) : PAL);
+function liveSun() {                                                  // the clock moved: where is the sun now?
+  if (!LIVE_T) return;
+  const el = liveEl(); AZ_NOW = azScene(sunElevation.az);
+  const n = el < -1; if (n !== NN) { NN = n; NNIN = NN && Q.get("nightintro") !== "dark"; }
+  if (NN) { DUSK_EL = THREE.MathUtils.clamp(el, -14, -1.01); DAY_EL = DEF_EL; } else DAY_EL = Math.max(el, -1);
+  lastB = -1;
+}
+const sunDir = (elDeg, out) => { const e = THREE.MathUtils.degToRad(elDeg); return out.set(Math.cos(e) * Math.cos(AZ_NOW), Math.sin(e), Math.cos(e) * Math.sin(AZ_NOW)); };
 // light by sun height: [deg, sun colour, sun strength, fill-from-sky colour, fill-from-ground colour, fill strength]
 const LKEYS = [[-12, 0x9fb4e0, 0, 0x2a3a5c, 0x141820, 0.55], [-4, 0xff8a5a, 0, 0x6a5f8c, 0x3a3038, 0.6], [1, 0xff8a50, 1.4, 0xb48aa0, 0x7a5c4c, 0.42],
   [6, 0xffc08a, 2.4, 0xe0c8c4, 0xb89c80, 0.36], [14, 0xffe6c8, 3.0, 0xe4e6ea, 0xc4b49c, 0.35], [30, 0xfff4e6, 3.4, 0xe6eef6, 0xc8bba3, 0.35]].map(([e, a, i, b, c, h]) => ({ e, sun: col(a), I: i, sky: col(b), gnd: col(c), hI: h }));
@@ -2163,13 +2195,13 @@ function lightAt(el) {
   LNOW.sun.copy(a.sun).lerp(b.sun, t); LNOW.sky.copy(a.sky).lerp(b.sky, t); LNOW.gnd.copy(a.gnd).lerp(b.gnd, t);
   LNOW.I = THREE.MathUtils.lerp(a.I, b.I, t); LNOW.hI = THREE.MathUtils.lerp(a.hI, b.hI, t); return LNOW;
 }
-let psky = null, pskyEnv = null, pskyLastEl = 1e9; const pskyFog = col(0xc3d0de);
+let psky = null, pskyEnv = null, pskyLastEl = 1e9, pskyLastAz = 1e9; const pskyFog = col(0xc3d0de);
 const PS = SKYP ? (() => {
   psky = new Sky(); psky.scale.setScalar(30000); psky.renderOrder = -5; psky.frustumCulled = false;
   const m = psky.material, u = m.uniforms;
   u.turbidity.value = +(Q.get("turb") ?? 3.2); u.rayleigh.value = +(Q.get("rayleigh") ?? 1.3); u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.82;
-  u.uK = { value: +(Q.get("skyk") ?? 0.55) }; u.uA = { value: 0 }; u.uCov = { value: 0 }; u.uCT = { value: new THREE.Vector2() };
-  m.fragmentShader = `uniform float uK, uA, uCov; uniform vec2 uCT;
+  u.uK = { value: +(Q.get("skyk") ?? 0.55) }; u.uA = { value: 0 }; u.uCov = { value: 0 }; u.uCT = { value: new THREE.Vector2() }; u.uDark = { value: 0 };
+  m.fragmentShader = `uniform float uK, uA, uCov, uDark; uniform vec2 uCT;
     float ch(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float cn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(ch(i), ch(i + vec2(1, 0)), f.x), mix(ch(i + vec2(0, 1)), ch(i + 1.), f.x), f.y); }
     float cfbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * cn(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= .5; } return s; }
@@ -2181,6 +2213,7 @@ const PS = SKYP ? (() => {
         vec2 cu = dC.xz / ( max( dC.y, 0. ) + .17 ) * 1.15 + uCT; float n = cfbm( cu ) * .75 + cfbm( cu * 2.7 + 9. ) * .25;
         float th = mix( .68, .16, uCov ), c = smoothstep( th, th + .2, n ), dens = smoothstep( th, th + .45, n );
         vec3 lit = mix( vec3( 1., .66, .5 ) * ( .3 + lum ), vec3( 1. ), vSunfade ) * ( .3 + .85 * day );
+        lit = mix( lit, vec3( .2, .225, .3 ) * ( .75 + .5 * n ), uDark );                   // after dark: a moonlit blue-grey lid
         lit *= mix( 1., .58, dens * ( .4 + .6 * uCov ) );                               // thicker cloud: grey underside
         retColor = mix( retColor, lit, c * smoothstep( -.03, .12, dC.y ) * .96 ); } }
     gl_FragColor = vec4( retColor * uK, uA );`);
@@ -2192,7 +2225,7 @@ const PS = SKYP ? (() => {
   cam.lookAt(fwdFlat.x, Math.tan(THREE.MathUtils.degToRad(1.5)), fwdFlat.z);
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType, depthBuffer: false }), px = new Float32Array(64);
   return { update(el) {
-    if (Math.abs(el - pskyLastEl) < 0.75) return; pskyLastEl = el;
+    if (Math.abs(el - pskyLastEl) < 0.75 && Math.abs(AZ_NOW - pskyLastAz) < 0.05) return; pskyLastEl = el; pskyLastAz = AZ_NOW;
     const a0 = u.uA.value, t0 = renderer.getRenderTarget(); u.uA.value = 1;
     const old = pskyEnv; pskyEnv = pm.fromScene(sc, 0, 1, 60000).texture; if (old) old.dispose();
     try { renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.readRenderTargetPixels(rt, 0, 0, 4, 4, px);
@@ -2238,31 +2271,32 @@ function wxCaption() {
 // rain: streaks falling through a box round her building
 let rainM = null;
 if (WX_ON) {
-  const N = PHONE ? 900 : 2600, pos = new Float32Array(N * 6), sd = new Float32Array(N * 2); let st = 77; const r = () => (st = (st * 16807) % 2147483647) / 2147483647;
+  const N = PHONE ? 1200 : 4200, pos = new Float32Array(N * 6), sd = new Float32Array(N * 2); let st = 77; const r = () => (st = (st * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < N; i++) { const x = (r() - 0.5) * 120, z = (r() - 0.5) * 120, y = r(), l = 0.5 + r() * 0.5; pos.set([x, y, z, x, y, z], i * 6); sd.set([0, l], i * 2); }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("aL", new THREE.BufferAttribute(sd, 1));
-  rainM = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uT: { value: 0 }, uA: { value: 0 }, uW: { value: 1 }, uC: { value: new THREE.Vector3() } },
+  rainM = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uT: { value: 0 }, uA: { value: 0 }, uW: { value: 1 }, uL: { value: 1 }, uC: { value: new THREE.Vector3() } },
     vertexShader: `attribute float aL; uniform float uT, uW; uniform vec3 uC; varying float vF;
-      void main(){ float h = 42.; float y = mod(position.y * h - uT * (26. + 9. * fract(position.x * 7.3)), h); vec3 p = vec3(position.x, y + aL * 1.5, position.z);
+      void main(){ float h = 42.; float y = mod(position.y * h - uT * (26. + 9. * fract(position.x * 7.3)), h); vec3 p = vec3(position.x, y + aL * 2.6, position.z);
         p.xz += vec2(.9, .42) * (h - p.y) * -.06 * uW; p += uC; vF = aL; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
-    fragmentShader: `uniform float uA; varying float vF; void main(){ gl_FragColor = vec4(vec3(.82, .86, .92), uA * (.25 + .75 * vF)); }` }));
+    fragmentShader: `uniform float uA, uL; varying float vF; void main(){ gl_FragColor = vec4(vec3(.82, .86, .92) * uL, uA * (.25 + .75 * vF)); }` }));
   rainM.frustumCulled = false; rainM.visible = false; rainM.renderOrder = 5; scene.add(rainM);
 }
+let tlCap = 0;
 function wxTick(dt) {                                                  // ease towards the station's weather; drift the clouds; fall the rain
   if (!WX_ON) return;
+  if (TLAPSE) { liveSun(); if ((tlCap += dt) > 0.25) { tlCap = 0; wxCaption(); } }
   const e = 1 - Math.exp(-dt * 0.9); let moved = 0;
   for (const k of ["cloud", "fog", "rain", "wind"]) { const d = (WX[k] - WXN[k]) * e; WXN[k] += d; moved += Math.abs(d); }
-  WINDU.value = +(Q.get("wind") ?? 1) * WXN.wind;
+  WINDU.value = +(Q.get("wind") ?? 1) * WXN.wind; WETU.value = sm(0, 0.35, WXN.rain);
   if (psky) { psky.material.uniforms.uCT.value.x += dt * 0.006 * WXN.wind; psky.material.uniforms.uCT.value.y += dt * 0.0028 * WXN.wind; }
   if (moved > 2e-4) { lastB = -1; if (Math.abs(WXN.cloud - wxEnvAt) > 0.06 || Math.abs(WXN.fog - wxFogAt) > 0.06) { wxEnvAt = WXN.cloud; wxFogAt = WXN.fog; pskyLastEl = 1e9; } }
-  if (rainM) { const a = WXN.rain * GU.uGM.value; rainM.visible = a > 0.01; rainM.material.uniforms.uA.value = 0.36 * a; rainM.material.uniforms.uT.value += dt; rainM.material.uniforms.uW.value = WXN.wind;
+  if (rainM) { const a = WXN.rain * GU.uGM.value; rainM.visible = a > 0.01; const day = SKYP ? sm(-7, 3, EL_NOW) : 1; rainM.material.uniforms.uA.value = 0.55 * a * (0.55 + 0.45 * day); rainM.material.uniforms.uL.value = 0.42 + 0.58 * day;   // after dark the rain only catches a little light rainM.material.uniforms.uT.value += dt; rainM.material.uniforms.uW.value = WXN.wind;
     rainM.material.uniforms.uC.value.set(bC.x, bBox.min.y, bC.z); }
 }
 let wxEnvAt = 0, wxFogAt = 0; const _fc2 = new THREE.Color();
 if (WX_ON) { fetchWeather().then(wxCaption); wxCaption(); setInterval(() => fetchWeather().then(wxCaption), 10 * 60e3);
   setInterval(() => {                                                 // the sun keeps moving while the page is open
-    if (LIVE_T) { const el = liveEl(); if (NIGHT) DUSK_EL = THREE.MathUtils.clamp(el, -14, -5); else DAY_EL = Math.max(el, -1); lastB = -1; }
-    wxCaption(); }, 60e3); }
+    liveSun(); wxCaption(); }, 60e3); }
 const tableY = hdr.lvl0 - PL.h;
 let lastB = -1;
 function stage(b) {
@@ -2281,24 +2315,25 @@ function stage(b) {
   resin.visible = we > 0.001; resin.position.y = THREE.MathUtils.lerp(SMOOTH ? RESIN_Y - 4.5 : hdr.lvl0, RESIN_Y, we);
   const fe = sm(0.86, 1, b); flats.scale.y = Math.max(fe, 1e-3); flats.visible = !DOWNCAM && fe > 0.01;
   const k = sm(0.05, 0.7, b);
-  const kk = NIGHT_IN ? sm(0.3, 0.8, b) : k;                         // how far the sky and light have turned (night: only after the About screen)
-  nightK = NIGHT_IN ? kk : NIGHT ? 1 : 0;
-  sky.material.uniforms.hor.value.copy(STUDIO.hor).lerp(PAL.hor, kk); sky.material.uniforms.zen.value.copy(STUDIO.zen).lerp(PAL.zen, kk);
-  sky.material.uniforms.night.value = NIGHT ? kk : 0;
-  table.material.color.copy(sky.material.uniforms.hor.value); scene.fog.color.copy(STUDIO.hor).lerp(PAL.fog, kk);
-  sunL.intensity = THREE.MathUtils.lerp(NIGHT && !NIGHT_IN ? 0.6 : 2.2, NIGHT ? (FLAT ? MOON : 0.35) : HJ ? 3.0 : 3.4, kk);
-  if (NIGHT_IN) {                                                   // studio daylight hands over to moonlight
-    sunL.color.copy(DAYLIGHT.sun).lerp(NIGHTLIGHT.sun, kk); hemi.color.copy(DAYLIGHT.sky).lerp(NIGHTLIGHT.sky, kk); hemi.groundColor.copy(DAYLIGHT.gnd).lerp(NIGHTLIGHT.gnd, kk);
-    hemi.intensity = THREE.MathUtils.lerp(REAL ? 0.8 : 1.15, 0.55, kk);
-    sunL.position.copy(bC).addScaledVector(_sd.copy(SUN).lerp(MOON_DIR, kk).normalize(), 1500);
-    scene.environmentIntensity = THREE.MathUtils.lerp(0.16, 0.04, kk);
-    if (!Q.get("exp")) renderer.toneMappingExposure = THREE.MathUtils.lerp(REAL ? 0.86 : 1, 1, kk);
-    if (FX) { FX.ao.blendIntensity = THREE.MathUtils.lerp(0.75, 0.5, kk); FX.paint.uniforms.uNight.value = kk; }
+  const kk = NNIN ? sm(0.3, 0.8, b) : k;                         // how far the sky and light have turned (night: only after the About screen)
+  nightK = NNIN ? kk : NN ? 1 : 0;
+  sky.material.uniforms.hor.value.copy(STUDIO.hor).lerp(PX().hor, kk); sky.material.uniforms.zen.value.copy(STUDIO.zen).lerp(PX().zen, kk);
+  sky.material.uniforms.night.value = NN ? kk : 0;
+  table.material.color.copy(sky.material.uniforms.hor.value); scene.fog.color.copy(STUDIO.hor).lerp(PX().fog, kk);
+  sunL.intensity = THREE.MathUtils.lerp(NN && !NNIN ? 0.6 : 2.2, NN ? (FLAT ? MOON : 0.35) : HJ ? 3.0 : 3.4, kk);
+  if (NNIN || LIVE_T) {                                             // studio daylight hands over to moonlight
+    const nt = NN ? kk : 0;
+    sunL.color.copy(DAYLIGHT.sun).lerp(NIGHTLIGHT.sun, nt); hemi.color.copy(DAYLIGHT.sky).lerp(NIGHTLIGHT.sky, nt); hemi.groundColor.copy(DAYLIGHT.gnd).lerp(NIGHTLIGHT.gnd, nt);
+    hemi.intensity = THREE.MathUtils.lerp(REAL ? 0.8 : 1.15, 0.55, nt);
+    sunL.position.copy(bC).addScaledVector(_sd.copy(SUN).lerp(MOON_DIR, nt).normalize(), 1500);
+    scene.environmentIntensity = THREE.MathUtils.lerp(0.16, 0.04, nt);
+    if (!Q.get("exp")) renderer.toneMappingExposure = THREE.MathUtils.lerp(REAL ? 0.86 : 1, 1, nt);
+    if (FX) { FX.ao.blendIntensity = THREE.MathUtils.lerp(0.75, 0.5, nt); FX.paint.uniforms.uNight.value = nt; }
   }
   if (SKYP) {                                                       // everything from the sun's height
-    const kn = NIGHT_IN ? kk : 1;                                    // the sun drops fast to golden hour, lingers through sunset, then night falls
-    const el = !NIGHT ? DAY_EL : kn < 0.3 ? THREE.MathUtils.lerp(DAY_EL, 9, kn / 0.3) : kn < 0.75 ? THREE.MathUtils.lerp(9, -3, (kn - 0.3) / 0.45) : THREE.MathUtils.lerp(-3, DUSK_EL, (kn - 0.75) / 0.25);
-    const L = lightAt(el), up = el > -1;
+    const kn = NNIN ? kk : 1;                                    // the sun drops fast to golden hour, lingers through sunset, then night falls
+    const el = !NN ? DAY_EL : kn < 0.3 ? THREE.MathUtils.lerp(DAY_EL, 9, kn / 0.3) : kn < 0.75 ? THREE.MathUtils.lerp(9, -3, (kn - 0.3) / 0.45) : THREE.MathUtils.lerp(-3, DUSK_EL, (kn - 0.75) / 0.25);
+    const L = lightAt(el), up = el > -1; EL_NOW = el;
     sunDir(el, _sd); psky.material.uniforms.sunPosition.value.copy(_sd);
     if (up) { _sd.y = Math.max(_sd.y, 0.26); _sd.normalize(); } else _sd.copy(MOON_DIR);       // (a very low sun would throw shadows off the shadow map)
     sunL.position.copy(bC).addScaledVector(_sd, 1500);
@@ -2308,24 +2343,25 @@ function stage(b) {
     if (up) sunL.color.lerp(_fc.setScalar(0.9), 0.5 * cv * k);
     hemi.color.copy(DAYLIGHT.sky).lerp(L.sky, k); hemi.groundColor.copy(DAYLIGHT.gnd).lerp(L.gnd, k); hemi.intensity = THREE.MathUtils.lerp(HEMI0, L.hI * (1 + 1.3 * cv + 0.5 * fg), k);
     psky.material.uniforms.uCov.value = Math.max(cv, fg);
-    scene.fog.near = THREE.MathUtils.lerp(170, 25, fg * k); scene.fog.far = THREE.MathUtils.lerp(NIGHT ? 700 : 900, 430, fg * k) * (1 - 0.15 * cv * k);
+    scene.fog.near = THREE.MathUtils.lerp(170, 25, fg * k); scene.fog.far = THREE.MathUtils.lerp(NN ? 700 : 900, 430, fg * k) * (1 - 0.15 * cv * k) * (1 - 0.3 * WXN.rain * k);   // rain: a veil over the distance
     const dark = sm(-5, -12, el);                                   // the painted night sky (stars) takes over once the sun is well down
-    psky.material.uniforms.uA.value = (NIGHT_IN ? sm(0.02, 0.2, kk) : k) * (1 - dark); psky.visible = psky.material.uniforms.uA.value > 0.003;
+    const rc = Math.max(cv, fg) * sm(0.02, 0.3, WXN.rain);              // Eric: clouds stay at night if it's raining (a dark lid instead of stars)
+    psky.material.uniforms.uA.value = (NNIN ? sm(0.02, 0.2, kk) : k) * Math.max(1 - dark, rc); psky.visible = psky.material.uniforms.uA.value > 0.003; psky.material.uniforms.uDark.value = dark;
     if (k > 0.01) PS.update(el);
-    scene.fog.color.copy(STUDIO.hor).lerp(_fc.copy(pskyFog).lerp(PAL.fog, NIGHT ? dark : 0).lerp(_fc2.copy(hemi.color).multiplyScalar(NIGHT ? 0.5 + 0.5 * (1 - dark) : 0.92), 0.85 * fg), NIGHT_IN ? sm(0.02, 0.2, kk) : k);
+    scene.fog.color.copy(STUDIO.hor).lerp(_fc.copy(pskyFog).lerp(PX().fog, NN ? dark * (1 - rc) : 0).lerp(_fc2.copy(hemi.color).multiplyScalar(NN ? 0.5 + 0.5 * (1 - dark) : 0.92), 0.85 * fg), NNIN ? sm(0.02, 0.2, kk) : k);
     const on = k > 0.5 && pskyEnv; scene.environment = on ? pskyEnv : ROOM_ENV;
     scene.environmentIntensity = on ? ENV_I * (2 * k - 1) * THREE.MathUtils.lerp(1, 0.5, dark) : ROOM_ENV_I * (1 - 2 * Math.min(k, 0.5));
   }
   GSUN.dir.value.copy(sunL.position).sub(sunL.target.position).normalize(); GSUN.col.value.copy(sunL.color).multiplyScalar(sunL.intensity / 3.4);
-  for (const l of upLights) l.intensity = 40 * UPL * sm(0.78, 1, kk);   // the ground lights come on last
-  BU.uBounce.value = k * (NIGHT ? THREE.MathUtils.lerp(1, 0.1, kk) : 1);
-  if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NIGHT ? 0 : k * (SKY_MODE === "photo" ? 1 : CLOUDS); }
+  for (const l of upLights) l.intensity = NN ? 40 * UPL * sm(0.78, 1, kk) * (SKYP ? sm(-1, -4.5, EL_NOW) : 1) : 0;   // the ground lights come on last
+  BU.uBounce.value = k * (NN ? THREE.MathUtils.lerp(1, 0.1, kk) : 1);
+  if (HJ) { horizonSea.visible = islands.visible = k > 0.3; sky.material.uniforms.clouds.value = NN ? 0 : k * (SKY_MODE === "photo" ? 1 : CLOUDS); }
   if (FLAT) {                                                       // nothing but the dirt and her building
     for (const o of FLAT_HIDE) o.visible = false;
-    sky.material.uniforms.clouds.value = NIGHT ? 0 : k;
+    sky.material.uniforms.clouds.value = NN ? 0 : k;
     dirt.material.userData.base.value.copy(sky.material.uniforms.hor.value); dirt.material.normalScale.setScalar(1.2 * GU.uGM.value);
   }
-  if (FX && FX.lens.uniforms.grade) FX.lens.uniforms.grade.value = HJ && !NIGHT ? k * GRADE * (1 - BD.a) : 0;
+  if (FX && FX.lens.uniforms.grade) FX.lens.uniforms.grade.value = HJ && !NN ? k * GRADE * (1 - BD.a) : 0;
   if (SKY_ENV) {                                                   // the studio's soft box hands over to the real sky as the world arrives
     const on = k > 0.5; scene.environment = on ? SKY_ENV : ROOM_ENV; scene.environmentIntensity = on ? ENV_I * (2 * k - 1) : ROOM_ENV_I * (1 - 2 * k);
     hemi.intensity = THREE.MathUtils.lerp(HEMI0, HEMI_SKY, k);
@@ -2372,11 +2408,11 @@ function tick() {
   const fe = applyFocus(dt);                                       // click: fly round to the front and zoom in
   if (FX && fe > 0) FX.focusOn(FOC_T, 0.35);
   // building: lit from inside after dark, brighter while hovered; a faint warm glow on the foam
-  const target = NIGHT ? (hoverB ? LAMP_ON * 1.6 : LAMP_ON * 0.12) * sm(0.72, 1, nightK) : (hoverB ? 25 : 0);   // dark until you point at it
+  const target = NN ? Math.max((hoverB ? LAMP_ON * 1.6 : LAMP_ON * 0.12) * sm(0.72, 1, nightK) * (SKYP ? sm(-1, -4.5, EL_NOW) : 1), hoverB ? 25 : 0) : (hoverB ? 25 : 0);   // dark until you point at it
   lampNow += (target - lampNow) * (1 - Math.exp(-dt * 4));
   lamp.intensity = lampNow;
-  bMat.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0 : hoverB ? 0.03 : 0);
-  BU.uGlow.value = NIGHT ? 0.9 * lampNow / LAMP_ON : 0; BU.uOpenT.value = OPEN.t;   // inner faces glow with the lamp
+  bMat.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NN ? 0 : hoverB ? 0.03 : 0);
+  BU.uGlow.value = NN ? 0.9 * lampNow / LAMP_ON : 0; BU.uOpenT.value = OPEN.t;   // inner faces glow with the lamp
   backdropTick();
   if (CAM_HOLD) { camera.position.copy(CAM_HOLD[0]); camera.lookAt(CAM_HOLD[1]); if (FX) FX.focusOn(CAM_HOLD[1], 0.6); }   // test hook
   if (FX) FX.render(U.uTime.value); else renderer.render(scene, camera);
