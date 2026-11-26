@@ -7,17 +7,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-94";
-import { buildTree } from "./forest.js?v=c2-94";
-import { cragGeo } from "./crag.js?v=c2-94";
-import { slabGeo } from "./ledge.js?v=c2-94";
-import { buildCottage } from "./cottage.js?v=c2-94";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-94";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-94";
-import { Sky } from "./lib/Sky.js?v=c2-94";
+import { BUILD, pickType } from "./trees.js?v=c2-95";
+import { buildTree } from "./forest.js?v=c2-95";
+import { cragGeo } from "./crag.js?v=c2-95";
+import { slabGeo } from "./ledge.js?v=c2-95";
+import { buildCottage } from "./cottage.js?v=c2-95";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-95";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-95";
+import { Sky } from "./lib/Sky.js?v=c2-95";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-94";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-95";                                     // bump when an asset file changes (the local server sends no cache headers)
 // ---- Live Monterey, CA (Eric: "Sync the weather and time of day with Monterey CA"). Time of day needs no service: the sun's height over
 // Monterey is computed from the clock and drives the physical sky (see SKYP). Weather comes from the US National Weather Service's
 // station at Monterey airport (see WX). ?live=0 = the fixed daytime look; ?time=<0..24, Monterey clock> previews a time; ?night forces night;
@@ -2100,6 +2100,71 @@ if (FLAT) {
   }
   dirt = new THREE.Mesh(new THREE.CircleGeometry(30000, 96).rotateX(-Math.PI / 2), gm);
   dirt.position.y = bBox.min.y - 0.02; dirt.receiveShadow = true; dirt.frustumCulled = false; scene.add(dirt);
+  // ---- Eric (red line drawn round the edge of the tall grass): "Everything on the outskirts of the building following the redline (above
+  // red line), please add the tree assets we have". The Monterey forest trees from the coast scene (forest.js: cypress, coast live oak,
+  // Monterey pine, Douglas fir, redwood, with the Artlist foliage and bark photos) planted as a wood all round the meadow, starting where the
+  // blades stop (150 m from her building) and running out into the haze. ?ring=0 = none; ?ringn=<count>; ?ringr=<start radius, m>;
+  // ?ringall=1 also plants the part behind the camera (never in view).
+  const RING_N = +(Q.get("ringn") ?? (Q.get("ring") === "0" ? 0 : PHONE ? 380 : 750)), RING_R = +(Q.get("ringr") ?? 150), RING_OUT = 470;
+  if (RING_N > 0) {
+    const texR = (f) => { const t = new THREE.TextureLoader().load(`assets/tex/${f}?v=${ASSET_V}`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+    const bark = { red: texR("bark_red.jpg"), grey: texR("bark_grey.jpg") }; for (const b of Object.values(bark)) b.wrapS = b.wrapT = THREE.RepeatWrapping;
+    const BARK = { redwood: "red", fir: "grey", pine: "grey", cypress: "red", oak: "grey" }, HGT = { oak: [11, 15], cypress: [12, 17], pine: [17, 23], fir: [21, 27], redwood: [25, 33] };
+    const TINT = { redwood: [0xe8f0d8, 0xd6e4c8], fir: [0xe0ece6, 0xf0f6ee], pine: [0xf2f6dc, 0xe4eed0], cypress: [0xd8e6cc, 0xe6eed8], oak: [0xf0f4d8, 0xe2ecc8] };
+    let st = 9173; const r = () => (st = (st * 16807) % 2147483647) / 2147483647;
+    const hsh = (i, j) => { const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return v - Math.floor(v); };
+    const vn = (x, z) => { const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v);
+      return (hsh(i, j) * (1 - a) + hsh(i + 1, j) * a) * (1 - b) + (hsh(i, j + 1) * (1 - a) + hsh(i + 1, j + 1) * a) * b; };
+    const list = [], ALL = Q.get("ringall") === "1";
+    for (let tries = 0; list.length < RING_N && tries < RING_N * 60; tries++) {
+      const a = r() * 6.2832, edge = RING_R + 16 * (vn(Math.cos(a) * 2.2 + 5, Math.sin(a) * 2.2 + 5) - 0.5) + 7 * (vn(Math.cos(a) * 7 + 1, Math.sin(a) * 7) - 0.5);   // the ragged inner edge (his line)
+      const d = Math.pow(r(), 1.9) * (RING_OUT - edge), rr = edge + d, x = bC.x + rr * Math.cos(a), z = bC.z + rr * Math.sin(a);
+      if (!ALL && z - bC.z > 118) continue;                                                // behind the camera in every view
+      if (d > 55 && vn(x * 0.011 + 40, z * 0.011) < 0.3) continue;                       // glades further in; the front rank stays closed
+      const deep = Math.min(1, d / 150), h1 = r();
+      const sp = h1 < 0.36 - 0.26 * deep ? "oak" : h1 < 0.7 - 0.45 * deep ? "cypress" : h1 < 0.86 - 0.3 * deep ? "pine" : h1 < 0.95 - 0.12 * deep ? "fir" : "redwood";
+      const h = HGT[sp][0] + (HGT[sp][1] - HGT[sp][0]) * r(), sep = h * 0.36;
+      if (list.some((t) => Math.abs(t.x - x) < sep + t.sep && Math.hypot(t.x - x, t.z - z) < (sep + t.sep) * 0.62)) continue;
+      list.push({ x, z, h, sp, sep, d, far: 1, v: list.length % 3 });   // all the light version: the nearest is 150 m from her building (the full one cost 4 fps at Retina)
+    }
+    const ring = new THREE.Group(); ring.name = "ringTrees"; const leafT = {}, by = new Map();
+    for (const t of list) { const k = `${t.sp}:${t.v}:${t.far}`; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
+    const sway = (m, depth = false) => { m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + TREE_VS).replace("#include <begin_vertex>", "#include <begin_vertex>\n" + TREE_MOVE); };
+      m.customProgramCacheKey = () => "ring" + m.type + (depth ? "d" : "") + (m.alphaTest > 0 ? "a" : ""); return m; };
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), gY = bBox.min.y - 0.2;
+    const RM = Q.get("ringmat") === "std" ? THREE.MeshStandardMaterial : THREE.MeshLambertMaterial;   // far trees: the simple lighting model is enough and cheaper
+    for (const [key, ts] of by) {
+      const [sp, v, far] = key.split(":"), G = buildTree(sp, +v + 1, +far); leafT[sp] ??= texR(`leaf_${sp}.png`);
+      const mats = ts.map((t) => { q.setFromAxisAngle(up, r() * 6.28); return m4.compose(new THREE.Vector3(t.x, gY, t.z), q, new THREE.Vector3(t.h * (0.92 + 0.16 * r()), t.h, t.h * (0.92 + 0.16 * r()))).clone(); });
+      const hs = new Float32Array(ts.map((t) => t.h)), born = new Float32Array(ts.map((t) => 0.6 + 0.25 * Math.min(t.d / 200, 1) + 0.03 * r()));
+      for (const [geo, mat, leaf] of [[G.leaves, sway(new RM({ map: leafT[sp], alphaTest: 0.45, side: THREE.DoubleSide })), true],
+        [G.wood, sway(new RM({ map: bark[BARK[sp]], color: BARK[sp] === "red" ? 0x8f7f76 : 0xb8b4ac })), false]]) {
+        const im = new THREE.InstancedMesh(geo, mat, ts.length);
+        ts.forEach((t, k) => { im.setMatrixAt(k, mats[k]); im.setColorAt(k, leaf ? c.set(TINT[sp][k % 2]).multiplyScalar(0.92 + 0.22 * r()) : c.setRGB(1, 1, 1)); });
+        geo.setAttribute("aH", new THREE.InstancedBufferAttribute(hs, 1)); geo.setAttribute("aBorn", new THREE.InstancedBufferAttribute(born, 1));
+        im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false; im.userData.treeType = sp; ring.add(im);   // (150 m out: beyond the shadow map)
+      }
+    }
+    // the trees are beyond the shadow map: each gets a soft shadow patch on the grass, thrown away from the sun and longer when it is low
+    { const g = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)), I = new Float32Array(list.length * 4);
+      list.forEach((t, k) => I.set([t.x, t.z, t.h, t.h * (t.sp === "oak" ? 0.42 : t.sp === "cypress" ? 0.34 : t.sp === "pine" ? 0.25 : 0.18)], k * 4));
+      g.setAttribute("aT", new THREE.InstancedBufferAttribute(I, 4)); g.instanceCount = list.length;
+      const sh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false,
+        uniforms: { uD: { value: new THREE.Vector2(1, 0) }, uK: { value: 1 }, uA: { value: 0 }, uY: { value: bBox.min.y + 0.12 }, uFog: { value: new THREE.Vector2(170, 900) } },
+        vertexShader: `attribute vec4 aT; uniform vec2 uD; uniform float uK, uY; varying vec2 vP; varying float vF;
+          void main(){ vec2 pd = vec2(-uD.y, uD.x); float len = aT.w + aT.z * .3 * uK;                       // crown radius, stretched by the tree's height at a low sun
+            vec2 c = aT.xy + uD * (aT.z * .55 * uK), xz = c + uD * position.x * len * 1.15 + pd * position.z * aT.w * 1.15;
+            vec4 mv = viewMatrix * vec4(xz.x, uY, xz.y, 1.); vP = position.xz; vF = -mv.z; gl_Position = projectionMatrix * mv; }`,
+        fragmentShader: `uniform float uA; uniform vec2 uFog; varying vec2 vP; varying float vF;
+          void main(){ float a = smoothstep(1., .35, length(vP)) * uA * (1. - smoothstep(uFog.x, uFog.y, vF)); if (a < .004) discard; gl_FragColor = vec4(vec3(.02, .05, .03), a); }` }));
+      sh.frustumCulled = false; sh.renderOrder = 1; const _sd2 = new THREE.Vector3();
+      sh.onBeforeRender = () => { const u = sh.material.uniforms; _sd2.copy(sunL.position).sub(bC).normalize();
+        const hl = Math.hypot(_sd2.x, _sd2.z) || 1e-3; u.uD.value.set(-_sd2.x / hl, -_sd2.z / hl); u.uK.value = Math.min(hl / Math.max(_sd2.y, 0.05), 3.2);
+        u.uA.value = 0.5 * Math.min(1, sunL.intensity / 2.6) * GU.uGM.value * sm(0.8, 0.95, UB.uBuild.value); u.uFog.value.set(scene.fog.near, scene.fog.far); };
+      ring.add(sh); }
+    ring.userData.count = list.length; scene.add(ring); AO_EXTRA.push(ring); window.__ring = ring;
+  }
   FLAT_HIDE.push(...[tops, walls, trees, resin, rocks, props, flats, lh, hd, plinth, table, horizonSea, islands].filter(Boolean));
 }
 // ---- ?backdrop=1 (Eric: "and backdrop"): the hub view on a photo plate. His reference photo (lighthouse painted out,
@@ -2385,7 +2450,7 @@ function wxTick(dt) {                                                  // ease t
   if (TLAPSE) { liveSun(); if ((tlCap += dt) > 0.25) { tlCap = 0; wxCaption(); if (PANEL) PANEL.sync(); } }
   const e = 1 - Math.exp(-dt * (WXM ? 3.5 : 0.9)); let moved = 0;
   for (const k of ["cloud", "fog", "rain", "wind"]) { const d = (WX[k] - WXN[k]) * e; WXN[k] += d; moved += Math.abs(d); }
-  WINDU.value = +(Q.get("wind") ?? 1) * WXN.wind; WETU.value = sm(0, 0.35, WXN.rain); WINDT.value += dt * (0.35 + 1.1 * WXN.wind);
+  WINDU.value = +(Q.get("wind") ?? 1) * WXN.wind; WETU.value = sm(0, 0.35, WXN.rain); WINDT.value += dt * (0.35 + 1.1 * WXN.wind); U.uWind.value = +(Q.get("wind") || 1) * Math.min(WXN.wind, 2.2);
   if (psky) { psky.material.uniforms.uCT.value.x += dt * 0.006 * WXN.wind; psky.material.uniforms.uCT.value.y += dt * 0.0028 * WXN.wind; }
   if (moved > 2e-4) { lastB = -1; if (Math.abs(WXN.cloud - wxEnvAt) > 0.06 || Math.abs(WXN.fog - wxFogAt) > 0.06) { wxEnvAt = WXN.cloud; wxFogAt = WXN.fog; pskyLastEl = 1e9; } }
   const day = SKYP ? sm(-7, 3, EL_NOW) : 1, px = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / innerHeight;
