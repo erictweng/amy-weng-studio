@@ -9,5 +9,5 @@
   "studio_port": 4512,
   "model": "opus",
   "publish": true,
-  "public_url": "https://amy-weng-portfolio.vercel.app/"
+  "public_url": "https://amyweng-studio.vercel.app/"
 }
