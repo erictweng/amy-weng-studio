@@ -31,6 +31,6 @@ echo "built $(du -sh "$OUT" | cut -f1) at $(git -C "$ROOT" rev-parse --short HEA
 
 if ! vercel whoami >/dev/null 2>&1; then echo "NOT_LOGGED_IN: run 'vercel login' once on the Mac mini"; exit 3; fi
 cd "$OUT"
-URL="$(vercel deploy --prod --yes 2>"$ROOT/studio/publish.err.log" | tail -1)"
+URL="$(vercel deploy --prod --yes 2>"$ROOT/studio/publish.err.log" | grep -Eo 'https://[A-Za-z0-9.-]+\.vercel\.app' | head -1)"
 [ -n "$URL" ] || { tail -5 "$ROOT/studio/publish.err.log"; exit 4; }
 echo "PUBLISHED $URL"
