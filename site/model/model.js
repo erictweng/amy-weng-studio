@@ -2275,8 +2275,8 @@ function wxCaption() {
 const PANEL = WX_ON && Q.get("controls") !== "0" ? (() => {
   const el = document.createElement("div"); el.id = "wx-panel";
   const st = document.createElement("style"); st.textContent = `
-    #wx-panel { position: fixed; z-index: 3; left: max(14px, 3vw); bottom: max(34px, 4vh); width: 252px; padding: 10px 12px 12px; border-radius: 12px; background: #14161ccc; color: #fff;
-      font: 500 11px/1.3 'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 6px 24px #0005; opacity: 0; visibility: hidden; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+    #wx-panel { position: fixed; z-index: 3; left: max(14px, 3vw); bottom: max(34px, 4vh); width: 252px; padding: 10px 12px 12px; border-radius: 12px; background: #14161cd9; color: #fff;
+      font: 500 11px/1.3 'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif; box-shadow: 0 6px 24px #0005; opacity: 0; visibility: hidden; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
     #wx-panel.min .body { display: none; } #wx-panel.min { width: auto; padding: 7px 10px; }
     #wx-panel .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; letter-spacing: .16em; text-transform: uppercase; cursor: pointer; }
     #wx-panel .body { margin-top: 8px; } #wx-panel .row { display: grid; grid-template-columns: 46px 1fr 58px; align-items: center; gap: 8px; height: 26px; }
