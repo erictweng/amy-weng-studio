@@ -48,3 +48,4 @@ tuned value, old -> new. No code blocks, no file paths unless he needs them. The
 - c2-84: concrete building cooler grey (`?cool=` 0.85); floor = darker smooth grey slab with 3 faint joints (`?slabbay=` 15.3, `?yardtone=` 0.5); bounce light into undersides (`uBounce`, `?bounce=` 1); night on flat: moonlight `?moon=` 1.1 + 5 warm ground PointLights `?uplights=` 1 (`upLights`, no shadows).
 - c2-85: night intro is the same white studio as day (`NIGHT_IN`); in `stage()` `kk = sm(0.3, 0.8, b)` turns sky, sun colour/direction, hemi, env, exposure, AO and paint to night after the About text (gone by p 0.33); lamp and ground lights come last (`nightK`). `?nightintro=dark` = old dark studio.
 - c2-86: the building stays open 1.2 s after the pointer leaves (`HOLD_S`, `?hold=`; was 3).
+- c2-87: hold is 0.97 s (`?hold=`).

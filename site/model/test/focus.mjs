@@ -1,4 +1,4 @@
-// hover opens (brief hover: open, hold 1.2 s, close); click flies to the front + zooms; click elsewhere flies back
+// hover opens (brief hover: open, hold 0.97 s, close); click flies to the front + zooms; click elsewhere flies back
 import { createRequire } from "module";
 import fs from "node:fs";
 const require = createRequire("/Users/aibert/projects/quest-coder-seed/package.json");
@@ -31,7 +31,7 @@ await p.waitForTimeout(800); await p.screenshot({ path: `${OUT}/2_flying.png` })
 await p.waitForTimeout(1800); await p.screenshot({ path: `${OUT}/3_focused.png` }); R.focused = await st();
 R.camFocused = await p.evaluate(() => window.__model.camera.position.toArray().map((v) => +v.toFixed(1)));
 await p.waitForTimeout(4000); R.focusedLater = await st();
-// 4) click empty sky/ground: fly back, then hold 1.2 s and close
+// 4) click empty sky/ground: fly back, then hold 0.97 s and close
 await p.mouse.move(40, 40); await p.mouse.down(); await p.mouse.up();
 await p.waitForTimeout(1800); await p.screenshot({ path: `${OUT}/4_back.png` }); R.back = await st();
 await p.waitForTimeout(6000); R.backClosed = await st();
