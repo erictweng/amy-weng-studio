@@ -140,6 +140,9 @@
     <div class="seg" id="view">
       <button data-v="split">Side by side</button><button data-v="live">Live</button><button data-v="preview">Preview</button>
     </div>
+    <div class="seg" id="part" title="Which part of the page both views show">
+      <button data-p="intro">Intro (scroll)</button><button data-p="world">World</button>
+    </div>
     <input id="q" value="?scroll=0" title="Page options for both views, e.g. ?scroll=0  ?night=1  (empty = scroll intro)">
     <button class="icon" id="reload" title="Reload both views">↻</button>
     <span class="sp"></span>
@@ -199,7 +202,15 @@ function setView(v) {
 }
 document.querySelectorAll("#view button").forEach((b) => (b.onclick = () => setView(b.dataset.v)));
 $("#reload").onclick = () => { loadLive(); if (hasPending) loadPrev(); };
-$("#q").onchange = $("#reload").onclick;
+// Intro (the white model: scroll inside the view and the world builds) / World (the finished view, no scrolling). Both just add or
+// remove scroll=0 in the options box, so other options (night=1, time=8 ...) stay.
+function syncPart() { const w = /(^|[?&])scroll=0(&|$)/.test($("#q").value.trim()); document.querySelectorAll("#part button").forEach((b) => b.classList.toggle("on", (b.dataset.p === "world") === w)); }
+document.querySelectorAll("#part button").forEach((b) => (b.onclick = () => {
+  const rest = $("#q").value.trim().replace(/^\?/, "").split("&").filter((x) => x && !/^scroll=/.test(x));
+  if (b.dataset.p === "world") rest.unshift("scroll=0");
+  $("#q").value = rest.length ? "?" + rest.join("&") : ""; syncPart(); $("#reload").onclick();
+}));
+$("#q").onchange = () => { syncPart(); $("#reload").onclick(); }; syncPart();
 
 function add(cls, html) {
   const d = document.createElement("div"); d.className = "m " + cls; d.innerHTML = html; $("#log").appendChild(d);
