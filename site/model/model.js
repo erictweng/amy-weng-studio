@@ -7,17 +7,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-95";
-import { buildTree } from "./forest.js?v=c2-95";
-import { cragGeo } from "./crag.js?v=c2-95";
-import { slabGeo } from "./ledge.js?v=c2-95";
-import { buildCottage } from "./cottage.js?v=c2-95";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-95";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-95";
-import { Sky } from "./lib/Sky.js?v=c2-95";
+import { BUILD, pickType } from "./trees.js?v=c2-96";
+import { buildTree } from "./forest.js?v=c2-96";
+import { cragGeo } from "./crag.js?v=c2-96";
+import { slabGeo } from "./ledge.js?v=c2-96";
+import { buildCottage } from "./cottage.js?v=c2-96";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-96";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-96";
+import { Sky } from "./lib/Sky.js?v=c2-96";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-95";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-96";                                     // bump when an asset file changes (the local server sends no cache headers)
 // ---- Live Monterey, CA (Eric: "Sync the weather and time of day with Monterey CA"). Time of day needs no service: the sun's height over
 // Monterey is computed from the clock and drives the physical sky (see SKYP). Weather comes from the US National Weather Service's
 // station at Monterey airport (see WX). ?live=0 = the fixed daytime look; ?time=<0..24, Monterey clock> previews a time; ?night forces night;
@@ -2463,7 +2463,7 @@ function wxTick(dt) {                                                  // ease t
   if (windM) { const a = sm(0.9, 2.1, WXN.wind) * GU.uGM.value, u = windM.material.uniforms; windM.visible = a > 0.01;
     u.uWT.value += dt * (0.5 + 0.8 * WXN.wind); u.uA.value = 0.5 * a * (0.5 + 0.5 * day); u.uL.value = 0.5 + 0.5 * day; u.uPx.value = px; u.uC.value.set(bC.x, bBox.min.y, bC.z); }
 }
-let wxEnvAt = 0, wxFogAt = 0; const _fc2 = new THREE.Color();
+let wxEnvAt = 0, wxFogAt = 0; const _fc2 = new THREE.Color(); const _sdS = new THREE.Vector3();
 const wxShow = () => { wxCaption(); if (PANEL) PANEL.sync(); };
 if (WX_ON) { fetchWeather().then(wxShow); wxShow(); setInterval(() => fetchWeather().then(wxShow), 10 * 60e3);
   setInterval(() => {                                                 // the sun keeps moving while the page is open
@@ -2507,6 +2507,7 @@ function stage(b) {
     const L = lightAt(el), up = el > -1; EL_NOW = el;
     sunDir(el, _sd); psky.material.uniforms.sunPosition.value.copy(_sd);
     if (up) { _sd.y = Math.max(_sd.y, 0.26); _sd.normalize(); } else _sd.copy(MOON_DIR);       // (a very low sun would throw shadows off the shadow map)
+    if (LIVE_T) _sd.copy(_sdS.copy(SUN).lerp(_sd, k)).normalize();        // the intro keeps its studio light (white model lit from the front); the real sun direction arrives with the world
     sunL.position.copy(bC).addScaledVector(_sd, 1500);
     sunL.color.copy(DAYLIGHT.sun).lerp(up ? L.sun : NIGHTLIGHT.sun, k);
     const cv = WXN.cloud, fg = WXN.fog, dim = (1 - 0.8 * Math.pow(cv, 1.5)) * (1 - 0.6 * fg);     // cloud and fog take the sun away and spread it into the sky's fill
