@@ -2,7 +2,7 @@
 
 Prompt an AI agent to change Amy's 3D model page, check it in a preview, then Keep or Undo.
 
-- Studio: https://aiberts-mac-mini.tail276d06.ts.net:4512/ (tailnet only; only the `erictweng@gmail.com` login gets in)
+- Studio: https://aiberts-mac-mini.tail276d06.ts.net:4512/ (tailnet only; logins in `config.json` `allowed_logins`: Eric and Amy, `amyqxweng@gmail.com`, who reaches it through a Tailscale share of the Mac mini)
 - Live site: https://aiberts-mac-mini.tail276d06.ts.net:4510/model/
 
 ## How it works
@@ -28,3 +28,11 @@ Prompt an AI agent to change Amy's 3D model page, check it in a preview, then Ke
 
 ## Test
 `STEP=prompt TEXT="…" SHOT=1 node studio/test/e2e.mjs`, then `STEP=undo` (or `keep`, `revert SHA=…`).
+
+## Handoff to Amy (public site)
+- `config.json`: `"model": "opus"` pins the agent's Claude Code model; `"publish": true` runs `publish.sh` after every Keep and Revert;
+  optional `"public_url"` is the link shown in the chat after publishing.
+- `publish.sh` builds `studio/.publish/amy-weng-portfolio/` (not in git: `site/model` without tests, tools and raw height files, plus
+  `site/live/vendor` and `site/live/assets/scene.json`, `/` redirects to `/model/`) and runs `vercel deploy --prod` under the login from
+  `vercel login` on the Mac mini. Not logged in = the Keep still lands on the Tailscale site and the chat says it wasn't published.
+- By hand: `bash studio/publish.sh` (or `bash studio/publish.sh build` to build without uploading).
