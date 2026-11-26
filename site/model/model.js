@@ -7,17 +7,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-89";
-import { buildTree } from "./forest.js?v=c2-89";
-import { cragGeo } from "./crag.js?v=c2-89";
-import { slabGeo } from "./ledge.js?v=c2-89";
-import { buildCottage } from "./cottage.js?v=c2-89";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-89";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-89";
-import { Sky } from "./lib/Sky.js?v=c2-89";
+import { BUILD, pickType } from "./trees.js?v=c2-90";
+import { buildTree } from "./forest.js?v=c2-90";
+import { cragGeo } from "./crag.js?v=c2-90";
+import { slabGeo } from "./ledge.js?v=c2-90";
+import { buildCottage } from "./cottage.js?v=c2-90";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-90";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-90";
+import { Sky } from "./lib/Sky.js?v=c2-90";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-89";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-90";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -932,7 +932,10 @@ for (const [key, list] of FOREST ? [] : groups) {
 // hinges, so it can open and close on click. mountains.glb (0.76 MB, cut from the live hub's world.glb by
 // tools/glb_subset.py) only where they're shown (?view=..., ?mtn); the default downward view has none.
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-const glbs = await Promise.all(["building_rig", ...(!DOWNCAM || Q.has("mtn") ? ["mountains"] : [])].map((n) => loader.loadAsync(`assets/${n}.glb?v=${ASSET_V}`)));
+// Baked light (Eric #7): building_rig_lm.glb = the same panels plus lightmap UVs; assets/tex/building_lm.png = how much sky and bounced light
+// reaches each point, baked in Blender Cycles for the closed and the open pose (3d/scripts/bake_building_light.py). ?lm=0 = without; ?lmk=<0..1.5> strength.
+const LMK = +(Q.get("lm") ?? Q.get("lmk") ?? 1);
+const glbs = await Promise.all([LMK > 0 ? "building_rig_lm" : "building_rig", ...(!DOWNCAM || Q.has("mtn") ? ["mountains"] : [])].map((n) => loader.loadAsync(`assets/${n}.glb?v=${ASSET_V}`)));
 for (const g of glbs) { g.scene.scale.setScalar(100); g.scene.updateMatrixWorld(true); }
 const take = (name) => { for (const g of glbs) { const o = g.scene.getObjectByName(name); if (o) return o.isMesh ? o : o.children.find((c) => c.isMesh); } return null; };
 const building = glbs[0].scene;                                    // root group (x100): static panels + hinge_A > B > C
@@ -972,13 +975,14 @@ for (const mesh of bldMeshes) {
   g.computeVertexNormals();
   mesh.castShadow = mesh.receiveShadow = true;
 }
-const BU = { uBounce: { value: 0 }, uGlow: { value: 0 }, uLampPos: { value: new THREE.Vector3() }, uBaseY: { value: 0 } };
+const BU = { uLM: { value: null }, uOpenT: { value: 0 }, uBounce: { value: 0 }, uGlow: { value: 0 }, uLampPos: { value: new THREE.Vector3() }, uBaseY: { value: 0 } };
 bMat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, BU, LOOK_U);
-  sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aEdge, aAcross, aPanel; varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn;")
-    .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvEdge = aEdge; vAcross = aAcross; vPanel = aPanel; vBp = (modelMatrix * vec4(transformed, 1.)).xyz; vBn = normalize(mat3(modelMatrix) * objectNormal);");
+  sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aEdge, aAcross, aPanel; varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn; varying vec2 vLm;")
+    .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvEdge = aEdge; vAcross = aAcross; vPanel = aPanel; vLm = uv; vBp = (modelMatrix * vec4(transformed, 1.)).xyz; vBn = normalize(mat3(modelMatrix) * objectNormal);");
   sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-      varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn; uniform float uGlow, uBaseY, uBounce; uniform vec3 uLampPos;
+      varying float vEdge, vAcross, vPanel; varying vec3 vBp, vBn; varying vec2 vLm; uniform float uGlow, uBaseY, uBounce, uOpenT; uniform vec3 uLampPos; uniform sampler2D uLM;
+      float lmOcc = 1.;
       uniform float uLook, uPM, uBLook, uBPM; uniform sampler2D uConcrete, uWash, uWoodD, uWoodN;
       ${PAINT_GLSL}
       ${PASTEL_GLSL}
@@ -1022,11 +1026,18 @@ bMat.onBeforeCompile = (sh) => {
         vec3 dW = vec3(0., nx.y, nx.x) * ww.x + vec3(ny.x, 0., ny.y) * ww.y + vec3(nz.x, nz.y, 0.) * ww.z;
         normal = normalize(normal + mat3(viewMatrix) * dW * ${(0.9 * WOOD_BUMP).toFixed(3)} * uBPM * (gl_FrontFacing ? 1. : -1.));
       }`)
+    .replace("#include <lights_fragment_end>", `
+      ${LMK > 0 ? `{ // baked light: irradiance from an even sky (with bounces) at this point, over what an open surface facing the same way would get
+        vec2 lm = texture2D(uLM, vLm).rg; float E = pow(mix(lm.r, lm.g, uOpenT), 2.2) * 1.25;
+        float ref = mix(.35, 1., .5 + .5 * normalize(vBn).y);
+        lmOcc = mix(1., clamp(pow(E / ref, .8), .22, 1.3), ${LMK.toFixed(3)});
+        irradiance *= lmOcc; iblIrradiance *= lmOcc; radiance *= min(lmOcc, 1.); }` : ""}
+      #include <lights_fragment_end>`)
     .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
       // night: surfaces facing the lamp inside the building glow warm (light boxes behind vellum, as model makers do)
       { vec3 L = uLampPos - vBp; float d = length(L); float facing = max(dot(normalize(vBn), L / d), 0.);
         totalEmissiveRadiance += vec3(1., .66, .36) * uGlow * facing * smoothstep(26., 4., d); }
-      { vec3 wN = inverseTransformDirection(normal, viewMatrix); float dn = clamp(.5 - .5 * wN.y, 0., 1.);   // sunlit ground throws light back up: undersides are a soft grey, not black
+      { vec3 wN = inverseTransformDirection(normal, viewMatrix); float dn = clamp(.5 - .5 * wN.y, 0., 1.) * min(lmOcc, 1.);   // sunlit ground throws light back up: undersides are a soft grey, not black
         totalEmissiveRadiance += diffuseColor.rgb * vec3(.62, .6, .55) * dn * dn * ${(0.5 * BOUNCE * 1).toFixed(3)} * uBounce; }`);
 };
 bMat.onBeforeCompile = ((orig) => (sh) => { orig(sh);
@@ -1035,7 +1046,8 @@ bMat.onBeforeCompile = ((orig) => (sh) => { orig(sh);
       outgoingLight = mix(outgoingLight, paintShade(diffuseColor.rgb, outgoingLight, vBp, tri(uWash, vBp, normalize(vBn), 1. / 26.).r), uBPM);
       #include <opaque_fragment>`);
 })(bMat.onBeforeCompile);
-bMat.customProgramCacheKey = () => "foamboard" + BLOOK;
+bMat.customProgramCacheKey = () => "foamboard" + BLOOK + LMK;
+if (LMK > 0) { const t = texL.load(`assets/tex/building_lm.webp?v=${ASSET_V}`); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; BU.uLM.value = t; }
 // ---- opening / closing: one progress value 0 (rest) .. 1 (open). All three hinges move together, eased in and out
 // (a hand moving the model); the outer wing (B, C) leads slightly, the facade (A) follows. Closing runs it
 // backwards. Clicking mid-way turns it round.
@@ -2263,7 +2275,7 @@ function tick() {
   lampNow += (target - lampNow) * (1 - Math.exp(-dt * 4));
   lamp.intensity = lampNow;
   bMat.emissive.setRGB(1, 0.62, 0.3).multiplyScalar(NIGHT ? 0 : hoverB ? 0.03 : 0);
-  BU.uGlow.value = NIGHT ? 0.9 * lampNow / LAMP_ON : 0;   // inner faces glow with the lamp
+  BU.uGlow.value = NIGHT ? 0.9 * lampNow / LAMP_ON : 0; BU.uOpenT.value = OPEN.t;   // inner faces glow with the lamp
   backdropTick();
   if (CAM_HOLD) { camera.position.copy(CAM_HOLD[0]); camera.lookAt(CAM_HOLD[1]); if (FX) FX.focusOn(CAM_HOLD[1], 0.6); }   // test hook
   if (FX) FX.render(U.uTime.value); else renderer.render(scene, camera);
