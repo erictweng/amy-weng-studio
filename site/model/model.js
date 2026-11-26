@@ -7,16 +7,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/meshopt_decoder.module.js";
 import { Reflector } from "three/addons/Reflector.js";
-import { BUILD, pickType } from "./trees.js?v=c2-85";
-import { buildTree } from "./forest.js?v=c2-85";
-import { cragGeo } from "./crag.js?v=c2-85";
-import { slabGeo } from "./ledge.js?v=c2-85";
-import { buildCottage } from "./cottage.js?v=c2-85";
-import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-85";
-import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-85";
+import { BUILD, pickType } from "./trees.js?v=c2-86";
+import { buildTree } from "./forest.js?v=c2-86";
+import { cragGeo } from "./crag.js?v=c2-86";
+import { slabGeo } from "./ledge.js?v=c2-86";
+import { buildCottage } from "./cottage.js?v=c2-86";
+import { buildLighthouse, buildSpray } from "./lighthouse.js?v=c2-86";
+import { setupRealism, cardRealism, flockMaterial, flockShader } from "./realism.js?v=c2-86";
 
 const Q = new URLSearchParams(location.search);
-const ASSET_V = "c2-85";                                     // bump when an asset file changes (the local server sends no cache headers)
+const ASSET_V = "c2-86";                                     // bump when an asset file changes (the local server sends no cache headers)
 const NIGHT = Q.has("night");
 const REAL = Q.get("real") !== "0";
 const PAINT = Q.get("paint") === "1";
@@ -1344,11 +1344,11 @@ canvas.addEventListener("pointerup", (e) => {
   else if (FOC.on) setFocus(false);                                        // anywhere else: back out
 });
 function toggleOpen(v) { OPEN.target = (v ?? OPEN.target < 0.5) ? 1 : 0; hintSeen = 1; }
-// ---- Eric: hover OR click opens the building. A brief hover still opens it fully, holds 3 s, then closes.
+// ---- Eric: hover OR click opens the building. A brief hover still opens it fully, holds 1.2 s (Eric; was 3; ?hold=<s>), then closes.
 // Clicking it also flies the camera round to face the building's front (+z side) and zooms in, turn and zoom
 // in one move. Click again / click elsewhere / Esc / scroll: fly back to the hub.
 const FOC_W = +(Q.get("fw") || 40), FOC_H = FOC_W / 1.94;
-const HOLD_S = 3, PITCH_F = +(Q.get("fpitch") || 4);   // Eric: low, facing the building straight on
+const HOLD_S = +(Q.get("hold") ?? 1.2), PITCH_F = +(Q.get("fpitch") || 4);   // Eric: low, facing the building straight on
 const FOC = { on: false, f: 0, dur: 1.6, hold: 0 };
 const FOC_T = new THREE.Vector3(2.5, 8.5, 0.7);                          // middle of the opened building (x -19..19, 0..33 m)
 function setFocus(v) {
